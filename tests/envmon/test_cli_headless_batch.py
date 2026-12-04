@@ -20,6 +20,7 @@ Constraints:
 """
 import csv
 import os
+from contextlib import closing
 import sqlite3
 import struct
 import subprocess
@@ -366,7 +367,7 @@ def test_export_geopackage(tmp_path):
         f"export-geopackage exited {result.exit_code}:\n{result.output}"
     )
     assert out.exists(), "Expected GeoPackage file was not created"
-    with sqlite3.connect(str(out)) as conn:
+    with closing(sqlite3.connect(str(out))) as conn:
         geom = conn.execute(
             "SELECT geom FROM wells WHERE LocationID = 'MW-01'"
         ).fetchone()[0]

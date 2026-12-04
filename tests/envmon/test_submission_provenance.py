@@ -14,7 +14,7 @@ from autogis.adapters.cli import autogis
 
 
 def device(path, rows):
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         db.execute('CREATE TABLE Surveys (name TEXT, data TEXT, status INTEGER)')
         db.executemany('INSERT INTO Surveys VALUES (?, ?, ?)', [
             ('survey', json.dumps({'inspection': dict(
@@ -168,7 +168,7 @@ def test_multiple_devices_duplicate_endpoints_and_unknown_edit_mode(tmp_path):
 @pytest.mark.parametrize('change', ['schema', 'json', 'status', 'root', 'wal'])
 def test_unrecognized_device_data_fails_without_touching_source(tmp_path, change):
     db = device(tmp_path / 'device.sqlite', [('a', 2, 0)])
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         if change == 'schema':
             conn.execute('DROP TABLE Surveys')
         elif change == 'json':
@@ -189,7 +189,7 @@ def test_unrecognized_device_data_fails_without_touching_source(tmp_path, change
 
 def test_repeats_and_other_forms_do_not_inflate_parent_counts(tmp_path):
     db = device(tmp_path / 'device.sqlite', [('a', 2, 0)])
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute('UPDATE Surveys SET data=?', (json.dumps({'inspection': {
             'record_id': 'a', '__meta__': {'editMode': 0},
             'repeat': [{'record_id': 'child-a'}, {'record_id': 'child-b'}]}}),))
@@ -284,7 +284,7 @@ def test_formula_like_id_is_preserved_in_json_and_escaped_in_csv(tmp_path):
 
 def test_sqlite_decode_failure_cannot_echo_private_payload(tmp_path):
     db = device(tmp_path / 'device.sqlite', [('a', 2, 0)])
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn, conn:
         conn.execute('UPDATE Surveys SET data=CAST(? AS TEXT)',
                      (b'PRIVATE_FIELD_MARKER\xff',))
     hosted = snapshot(tmp_path / 'hosted.json', ['a'])
