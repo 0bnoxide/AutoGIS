@@ -106,3 +106,16 @@ def test_command_registered_help():
     assert "--results-csv" in result.output
     assert "--output" in result.output
     assert "--fail-on" in result.output
+
+
+def test_unwritable_output_is_clean_error(tmp_path):
+    """--output under a file is a clean 'cannot write', not a traceback (#675)."""
+    csv_path = tmp_path / "results.csv"
+    _write_results_csv(csv_path, GW)
+    result = CliRunner().invoke(autogis, [
+        "envmon", "export-report-format-summary-tables",
+        "--results-csv", str(csv_path),
+        "--output", str(csv_path / "report.xlsx")])
+    assert result.exit_code == 1
+    assert "cannot write" in result.output
+    assert not isinstance(result.exception, OSError)
