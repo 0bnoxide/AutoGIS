@@ -891,12 +891,15 @@ def export_report_format_summary_tables_cmd(
     if not site_id and results:
         site_id = results[0].SiteID
     qa = QACollector()
-    out = export_summary_tables(
-        results, Path(output), site_id=site_id,
-        include_current_event=not no_current_event,
-        include_gw_by_event=not no_gw_by_event,
-        include_soil_by_depth=not no_soil_by_depth,
-        qa=qa)
+    try:
+        out = export_summary_tables(
+            results, Path(output), site_id=site_id,
+            include_current_event=not no_current_event,
+            include_gw_by_event=not no_gw_by_event,
+            include_soil_by_depth=not no_soil_by_depth,
+            qa=qa)
+    except OSError as exc:  # a path under a file, read-only location (#675)
+        raise click.ClickException(f"cannot write {output}: {exc}")
     click.echo(f"Written: {out}")
     _render_qa(qa, report, fail_on)
 
