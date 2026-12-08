@@ -155,17 +155,20 @@ are escaped for spreadsheet display; JSON retains their exact values.
 - `device_rows`, `hosted_rows`, `client_rows`: observed rows, before identity
   deduplication; inbox rows are separately reported as `excluded_inbox_rows`.
 - `device_unique`, `hosted_unique`, `client_unique`: distinct valid identities
-  observed per leg, including identities with duplicate findings.
+  observed per leg, including identities with duplicate findings. The device
+  leg also counts device-local identities of unsent rows.
 - `device_new_ready_unique`: unambiguous device identities whose status is
   Outbox (1), Sent (2), or Submission Error (3), and whose Surveys `created`
-  and `updated` stamps are equal (new record). Edited records, Draft (0),
+  and `updated` stamps are both usable and equal (new record); blank or
+  missing stamps send the row to `needs_review`. Edited records, Draft (0),
   Inbox (4), and any identity ambiguity are excluded. `__meta__.editMode` is
   only consulted for exports without `created`/`updated` columns: real exports
   set it to 1 on every sent row. A new record edited before sending reads as
   edited (conservative); an Inbox record edited and resent is unverified, and
   hosted editor tracking is the authority. Unsent rows have no GlobalID yet:
   they get a device-local identity (export path + `created`) that never
-  matches hosted or client evidence and fills the CSV identity column.
+  matches hosted or client evidence and fills the CSV identity column with a
+  `local:` prefix.
 - `device_new_ready_hosted_unique` and `device_new_ready_client_unique`:
   subsets of that eligible device population observed at the respective leg.
   These count records, not submission attempts, repeats, photos, hours, or money.

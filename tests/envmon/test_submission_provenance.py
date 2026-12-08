@@ -408,6 +408,7 @@ def test_real_export_shapes_use_timestamps_not_edit_mode(tmp_path):
     assert [by_label[n]['new_ready'] for n in (2, 3, 4, 5, 6)] == [True] * 4 + [False]
     assert by_label[4]['status'] == 'device_only' and by_label[4]['identity'] is None
     assert by_label[4]['local_identity'] != by_label[5]['local_identity']
+    assert report['counts']['device_unique'] == 6
     assert report['counts']['device_new_ready_unique'] == 4
     assert report['counts']['device_new_ready_hosted_unique'] == 2
 
@@ -420,10 +421,14 @@ def test_unsent_rows_without_usable_created_stay_reviewable(tmp_path):
         conn.executemany('INSERT INTO Surveys VALUES (?,?,?,?,?)', [
             ('s', json.dumps({'inspection': {'n': 1}}), 1, None, None),
             ('s', json.dumps({'inspection': {'n': 2}}), 1, 7, 7),
-            ('s', json.dumps({'inspection': {'n': 3}}), 1, 7, 7)])
+            ('s', json.dumps({'inspection': {'n': 3}}), 1, 7, 7),
+            ('s', json.dumps({'inspection': {'record_id': 'k'}}), 2, '', '')])
     hosted = snapshot(tmp_path / 'hosted.json', ['x'])
     result = invoke(tmp_path, db, hosted)
     assert result.exit_code == 2, result.output
     report = json.loads((tmp_path / 'report/provenance.json').read_text())
     assert report['counts']['device_new_ready_unique'] == 0
-    assert report['counts']['needs_review'] == 2  # null created; colliding created
+    # null created; colliding created; blank stamps on a keyed sent row
+    assert report['counts']['needs_review'] == 3
+    blank = next(r for r in report['records'] if r['identity'] == 'k')
+    assert blank['issues'] == ['missing_device_timestamps']

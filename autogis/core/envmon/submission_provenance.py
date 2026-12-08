@@ -148,7 +148,7 @@ def _read_device(path: Path, *, root: str, key_field: str) -> tuple[list[dict], 
             mode = meta.get('editMode') if isinstance(meta, dict) else None
             valid_mode = type(mode) is int and mode in (0, 1)
             if stamped:
-                known = created is not None and updated is not None
+                known = _identity(created) is not None and _identity(updated) is not None
                 new_ready = status in (1, 2, 3) and known and created == updated
                 issue = '' if known else 'missing_device_timestamps'
             else:
@@ -282,8 +282,9 @@ def reconcile(device: list[dict], hosted: list[dict], client: list[dict] | None,
                   excluded_inbox_rows=sum(m['excluded_inbox_rows'] for m in sources['device']))
     for leg, observations in (('device', device), ('hosted', hosted), ('client', client)):
         counts[f'{leg}_rows'] = None if observations is None else len(observations)
-        counts[f'{leg}_unique'] = (None if observations is None else
-                                  len({o['identity'] for o in observations if o['identity'] is not None}))
+        counts[f'{leg}_unique'] = (None if observations is None else len(
+            {o['identity'] or ('local', o.get('local_identity')) for o in observations
+             if o['identity'] is not None or o.get('local_identity') is not None}))
     candidates = [row for row in rows if row['new_ready']]
     counts['device_new_ready_unique'] = len(candidates)
     counts['device_new_ready_hosted_unique'] = sum(bool(r['evidence']['hosted']) for r in candidates)
@@ -317,7 +318,7 @@ def write_report(report: dict, directory: Path) -> None:
             writer = csv.writer(stream)
             writer.writerow(['identity', 'status', 'device_rows', 'hosted_rows', 'client_rows', 'new_ready', 'issues'])
             for row in report['records']:
-                identity = row['identity'] or row.get('local_identity') or ''
+                identity = row['identity'] or ('local:' + row['local_identity'] if row.get('local_identity') else '')
                 # Spreadsheet formula protection; the JSON retains exact IDs.
                 if identity.startswith(('=', '+', '-', '@')):
                     identity = "'" + identity
