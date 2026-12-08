@@ -432,3 +432,20 @@ def test_unsent_rows_without_usable_created_stay_reviewable(tmp_path):
     assert report['counts']['needs_review'] == 3
     blank = next(r for r in report['records'] if r['identity'] == 'k')
     assert blank['issues'] == ['missing_device_timestamps']
+
+
+def test_copied_export_of_unsent_rows_is_duplicate_not_new_work(tmp_path):
+    db = tmp_path / 'device.sqlite'
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute('CREATE TABLE Surveys (name TEXT, data TEXT, status INTEGER, '
+                     'created DATE, updated DATE)')
+        conn.execute('INSERT INTO Surveys VALUES (?,?,?,?,?)', (
+            's', json.dumps({'inspection': {'n': 1}}), 1, 5, 5))
+    copy = tmp_path / 'renamed.sqlite'
+    copy.write_bytes(db.read_bytes())
+    hosted = snapshot(tmp_path / 'hosted.json', ['x'])
+    result = invoke(tmp_path, db, hosted, '--device', str(copy))
+    assert result.exit_code == 2, result.output
+    report = json.loads((tmp_path / 'report/provenance.json').read_text())
+    assert report['counts']['device_new_ready_unique'] == 0
+    assert report['counts']['needs_review'] == 1

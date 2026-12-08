@@ -166,9 +166,10 @@ are escaped for spreadsheet display; JSON retains their exact values.
   set it to 1 on every sent row. A new record edited before sending reads as
   edited (conservative); an Inbox record edited and resent is unverified, and
   hosted editor tracking is the authority. Unsent rows have no GlobalID yet:
-  they get a device-local identity (export path + `created`) that never
+  they get a device-local identity from the row's `created` stamp that never
   matches hosted or client evidence and fills the CSV identity column with a
-  `local:` prefix.
+  `local:` prefix. The same stamp in two exports (a copy, a re-export, or two
+  devices at the same instant) is a duplicate finding, not extra new work.
 - `device_new_ready_hosted_unique` and `device_new_ready_client_unique`:
   subsets of that eligible device population observed at the respective leg.
   These count records, not submission attempts, repeats, photos, hours, or money.

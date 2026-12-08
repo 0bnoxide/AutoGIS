@@ -25,7 +25,7 @@ not accepted as absence evidence.
 Match exact configured stable fields, normalizing UUID representation only.
 Preserve duplicate and invalid-ID evidence, exclude ambiguous identities from
 new-work counts, and never fabricate matching IDs. Unsent device rows have no
-GlobalID yet; they get a device-local identity (export path + `created`) that
+GlobalID yet; they get a device-local identity from the row's `created` stamp that
 can never match hosted or client evidence (#679). Parent submissions are the
 count unit. Inbox copies, drafts, edits, and rows whose new-vs-edited state is
 unknown cannot become new-ready quantities. A real export (#679) showed

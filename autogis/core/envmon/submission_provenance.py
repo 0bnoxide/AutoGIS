@@ -102,8 +102,9 @@ def _read_device(path: Path, *, root: str, key_field: str) -> tuple[list[dict], 
     Real exports (#679) carry created/updated columns: a captured record is new
     when they are equal; ``__meta__.editMode`` is 1 on every sent row, so it is
     only a fallback for exports without those columns. Unsent rows have no
-    GlobalID yet and get a device-local identity (export path + created) that
-    never matches a hosted or client key.
+    GlobalID yet and get a device-local identity from the row's created stamp
+    that never matches a hosted or client key; a copied or re-exported file
+    therefore yields duplicate findings, not extra new work.
     """
     path = Path(path).resolve(strict=True)
     _require_consolidated_export(path)
@@ -157,7 +158,7 @@ def _read_device(path: Path, *, root: str, key_field: str) -> tuple[list[dict], 
             local = _identity(created) if status in (0, 1, 3) and key_field not in attrs else None
             records.append(dict(
                 identity=_identity(attrs.get(key_field)), source=str(path),
-                local_identity=None if local is None else f'{path}|created={local}',
+                local_identity=None if local is None else f'created={local}',
                 row=row_id, state=DEVICE_STATES[status],
                 edit_mode=mode if valid_mode else None,
                 new_ready=new_ready, issue=issue,
