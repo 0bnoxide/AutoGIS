@@ -16,7 +16,7 @@ bucket, not an error.
 | Leg | Needs | Proves | Budget |
 |---|---|---|---|
 | 1 rehearsal | nothing | command shape, PASS rows, guardrails | ~10 min |
-| 2 real device | sanitized device export | real schema is readable; box states / editMode / keys | ~30 min |
+| 2 real device | sanitized device export | real schema is readable; box states / created-updated / keys | ~30 min |
 | 3 live services | `autogis[survey123]`, non-prod hosted + client | inventory check, pagination, sharing-scope vs absence | ~30 min |
 
 Do leg 2 first and alone: an unrecognized schema fails closed and would mean
@@ -97,9 +97,10 @@ PASS:
 - [ ] Box states line up with what the app showed: Sent rows are
       `hosted_*`/`visible_*`; Outbox/Submission-Error rows are `device_only`
       with `new_ready=True`; Inbox downloads land only in
-      `excluded_inbox_rows`; edits (`editMode=1`) have `new_ready=False`.
+      `excluded_inbox_rows`; edited records (`created` ≠ `updated`) have
+      `new_ready=False`.
 - [ ] Every `needs_review` row has a written cause (duplicate resend, blank
-      key, unknown editMode…) in the run record — explained-not-zero.
+      key, missing timestamps…) in the run record — explained-not-zero.
 
 ## 3. Live non-production services (owner-gated)
 

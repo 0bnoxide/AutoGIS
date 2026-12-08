@@ -99,6 +99,11 @@ def _read_device(path: Path, *, root: str, key_field: str) -> tuple[list[dict], 
     Root names are exact and required: a device database may hold many forms.
     Repeats are deliberately not traversed; they are not parent submissions.
     Inbox copies are excluded, edits retained but excluded from new-work counts.
+    Real exports (#679) carry created/updated columns: a captured record is new
+    when they are equal; ``__meta__.editMode`` is 1 on every sent row, so it is
+    only a fallback for exports without those columns. Unsent rows have no
+    GlobalID yet and get a device-local identity (export path + created) that
+    never matches a hosted or client key.
     """
     path = Path(path).resolve(strict=True)
     _require_consolidated_export(path)
@@ -117,7 +122,10 @@ def _read_device(path: Path, *, root: str, key_field: str) -> tuple[list[dict], 
         columns = {row[1].lower() for row in db.execute('PRAGMA table_info(Surveys)')}
         if table != ('table',) or not {'name', 'data', 'status'} <= columns:
             raise ValueError('Unsupported device schema: expected a Surveys table with name, data, status.')
-        for row_id, data, status in db.execute('SELECT rowid, data, status FROM Surveys ORDER BY rowid'):
+        stamped = {'created', 'updated'} <= columns
+        query = ('SELECT rowid, data, status, created, updated' if stamped else
+                 'SELECT rowid, data, status, NULL, NULL')
+        for row_id, data, status, created, updated in db.execute(query + ' FROM Surveys ORDER BY rowid'):
             try:
                 payload = json.loads(data)
             except (ValueError, TypeError):
@@ -139,12 +147,20 @@ def _read_device(path: Path, *, root: str, key_field: str) -> tuple[list[dict], 
             meta = attrs.get('__meta__', {})
             mode = meta.get('editMode') if isinstance(meta, dict) else None
             valid_mode = type(mode) is int and mode in (0, 1)
+            if stamped:
+                known = created is not None and updated is not None
+                new_ready = status in (1, 2, 3) and known and created == updated
+                issue = '' if known else 'missing_device_timestamps'
+            else:
+                new_ready = status in (1, 2, 3) and valid_mode and mode == 0
+                issue = '' if valid_mode else 'unknown_device_edit_mode'
+            local = _identity(created) if status in (0, 1, 3) and key_field not in attrs else None
             records.append(dict(
                 identity=_identity(attrs.get(key_field)), source=str(path),
+                local_identity=None if local is None else f'{path}|created={local}',
                 row=row_id, state=DEVICE_STATES[status],
                 edit_mode=mode if valid_mode else None,
-                new_ready=status in (1, 2, 3) and valid_mode and mode == 0,
-                issue='' if valid_mode else 'unknown_device_edit_mode',
+                new_ready=new_ready, issue=issue,
                 payload_hash=payload_hash(attrs, None)))
     if _file_hash(path) != before:
         raise ValueError('Device export changed while being read; retry with a closed copy.')
@@ -237,15 +253,16 @@ def reconcile(device: list[dict], hosted: list[dict], client: list[dict] | None,
     indexed = defaultdict(lambda: {'device': [], 'hosted': [], 'client': []})
     for leg, observations in (('device', device), ('hosted', hosted), ('client', client or [])):
         for number, observation in enumerate(observations):
-            identity = observation['identity']
-            # Separate namespace for missing identities; never match nulls together.
-            group = ('key', identity) if identity is not None else (leg, number)
+            identity, local = observation['identity'], observation.get('local_identity')
+            # Separate namespaces: device-local IDs never match a key; nulls never match.
+            group = (('key', identity) if identity is not None else
+                     ('local', local) if local is not None else (leg, number))
             indexed[group][leg].append(observation)
     rows = []
     for group, evidence in sorted(indexed.items(), key=lambda item: str(item[0])):
         d, h, c = (evidence[leg] for leg in ('device', 'hosted', 'client'))
         problems = [f'duplicate_{leg}' for leg, values in evidence.items() if len(values) > 1]
-        if group[0] != 'key':
+        if group[0] not in ('key', 'local'):
             problems.append('missing_or_invalid_identity')
         problems.extend(o['issue'] for o in d if o.get('issue'))
         if problems:
@@ -257,6 +274,7 @@ def reconcile(device: list[dict], hosted: list[dict], client: list[dict] | None,
         else:
             status = 'device_only'
         rows.append(dict(identity=group[1] if group[0] == 'key' else None,
+                         local_identity=group[1] if group[0] == 'local' else None,
                          status=status, issues=sorted(set(problems)), evidence=evidence,
                          new_ready=bool(d and d[0]['new_ready'] and not problems)))
     counts = dict(Counter(row['status'] for row in rows))
@@ -279,7 +297,10 @@ def reconcile(device: list[dict], hosted: list[dict], client: list[dict] | None,
                     'Endpoint absence does not prove a QA hold, deletion, or failed submission.',
                     'Sources are observed at different times; field edits during a live pull are not frozen.',
                     'Counts cover parent submissions only. Drafts, inbox copies, edits, and ambiguous IDs are not new-ready work.',
-                    'New-ready counts support review; they are not an approved invoice.'])
+                    'New-ready counts support review; they are not an approved invoice.',
+                    'New vs edited comes from device created/updated stamps: a new record edited '
+                    'before sending reads as edited, and an inbox record edited and resent is '
+                    'unverified; hosted editor tracking is the authority.'])
 
 
 def write_report(report: dict, directory: Path) -> None:
@@ -296,7 +317,7 @@ def write_report(report: dict, directory: Path) -> None:
             writer = csv.writer(stream)
             writer.writerow(['identity', 'status', 'device_rows', 'hosted_rows', 'client_rows', 'new_ready', 'issues'])
             for row in report['records']:
-                identity = row['identity'] or ''
+                identity = row['identity'] or row.get('local_identity') or ''
                 # Spreadsheet formula protection; the JSON retains exact IDs.
                 if identity.startswith(('=', '+', '-', '@')):
                     identity = "'" + identity

@@ -370,3 +370,60 @@ def test_device_wal_created_during_read_is_rejected_even_if_main_hash_unchanged(
     finally:
         if writer is not None:
             writer.close()
+
+
+def test_real_export_shapes_use_timestamps_not_edit_mode(tmp_path):
+    # Shapes from a real Windows field-app export (#679): sent rows carry
+    # __meta__.editMode=1 even when never edited; unsent rows have no __meta__
+    # and no GlobalID yet; only the edited row has created != updated.
+    db = tmp_path / 'device.sqlite'
+    guid = '1234567{}-1234-1234-abcd-123456789abc'.format
+    rows = [('QA-1', 2, 100, 500, guid(1)), ('QA-2', 2, 200, 200, guid(2)),
+            ('QA-3', 2, 300, 300, guid(3)), ('QA-4', 1, 400, 400, None),
+            ('QA-5', 1, 410, 410, None), ('QA-6', 0, 420, 420, None)]
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute('CREATE TABLE Surveys (name TEXT, path TEXT, created DATE, '
+                     'updated DATE, status INTEGER, statusText TEXT, data TEXT, '
+                     'feature TEXT, snippet TEXT, favorite INTEGER)')
+        for label, status, created, updated, gid in rows:
+            attrs = {'label': label}
+            if gid:
+                attrs.update(globalid=gid, objectid=1, __meta__={
+                    'editMode': 1, 'globalIdField': 'globalid', 'objectIdField': 'objectid'})
+            conn.execute('INSERT INTO Surveys VALUES (?,?,?,?,?,?,?,NULL,?,0)', (
+                'survey', 'p', created, updated, status, '',
+                json.dumps({'inspection': attrs}), label))
+    hosted = snapshot(tmp_path / 'hosted.json', [guid(1), guid(2), guid(3)])
+    result = CliRunner().invoke(autogis, [
+        'envmon', 'trace-survey123', '--device', str(db), '--device-root', 'inspection',
+        '--hosted-json', str(hosted), '--hosted-key', 'record_id',
+        '--out', str(tmp_path / 'report')],
+        env={'AUTOGIS_RUN_HISTORY': str(tmp_path / 'history.csv')})
+    assert result.exit_code == 2, result.output  # unsent rows are device_only
+    report = json.loads((tmp_path / 'report/provenance.json').read_text())
+    by_label = {row['evidence']['device'][0]['row']: row for row in report['records']
+                if row['evidence']['device']}
+    assert report['counts']['needs_review'] == 0
+    assert by_label[1]['new_ready'] is False  # QA-1, the edited record
+    assert [by_label[n]['new_ready'] for n in (2, 3, 4, 5, 6)] == [True] * 4 + [False]
+    assert by_label[4]['status'] == 'device_only' and by_label[4]['identity'] is None
+    assert by_label[4]['local_identity'] != by_label[5]['local_identity']
+    assert report['counts']['device_new_ready_unique'] == 4
+    assert report['counts']['device_new_ready_hosted_unique'] == 2
+
+
+def test_unsent_rows_without_usable_created_stay_reviewable(tmp_path):
+    db = tmp_path / 'device.sqlite'
+    with closing(sqlite3.connect(db)) as conn, conn:
+        conn.execute('CREATE TABLE Surveys (name TEXT, data TEXT, status INTEGER, '
+                     'created DATE, updated DATE)')
+        conn.executemany('INSERT INTO Surveys VALUES (?,?,?,?,?)', [
+            ('s', json.dumps({'inspection': {'n': 1}}), 1, None, None),
+            ('s', json.dumps({'inspection': {'n': 2}}), 1, 7, 7),
+            ('s', json.dumps({'inspection': {'n': 3}}), 1, 7, 7)])
+    hosted = snapshot(tmp_path / 'hosted.json', ['x'])
+    result = invoke(tmp_path, db, hosted)
+    assert result.exit_code == 2, result.output
+    report = json.loads((tmp_path / 'report/provenance.json').read_text())
+    assert report['counts']['device_new_ready_unique'] == 0
+    assert report['counts']['needs_review'] == 2  # null created; colliding created

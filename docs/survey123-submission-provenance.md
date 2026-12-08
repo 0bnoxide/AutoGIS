@@ -139,7 +139,7 @@ equality is not required for an identity match.
 | `hosted_client_not_checked` | Hosted presence; no client snapshot supplied. |
 | `device_only` | Device evidence with no hosted/client match. A local Sent state is not independent delivery proof. |
 | `client_only` | Client presence without matching hosted evidence, whether or not device evidence exists. |
-| `needs_review` | Duplicate/invalid identity or unknown device edit mode; evidence is retained and excluded from new-ready totals. |
+| `needs_review` | Duplicate/invalid identity, or a device row whose new-vs-edited state is unknown (missing timestamps, or missing edit mode in exports without timestamps); evidence is retained and excluded from new-ready totals. |
 
 The report never labels endpoint absence as a confirmed QA hold. A client
 record without a device copy is retained, but does not count as crew work
@@ -157,9 +157,15 @@ are escaped for spreadsheet display; JSON retains their exact values.
 - `device_unique`, `hosted_unique`, `client_unique`: distinct valid identities
   observed per leg, including identities with duplicate findings.
 - `device_new_ready_unique`: unambiguous device identities whose status is
-  Outbox (1), Sent (2), or Submission Error (3), and whose `__meta__.editMode`
-  is explicitly 0 (new record). Draft (0), Inbox (4), editMode 1 (update),
-  unknown edit mode, and any identity ambiguity are excluded.
+  Outbox (1), Sent (2), or Submission Error (3), and whose Surveys `created`
+  and `updated` stamps are equal (new record). Edited records, Draft (0),
+  Inbox (4), and any identity ambiguity are excluded. `__meta__.editMode` is
+  only consulted for exports without `created`/`updated` columns: real exports
+  set it to 1 on every sent row. A new record edited before sending reads as
+  edited (conservative); an Inbox record edited and resent is unverified, and
+  hosted editor tracking is the authority. Unsent rows have no GlobalID yet:
+  they get a device-local identity (export path + `created`) that never
+  matches hosted or client evidence and fills the CSV identity column.
 - `device_new_ready_hosted_unique` and `device_new_ready_client_unique`:
   subsets of that eligible device population observed at the respective leg.
   These count records, not submission attempts, repeats, photos, hours, or money.
