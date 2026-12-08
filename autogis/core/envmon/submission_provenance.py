@@ -155,9 +155,10 @@ def _read_device(path: Path, *, root: str, key_field: str) -> tuple[list[dict], 
             else:
                 new_ready = status in (1, 2, 3) and valid_mode and mode == 0
                 issue = '' if valid_mode else 'unknown_device_edit_mode'
-            local = _identity(created) if status in (0, 1, 3) and key_field not in attrs else None
+            stamp = _identity(created)
+            local = stamp if status in (0, 1, 3) and key_field not in attrs else None
             records.append(dict(
-                identity=_identity(attrs.get(key_field)), source=str(path),
+                identity=_identity(attrs.get(key_field)), source=str(path), created=stamp,
                 local_identity=None if local is None else f'created={local}',
                 row=row_id, state=DEVICE_STATES[status],
                 edit_mode=mode if valid_mode else None,
@@ -259,10 +260,14 @@ def reconcile(device: list[dict], hosted: list[dict], client: list[dict] | None,
             group = (('key', identity) if identity is not None else
                      ('local', local) if local is not None else (leg, number))
             indexed[group][leg].append(observation)
+    # The same record exported unsent (local ID) and again after sending (key).
+    keyed_stamps = {o.get('created') for o in device if o['identity'] is not None}
     rows = []
     for group, evidence in sorted(indexed.items(), key=lambda item: str(item[0])):
         d, h, c = (evidence[leg] for leg in ('device', 'hosted', 'client'))
         problems = [f'duplicate_{leg}' for leg, values in evidence.items() if len(values) > 1]
+        if group[0] == 'local' and any(o.get('created') in keyed_stamps for o in d):
+            problems.append('duplicate_device')
         if group[0] not in ('key', 'local'):
             problems.append('missing_or_invalid_identity')
         problems.extend(o['issue'] for o in d if o.get('issue'))

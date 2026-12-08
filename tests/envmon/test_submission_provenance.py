@@ -449,3 +449,22 @@ def test_copied_export_of_unsent_rows_is_duplicate_not_new_work(tmp_path):
     report = json.loads((tmp_path / 'report/provenance.json').read_text())
     assert report['counts']['device_new_ready_unique'] == 0
     assert report['counts']['needs_review'] == 1
+
+
+def test_record_exported_unsent_then_sent_counts_once(tmp_path):
+    def export(name, status, attrs):
+        path = tmp_path / name
+        with closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute('CREATE TABLE Surveys (name TEXT, data TEXT, status INTEGER, '
+                         'created DATE, updated DATE)')
+            conn.execute('INSERT INTO Surveys VALUES (?,?,?,?,?)', (
+                's', json.dumps({'inspection': attrs}), status, 5, 5))
+        return path
+    before = export('before.sqlite', 1, {'n': 1})
+    after = export('after.sqlite', 2, {'n': 1, 'record_id': 'g'})
+    hosted = snapshot(tmp_path / 'hosted.json', ['g'])
+    result = invoke(tmp_path, before, hosted, '--device', str(after))
+    assert result.exit_code == 2, result.output
+    report = json.loads((tmp_path / 'report/provenance.json').read_text())
+    assert report['counts']['device_new_ready_unique'] == 1
+    assert report['counts']['needs_review'] == 1
