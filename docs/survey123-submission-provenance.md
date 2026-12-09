@@ -4,11 +4,9 @@
 with a hosted feature layer and, optionally, a client's downstream layer.
 It writes per-record evidence and distinct counts for progress review.
 
-**DRAFT:** implemented and tested headlessly against synthetic SQLite exports
-and simulated feature services. Acceptance on a sanitized real device export
-and a non-production organization remains pending. Issue [#414](https://github.com/0bnoxide/AutoGIS/issues/414)
-was explicitly authorized for implementation by the owner on 2026-09-12;
-this does not open Survey123 Phases 4–7 or close other acceptance gates.
+The owner accepted this tracer on 2026-12-08 after the synthetic rehearsal,
+the real-device export run, and the live non-production hosted and client checks.
+See the [#414 acceptance record](https://github.com/0bnoxide/AutoGIS/issues/414#issuecomment-7537679737).
 
 ## Offline use
 

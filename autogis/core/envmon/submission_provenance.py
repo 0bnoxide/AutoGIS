@@ -1,4 +1,4 @@
-"""DRAFT: Survey123 transport evidence; real-device/live acceptance pending.
+"""Survey123 transport evidence for device, hosted, and client records.
 
 One invocation compares one device payload root with one hosted layer and an
 optional client layer. Presence proves observation under that source's access
@@ -299,7 +299,6 @@ def reconcile(device: list[dict], hosted: list[dict], client: list[dict] | None,
     return dict(version=1, generated_at=datetime.now(timezone.utc).isoformat(),
                 sources=sources, counts=counts, records=rows,
                 limitations=[
-                    'DRAFT: real-device and live non-production acceptance pending.',
                     'Presence is observation under the source access scope, not historical delivery proof.',
                     'Endpoint absence does not prove a QA hold, deletion, or failed submission.',
                     'Sources are observed at different times; field edits during a live pull are not frozen.',

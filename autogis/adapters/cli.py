@@ -5489,7 +5489,7 @@ def route_survey123_cmd(input_path, site_id, gdb_path, batch_id, input_format,
 def trace_survey123_cmd(device_paths, device_root, device_key, hosted_json,
                         hosted_url, hosted_key, client_json, client_url,
                         client_key, profile, client_profile, out):
-    """DRAFT: trace device-to-hosted-to-client presence; JSON/CSV evidence.
+    """Trace device-to-hosted-to-client presence and write JSON/CSV evidence.
 
     Base install supports SQLite + saved snapshots; URLs need the survey123
     extra. Read-only. Exit 2 means discrepancies/review items, 1 means failure.
