@@ -1,6 +1,6 @@
 # ADR-0136: Survey123 submission provenance tracer
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Date:** 2026-09-12
 
@@ -40,9 +40,12 @@ sync state. Record source hashes, timestamps, and per-record evidence without
 raw form fields or credentials. Use semantic exit 2 for report findings.
 
 Absence means not visible in the supplied access scope and observation time.
-It does not establish a QA hold or historical delivery. DRAFT status remains
-until real-device and live non-production acceptance. Full operator contract:
-[submission provenance](../survey123-submission-provenance.md).
+It does not establish a QA hold or historical delivery. See the
+[submission provenance guide](../survey123-submission-provenance.md) for the operator contract.
+
+The owner accepted the tracer on 2026-12-08 following the synthetic, real-device,
+and live non-production checks. Pagination was outside the acceptance criteria.
+See the [#414 acceptance record](https://github.com/0bnoxide/AutoGIS/issues/414#issuecomment-7537679737).
 
 ## Consequences
 

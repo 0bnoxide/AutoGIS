@@ -1,10 +1,9 @@
 # Acceptance run — Survey123 submission provenance tracer (#414)
 
-The one remaining leg of issue #414 (ADR-0136, **Proposed**): prove the
-shipped `envmon trace-survey123` against a real device export and real
-non-production services, then lift DRAFT. Legs 1–2 run from the base
-install (leg 3 needs the `survey123` extra); legs 2–3 are owner-gated
-(physical device, live credentials).
+All three legs passed, and the owner signed off on 2026-12-08. Pagination
+was outside the [#414 acceptance criteria](https://github.com/0bnoxide/AutoGIS/issues/414#issuecomment-7537679737).
+Legs 1–2 run from the base install. Leg 3 needs the `survey123` extra.
+Legs 2–3 are owner-gated because they use a device export and live credentials.
 
 Sign-off policy (owner decision, 2026-09-17): **explained-not-zero** —
 `needs_review` rows do not block acceptance provided each one is traced to a
@@ -17,7 +16,7 @@ bucket, not an error.
 |---|---|---|---|
 | 1 rehearsal | nothing | command shape, PASS rows, guardrails | ~10 min |
 | 2 real device | sanitized device export | real schema is readable; box states / created-updated / keys | ~30 min |
-| 3 live services | `autogis[survey123]`, non-prod hosted + client | inventory check, pagination, sharing-scope vs absence | ~30 min |
+| 3 live services | `autogis[survey123]`, non-prod hosted + client | inventory check, sharing-scope vs absence | ~30 min |
 
 Do leg 2 first and alone: an unrecognized schema fails closed and would mean
 a reader revision, which invalidates the other legs.
@@ -133,11 +132,8 @@ PASS:
 
 ## 4. Record the outcome
 
-- Comment pass/fail per checkbox on #414; attach `counts.csv` and the
-  explained `needs_review` list (never the raw export). File a bug per FAIL.
-- On full PASS with owner sign-off, in one follow-up PR: drop DRAFT from
-  all four places — `docs/survey123-submission-provenance.md`, the CLI help
-  docstring, the `submission_provenance.py` module docstring, and the
-  `limitations[0]` string written into every `provenance.json` (grep the
-  tests for `acceptance pending` too); flip ADR-0136 to **Accepted**; close
-  #414. This does not open Survey123 Phases 4–7.
+- Record the result of each check, the counts, and the causes of any
+  `needs_review` rows. Keep the reports and the raw export local. File a
+  bug for any failure.
+- [ADR-0136](../adr/0136-survey123-submission-provenance.md) records the
+  acceptance decision for `envmon trace-survey123`.

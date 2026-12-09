@@ -4,11 +4,9 @@
 with a hosted feature layer and, optionally, a client's downstream layer.
 It writes per-record evidence and distinct counts for progress review.
 
-**DRAFT:** implemented and tested headlessly against synthetic SQLite exports
-and simulated feature services. Acceptance on a sanitized real device export
-and a non-production organization remains pending. Issue [#414](https://github.com/0bnoxide/AutoGIS/issues/414)
-was explicitly authorized for implementation by the owner on 2026-09-12;
-this does not open Survey123 Phases 4–7 or close other acceptance gates.
+The owner accepted this tracer on 2026-12-08 after the synthetic rehearsal,
+the real-device export run, and the live non-production hosted and client checks.
+See the [#414 acceptance record](https://github.com/0bnoxide/AutoGIS/issues/414#issuecomment-7537679737).
 
 ## Offline use
 
@@ -197,9 +195,9 @@ tool executions in run history, with their nonzero exit noted.
   and [REST layer queries](https://developers.arcgis.com/rest/services-reference/enterprise/query-feature-service-layer/)
   document full-feature and ID-only query options. Checked 2026-09-12.
 
-Before production acceptance, run a sanitized real device export against
-non-production hosted/client services. Independently verify selected form,
-box states, new/update metadata, preserved keys, duplicates, pagination,
-sharing scope, complete counts, and before/after device hashes. Save the
-report and owner sign-off; the documented shape alone is not acceptance
-evidence for every field-app version.
+For a new field-app version, verify a sanitized real device export against
+non-production hosted and client services. Check the selected form, box
+states, new/update metadata, preserved keys, duplicates, sharing scope,
+complete counts, and before/after device hashes. Keep the report and the
+owner sign-off as evidence for that version. For pagination coverage,
+use a layer with more rows than its service record limit.
