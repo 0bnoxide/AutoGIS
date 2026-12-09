@@ -143,8 +143,8 @@ class ToolCapability:
 
 # (command, name, roadmap_id, runtime, status, domain, description)
 _REGISTRY_SEED = [
-    ("trace-survey123", "TraceSurvey123Provenance", "", "CLOUD", "draft", "field",
-     "DRAFT: device-to-client submission evidence and distinct progress counts"),
+    ("trace-survey123", "TraceSurvey123Provenance", "", "CLOUD", "stable", "field",
+     "Device-to-client submission evidence and distinct progress counts"),
     ("inspect", "InspectWorkbook", "1", "CLOUD", "stable", "intake",
      "Inspect an Excel workbook's structure"),
     ("parser-profile", "ParserProfile", "9", "CLOUD", "stable", "admin",

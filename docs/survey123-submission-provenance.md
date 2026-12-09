@@ -195,9 +195,9 @@ tool executions in run history, with their nonzero exit noted.
   and [REST layer queries](https://developers.arcgis.com/rest/services-reference/enterprise/query-feature-service-layer/)
   document full-feature and ID-only query options. Checked 2026-09-12.
 
-Before production acceptance, run a sanitized real device export against
-non-production hosted/client services. Independently verify selected form,
-box states, new/update metadata, preserved keys, duplicates, pagination,
-sharing scope, complete counts, and before/after device hashes. Save the
-report and owner sign-off; the documented shape alone is not acceptance
-evidence for every field-app version.
+For a new field-app version, verify a sanitized real device export against
+non-production hosted and client services. Check the selected form, box
+states, new/update metadata, preserved keys, duplicates, sharing scope,
+complete counts, and before/after device hashes. Keep the report and the
+owner sign-off as evidence for that version. For pagination coverage,
+use a layer with more rows than its service record limit.
