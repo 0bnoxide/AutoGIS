@@ -44,7 +44,9 @@ def _bad_inputs(tmp_path):
      "--water-levels"],
 ])
 def test_unreadable_csv_input_is_a_clean_error(tmp_path, argv):
-    for bad in _bad_inputs(tmp_path):
+    huge_field = tmp_path / "huge.csv"  # csv.Error past the 131072-char limit (#678)
+    huge_field.write_text('a\n"' + "x" * 200_000 + '"\n', encoding="utf-8")
+    for bad in (*_bad_inputs(tmp_path), huge_field):
         result = CliRunner().invoke(
             autogis, argv + [str(bad), "--out", str(tmp_path / "o.out")])
         assert result.exit_code == 1, result.output
@@ -274,3 +276,31 @@ def test_gw_flow_wells_csv_bad_input_is_a_clean_error(tmp_path):
         assert result.exception is None or isinstance(result.exception,
                                                       SystemExit), bad
         assert expected in result.output and str(bad) in result.output
+
+
+def test_export_geojson_bad_coords_csv_is_a_clean_error(tmp_path):
+    """#678: --coords-csv was read without the #573 guard."""
+    results = tmp_path / "ok.csv"
+    results.write_text("SiteID,SampleID\nS1,S-1\n", encoding="utf-8")
+    huge_field = tmp_path / "huge.csv"
+    huge_field.write_text('location_id\n"' + "x" * 200_000 + '"\n', encoding="utf-8")
+    wrong_cols = tmp_path / "wrong.csv"
+    wrong_cols.write_text("a,b\n1,2\n", encoding="utf-8")
+    not_numeric = tmp_path / "text_x.csv"
+    not_numeric.write_text("location_id,x,y\nMW-1,east,2\n", encoding="utf-8")
+    short_row = tmp_path / "short.csv"
+    short_row.write_text("location_id,x,y\nMW-1\n", encoding="utf-8")
+    for bad, expected in [*((b, "cannot read") for b in _bad_inputs(tmp_path)),
+                          (huge_field, "cannot read"),
+                          (wrong_cols, "location_id, x, y"),
+                          (not_numeric, "location_id, x, y"),
+                          (short_row, "location_id, x, y")]:
+        out = tmp_path / "g.json"
+        result = CliRunner().invoke(autogis, [
+            "envmon", "export-geojson", "--results-csv", str(results),
+            "--coords-csv", str(bad), "--output", str(out)])
+        assert result.exit_code == 1, (bad, result.output)
+        assert result.exception is None or isinstance(result.exception,
+                                                      SystemExit), bad
+        assert expected in result.output and str(bad) in result.output
+        assert not out.exists()
