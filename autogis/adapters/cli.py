@@ -835,7 +835,7 @@ def evaluate_rpd_qa_cmd(samples_csv, results_csv, batch_id, report, fail_on):
               help="CSV export of Env_AnalyticalResults.")
 @click.option("--samples-csv", default=None, type=click.Path(exists=True),
               help="CSV export of Env_Samples (optional; adds a 'Samples' sheet).")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output .xlsx path.")
 @click.option("--site-id", default="", help="Site ID label added to a 'Metadata' sheet.")
 @click.option("--event-id", default="", help="Event ID label added to a 'Metadata' sheet.")
@@ -943,7 +943,7 @@ def evaluate_readiness_cmd(site_id, run_history, event_id, required_tools,
 @click.option("--site", "site_ids", multiple=True,
               help="Restrict to this site ID (repeatable). Default: every site "
                    "found in the run history.")
-@click.option("--output", default=None, type=click.Path(),
+@click.option("--output", default=None, type=click.Path(dir_okay=False),
               help="Optional CSV path for the per-site rollup.")
 @qa_report_options
 def portfolio_metrics_cmd(run_history, required_tools, site_ids, output,
@@ -980,7 +980,7 @@ def portfolio_metrics_cmd(run_history, required_tools, site_ids, output,
 @envmon.command("compare-events")
 @click.option("--results-csv", required=True, type=click.Path(exists=True),
               help="CSV export of Env_AnalyticalResults.")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output comparison CSV path.")
 @click.option("--current-event-date", default=None, type=IsoDate(),
               help="ISO date (YYYY-MM-DD) to force as the current event.")
@@ -1020,9 +1020,9 @@ def compare_events_cmd(results_csv, output, current_event_date,
 @click.option("--known-elevation", required=True, type=float)
 @click.option("--tolerance", default=None, type=click.FloatRange(min=0),
               help="Closure tolerance ft; default 0.05*sqrt(n_setups).")
-@click.option("--run-output", required=True, type=click.Path(),
+@click.option("--run-output", required=True, type=click.Path(dir_okay=False),
               help="Output LevelLoopRun CSV path.")
-@click.option("--observations-output", required=True, type=click.Path(),
+@click.option("--observations-output", required=True, type=click.Path(dir_okay=False),
               help="Output adjusted-observations CSV path.")
 @click.option("--report", default=None, type=click.Path())
 @click.option("--fail-on", type=click.Choice(["error", "warning"]),
@@ -1058,7 +1058,7 @@ def process_level_loop_cmd(observations_csv, run_id, site_id, survey_date,
 @envmon.command("gw-level-summary")
 @click.option("--elevations-csv", required=True, type=click.Path(exists=True),
               help="CSV of ElevationHistory rows.")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output GW level summary CSV path.")
 @click.option("--event-date", required=True, type=IsoDate(),
               help="ISO date YYYY-MM-DD.")
@@ -1143,7 +1143,7 @@ def _read_id_list(path) -> set:
               help="CSV of water-level rows (location_id,gwe_ft,dtw_ft,status,...).")
 @click.option("--event-date", required=True, type=IsoDate(),
               help="ISO date YYYY-MM-DD.")
-@click.option("--out", "out_path", required=True, type=click.Path(),
+@click.option("--out", "out_path", required=True, type=click.Path(dir_okay=False),
               help="Output EnvWaterLevelEvent CSV path.")
 @click.option("--exclude", default=None, type=click.Path(exists=True),
               help="Text file of location_ids to exclude from contouring.")
@@ -1179,7 +1179,7 @@ def build_gwe_event_cmd(water_levels, event_date, out_path, exclude, perched,
 @click.option("--features", default="", type=CommaList(MESSINESS),
               help="Comma-separated messiness features (e.g. 'nondetects,rpd_sheet').")
 @click.option("--seed", default=0, type=int, help="Deterministic seed.")
-@click.option("--out", "out_path", required=True, type=click.Path(),
+@click.option("--out", "out_path", required=True, type=click.Path(dir_okay=False),
               help="Output .xlsx path.")
 def gen_synthetic_workbook_cmd(site_id, wells, events, features, seed, out_path):
     """Tool 10.6: write a seeded synthetic environmental workbook for parser hardening."""
@@ -1258,7 +1258,7 @@ def build_analytical_key_cmd(analyte_dict, screening_levels, matrix, out_path,
               help="CSV export of Env_AnalyticalResults.")
 @click.option("--schedule", required=True, type=click.Path(exists=True),
               help="Expected-schedule YAML (wells + required_analytes).")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output data-gap CSV path.")
 @click.option("--event-date", default=None, type=IsoDate(),
               help="ISO date YYYY-MM-DD.")
@@ -1298,7 +1298,7 @@ def identify_data_gaps_cmd(results_csv, schedule, output, event_date,
 @envmon.command("run-history-report")
 @click.option("--results-csv", required=True, type=click.Path(exists=True),
               help="CSV export of Env_AnalyticalResults (all events).")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output summary CSV path.")
 @qa_report_options
 def run_history_report_cmd(results_csv, output, report, fail_on):
@@ -1348,7 +1348,7 @@ def validate_schedule_cmd(schedule_path, analyte_dict, report, fail_on):
               type=click.Path(exists=True),
               help="Screening levels YAML: the canonical screening_levels.yaml, or "
                    "analyte -> matrix -> {unit, level, source}.")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output CSV path (updated records).")
 @click.option("--site", "site_id", default="",
               help="Site ID stamped on the run-history record so event-status "
@@ -1389,7 +1389,7 @@ def apply_screening_cmd(results_csv, screening_path, output, site_id, event_id,
               help="Schedule YAML file (site_id, wells, required_analytes).")
 @click.option("--results-csv", required=True, type=click.Path(exists=True),
               help="CSV of AnalyticalResultRecord rows.")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output CSV path for gap/excess report.")
 @click.option("--event-date", default=None, type=IsoDate(),
               help="Event date ISO (YYYY-MM-DD); inferred from results if omitted.")
@@ -1440,7 +1440,7 @@ def compare_schedule_vs_actual_cmd(
               help="Horizontal RMSE threshold in metres.")
 @click.option("--vrms-threshold", type=click.FloatRange(min=0), default=0.10, show_default=True,
               help="Vertical RMSE threshold in metres.")
-@click.option("--output", default=None, type=click.Path(),
+@click.option("--output", default=None, type=click.Path(dir_okay=False),
               help="Optional CSV path for per-point results.")
 @click.option("--report", default=None, type=click.Path())
 @click.option("--fail-on", type=click.Choice(["error", "warning"]), default="error",
@@ -1497,7 +1497,7 @@ def drone_checkpoint_qa_cmd(
 @click.option("--vertical-tolerance-ft", type=click.FloatRange(min=0), default=0.10,
               show_default=True,
               help="Max allowed vertical distance per point, in feet.")
-@click.option("--output", default=None, type=click.Path(),
+@click.option("--output", default=None, type=click.Path(dir_okay=False),
               help="Optional CSV path for per-point results.")
 @qa_report_options
 def rtk_control_check_cmd(
@@ -1545,7 +1545,7 @@ def rtk_control_check_cmd(
               help="CSV of AnalyticalResultRecord rows (e.g. apply-screening output).")
 @click.option("--coords-csv", required=True, type=click.Path(exists=True),
               help="CSV with columns: location_id, x, y")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output GeoJSON file path (e.g. results.geojson).")
 @click.option("--indent", type=click.IntRange(min=0), default=2, show_default=True,
               help="JSON indent level (0 = compact).")
@@ -1582,7 +1582,7 @@ def export_geojson_cmd(results_csv, coords_csv, output, indent, report, fail_on)
     help="Optional field name prefix (e.g. 'Env_').",
 )
 @click.option(
-    "--out", required=True, type=click.Path(),
+    "--out", required=True, type=click.Path(dir_okay=False),
     help="Output JSON file path.",
 )
 @click.option(
@@ -1625,7 +1625,7 @@ def generate_arcade_labels_cmd(analytes_str, field_prefix, out, report):
     help="Optional field name prefix (e.g. 'Env_').",
 )
 @click.option(
-    "--out", required=True, type=click.Path(),
+    "--out", required=True, type=click.Path(dir_okay=False),
     help="Output JSON file path.",
 )
 @click.option(
@@ -1668,9 +1668,9 @@ def generate_python_labels_cmd(analytes_str, field_prefix, out, report):
               help="Label for the prior event (e.g. 'E-2025-Q3').")
 @click.option("--current-event-id", default="current", show_default=True,
               help="Label for the current event (e.g. 'E-2026-Q1').")
-@click.option("--out", required=True, type=click.Path(),
+@click.option("--out", required=True, type=click.Path(dir_okay=False),
               help="Output changelog CSV path.")
-@click.option("--out-xlsx", default=None, type=click.Path(),
+@click.option("--out-xlsx", default=None, type=click.Path(dir_okay=False),
               help="Optional output Excel workbook (one sheet per change type).")
 @click.option("--delta-pct-threshold", default=10.0, type=click.FloatRange(min=0),
               show_default=True,
@@ -1730,7 +1730,7 @@ def generate_event_changelog_cmd(
 @click.option("--site", "site_id", required=True, help="Site ID.")
 @click.option("--event", "event_id", required=True,
               help="Event identifier (e.g. 2026Q2).")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output file path (.md or .html per --format).")
 @click.option("--results-csv", default=None, type=click.Path(),
               help="Analytical results CSV (absent file -> empty section).")
@@ -3125,7 +3125,7 @@ def coc_status_cmd(store_path, coc):
               type=click.Path(exists=True),
               help="Optional YAML/JSON overriding QA thresholds "
                    "(recovery window, blank_rl_multiple, blank_qc_types).")
-@click.option("--out", "out_path", required=True, type=click.Path(),
+@click.option("--out", "out_path", required=True, type=click.Path(dir_okay=False),
               help="Output trends CSV.")
 @qa_report_options
 def lab_qa_trends_cmd(qc_paths, thresholds_path, out_path, report, fail_on):
@@ -3364,7 +3364,7 @@ def publish_layer(profile, title, source, tags, folder, share_with, no_overwrite
 @click.option("--layer-index", type=click.IntRange(min=0), default=0, show_default=True,
               help="Layer index within the item (0-based).")
 @connection_profile_option
-@click.option("--output", default=None, type=click.Path(),
+@click.option("--output", default=None, type=click.Path(dir_okay=False),
               help="Write report to this file path (stdout if omitted).")
 @click.option("--format", "fmt",
               type=click.Choice(["text", "csv", "json"]), default="text",
@@ -3447,7 +3447,7 @@ def audit_schema_cmd(spec_path, layer_url, item_id, layer_index, profile,
 @click.option("--max-replica-age-days", type=click.FloatRange(min=0), default=7.0,
               show_default=True,
               help="Replicas last synced longer ago than this are stale.")
-@click.option("--output", default=None, type=click.Path(),
+@click.option("--output", default=None, type=click.Path(dir_okay=False),
               help="Write report to this file path (stdout if omitted).")
 @click.option("--format", "fmt", type=click.Choice(["text", "json"]),
               default="text", show_default=True, help="Output format.")
@@ -3550,7 +3550,7 @@ def fieldmaps_preflight_cmd(item_id, layer_index, profile, spec_path,
 @connection_profile_option
 @click.option("--max-depth", type=click.IntRange(min=0), default=2, show_default=True,
               help="Maximum dependency-walk depth.")
-@click.option("--output", default=None, type=click.Path(),
+@click.option("--output", default=None, type=click.Path(dir_okay=False),
               help="Write report to this file path (stdout if omitted).")
 @click.option("--format", "fmt", type=click.Choice(["csv", "json"]), default="csv",
               show_default=True, help="Output format.")
@@ -3774,7 +3774,7 @@ def create_views_cmd(profile, view_spec_path, report):
               help="Field matching hosted records to local rows.")
 @click.option("--fields", default=None,
               help="Comma-separated fields to sync (default: all non-system fields).")
-@click.option("--out-csv", default=None, type=click.Path(),
+@click.option("--out-csv", default=None, type=click.Path(dir_okay=False),
               help="Headless: write fetched edit records to CSV. "
                    "Mutually exclusive with --gdb.")
 @click.option("--gdb", default=None, type=click.Path(),
@@ -4045,7 +4045,7 @@ def register_drone_flight_cmd(flight_yaml, gdb, dry_run, report, fail_on):
 
 
 @envmon.command("new-flight-yaml")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Path to write the drone flight inventory YAML.")
 @click.option("--set", "overrides", multiple=True, metavar="KEY=VALUE",
               help="Pre-fill a field, e.g. --set site_id=H281_Glasgow. Repeatable.")
@@ -4336,7 +4336,7 @@ def gen_boring_logs_cmd(db_path, out_dir, borings, report, fail_on):
 @envmon.command("generate-subsurface-profile")
 @click.argument("db_path", metavar="DB_PATH",
                  type=click.Path(exists=True, dir_okay=False))
-@click.option("--out", "out_path", required=True, type=click.Path(),
+@click.option("--out", "out_path", required=True, type=click.Path(dir_okay=False),
               help="Output image path (.png/.svg).")
 @click.option("--boring-a", default=None, help="Profile start, by boring ID.")
 @click.option("--boring-b", default=None, help="Profile end, by boring ID.")
@@ -4443,7 +4443,7 @@ def gen_sticklogs_cmd(db_path, out_dir, borings, fmt, report, fail_on):
               help="Root directory of the harvested attachment tree "
                    "(photos grouped {harvest_dir}/{well_id}/...).")
 @click.option("--site", "site_id", required=True, help="Site ID.")
-@click.option("--out", "out_path", required=True, type=click.Path(),
+@click.option("--out", "out_path", required=True, type=click.Path(dir_okay=False),
               help="Output .xlsx path.")
 @click.option("--photo-width", type=click.IntRange(min=1), default=300, show_default=True,
               help="Embedded photo box width (px).")
@@ -5175,8 +5175,8 @@ def _load_json_option(path, option_name: str):
               help="Optional JSON {LocationID: reason} for dry/inactive wells.")
 @click.option("--presence-overrides", type=click.Path(exists=True),
               help="Optional JSON {SampleID: {source: required|optional|forbidden}}.")
-@click.option("--out-csv", required=True, type=click.Path())
-@click.option("--out-json", required=True, type=click.Path())
+@click.option("--out-csv", required=True, type=click.Path(dir_okay=False))
+@click.option("--out-json", required=True, type=click.Path(dir_okay=False))
 @qa_report_options
 def reconcile_event_cmd(site_path, event_path, analytes_path, site_id,
                         submissions_csv, custody_store, lab_results_csv,
@@ -5669,8 +5669,8 @@ def sync_survey123_cmd(item_id, out_dir, profile, since_date, no_attachments,
               help="Directory to scan for result CSVs.")
 @click.option("--event-labels", default=None,
               help="Comma-separated event labels (parallel to --results).")
-@click.option("--out", required=True, type=click.Path())
-@click.option("--manifest", "manifest_path", default=None, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
+@click.option("--manifest", "manifest_path", default=None, type=click.Path(dir_okay=False))
 @click.option("--no-dedup", is_flag=True, default=False)
 @qa_report_options
 def merge_event_results_cmd(result_paths, results_dir, event_labels,
@@ -5702,7 +5702,7 @@ def merge_event_results_cmd(result_paths, results_dir, event_labels,
 @click.option("--date-from", default=None)
 @click.option("--date-to", default=None)
 @click.option("--include-nd", is_flag=True, default=False)
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 def build_max_result_dataset_cmd(results_path, sl_path, analytes, wells,
                                   date_from, date_to, include_nd, out, report):
@@ -5761,7 +5761,7 @@ def generate_qc_summary_cmd(results_path, out, report):
 @click.option("--screening-levels", "sl_path", default=None, type=click.Path(exists=True))
 @click.option("--analytes", default=None)
 @click.option("--date-from", default=None)
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 def build_compliance_table_cmd(results_path, sl_path, analytes, date_from, out, report):
     """Build cross-event compliance summary matrix + detail workbook (headless)."""
@@ -5793,7 +5793,7 @@ def build_compliance_table_cmd(results_path, sl_path, analytes, date_from, out, 
 @click.option("--group-map", "gm_path", default=None, type=click.Path(exists=True))
 @click.option("--site", "site_id", default="")
 @click.option("--event-label", default="")
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 def generate_reg_tables_cmd(results_path, sl_path, gm_path, site_id,
                              event_label, out, report):
@@ -5819,7 +5819,7 @@ def generate_reg_tables_cmd(results_path, sl_path, gm_path, site_id,
 @envmon.command("validate-field-completeness")
 @click.option("--plan", "plan_path", required=True, type=click.Path(exists=True))
 @click.option("--results", "results_path", required=True, type=click.Path(exists=True))
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 @click.option("--fail-on", type=click.Choice(["error", "warning"]),
               default="error", show_default=True)
@@ -5845,7 +5845,7 @@ def validate_field_completeness_cmd(plan_path, results_path, out, report, fail_o
               help="Event date YYYY-MM-DD (metadata only; not used in math).")
 @click.option("--run-id", default=None,
               help="Run identifier; auto-generated UUID4 if omitted.")
-@click.option("--output", default=None, type=click.Path(),
+@click.option("--output", default=None, type=click.Path(dir_okay=False),
               help="Write GWFlowResult to this CSV path (one-row output).")
 @click.option("--report", default=None, type=click.Path(),
               help="Write QA report (.csv / .json / .md).")
@@ -5908,7 +5908,7 @@ def estimate_gw_flow_direction_cmd(wells_csv, site_id, event_date, run_id,
               help="Wide CSV: well_id, observed_ft, one column per model.")
 @click.option("--tolerance-ft", type=click.FloatRange(min=0), default=0.5, show_default=True,
               help="Absolute error threshold for the percent-within-tolerance stat.")
-@click.option("--output", default=None, type=click.Path(),
+@click.option("--output", default=None, type=click.Path(dir_okay=False),
               help="Optional CSV path for per-model ranked results.")
 @qa_report_options
 def evaluate_gw_models_cmd(observations_csv, tolerance_ft, output, report, fail_on):
@@ -5940,7 +5940,7 @@ def evaluate_gw_models_cmd(observations_csv, tolerance_ft, output, report, fail_
 @click.option("--wells", "wells_path", required=True, type=click.Path(exists=True))
 @click.option("--results", "results_path", required=True, type=click.Path(exists=True))
 @click.option("--water-levels", "wl_path", default=None, type=click.Path(exists=True))
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--overwrite", is_flag=True, default=False)
 @click.option("--report", default=None, type=click.Path())
 def export_geopackage_cmd(wells_path, results_path, wl_path, out,
@@ -5972,7 +5972,7 @@ def export_geopackage_cmd(wells_path, results_path, wl_path, out,
 @click.option("--results", "results_path", default=None, type=click.Path(exists=True))
 @click.option("--screening-levels", "sl_path", default=None, type=click.Path(exists=True))
 @click.option("--top-n", type=click.IntRange(min=0), default=5, show_default=True)
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 def generate_site_narrative_cmd(site_id, event_label, max_results_path,
                                  change_log_path, plan_path, results_path,
@@ -6043,11 +6043,11 @@ def verify_report_package_cmd(package_dir, report, fail_on):
 @envmon.command("export-lab-request")
 @click.option("--plan", "plan_path", required=True, type=click.Path(exists=True))
 @click.option("--analyte-groups", "groups_path", required=True, type=click.Path(exists=True))
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--project-code", default="")
 @click.option("--turnaround", type=int, default=5, show_default=True)
 @click.option("--site", "site_id", default="")
-@click.option("--csv-also", "csv_path", default=None, type=click.Path())
+@click.option("--csv-also", "csv_path", default=None, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 def export_lab_request_cmd(plan_path, groups_path, out, project_code,
                             turnaround, site_id, csv_path, report):
@@ -6074,7 +6074,7 @@ def export_lab_request_cmd(plan_path, groups_path, out, project_code,
 @click.option("--site", "site_id", default="")
 @click.option("--event-dates", default=None,
               help="Comma-separated event dates to include (default: all).")
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 def build_report_appendix_cmd(results_path, sl_path, group_map_path, site_id,
                               event_dates, out, report):
@@ -6136,7 +6136,7 @@ def build_dashboard_data_mart_cmd(gdb, site_id, event_id, prior_event_id,
 @click.option("--event-date", default=None)
 @click.option("--date-from", default=None)
 @click.option("--date-to", default=None)
-@click.option("--out", required=True, type=click.Path())
+@click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 def build_exceedance_event_cmd(results_path, sl_path, rule, event_date,
                                date_from, date_to, out, report):
@@ -6195,7 +6195,7 @@ def list_tools_cmd(runtime_filter, domain, status, search, verbose):
 @click.option("--history-csv", required=True, type=click.Path(exists=True),
               help="History CSV (LocationID, AnalyteName, SampleDate, "
                    "ResultValue, ReportedUnits, ScreeningLevel).")
-@click.option("--out", required=True, type=click.Path(), help="Output .xlsx path.")
+@click.option("--out", required=True, type=click.Path(dir_okay=False), help="Output .xlsx path.")
 @click.option("--analytes", default=None,
               help="Comma-separated analytes to include (default: all).")
 @click.option("--wells", default=None,
@@ -6299,7 +6299,7 @@ def ingest_reviewer_comments_cmd(input_file, out_path, tracker_path, report, fai
               help="Soil results CSV (LocationID, TopDepthFt, BottomDepthFt, "
                    "AnalyteName, ResultValue, ResultQualifier, ReportedUnits, "
                    "ScreeningLevel, ExceedsScreeningLevel).")
-@click.option("--out", required=True, type=click.Path(),
+@click.option("--out", required=True, type=click.Path(dir_okay=False),
               help="Output CSV path for tiered intervals.")
 @click.option("--analytes", default=None,
               help="Comma-separated analyte names to include (default: all).")
@@ -6343,7 +6343,7 @@ def select_soil_intervals_cmd(results_csv, out, analytes, tiers, max_depth_ft,
 @envmon.command("export-comparison-excel")
 @click.option("--comparison-csv", required=True, type=click.Path(exists=True),
               help="ComparisonRecord CSV (output of compare-events).")
-@click.option("--output", required=True, type=click.Path())
+@click.option("--output", required=True, type=click.Path(dir_okay=False))
 @click.option("--overwrite", is_flag=True, default=False)
 @click.option("--report", default=None, type=click.Path())
 @click.option("--fail-on", type=click.Choice(["error", "warning"]),
@@ -6363,7 +6363,7 @@ def export_comparison_excel_cmd(comparison_csv, output, overwrite, report, fail_
 @envmon.command("generate-job-queue")
 @click.option("--manifest", required=True, type=click.Path(exists=True),
               help="YAML with sites, tools, and optional per-tool args.")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output JSON queue file.")
 @click.option("--report", default=None, type=click.Path())
 @click.option("--fail-on", type=click.Choice(["error", "warning"]),
@@ -6390,7 +6390,7 @@ def generate_job_queue_cmd(manifest, output, report, fail_on):
 
 @envmon.command("draft-parser-profile")
 @click.argument("workbook", type=click.Path(exists=True))
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Path to write the draft YAML profile.")
 @click.option("--profile-id", default="DRAFT", show_default=True,
               help="Profile ID embedded in the output YAML.")
@@ -6420,7 +6420,7 @@ def draft_parser_profile_cmd(workbook, output, profile_id, scan_rows):
 
 @envmon.command("draft-edd-profile")
 @click.argument("sample_file", type=click.Path(exists=True))
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Path to write the draft LabEDD profile YAML.")
 @click.option("--profile-id", default="DRAFT", show_default=True,
               help="Profile ID embedded in the output YAML.")
@@ -6579,7 +6579,7 @@ def batch_import_workbooks_cmd(manifest, edd_dir, profile, site, pattern,
 @envmon.command("migrate-legacy-data")
 @click.option("--input-csv", required=True, type=click.Path(exists=True),
               help="Wide-format legacy CSV (rows = samples, columns = analytes).")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output long-format result CSV path.")
 @click.option("--location-col", default="LocationID", show_default=True)
 @click.option("--date-col", default="SampleDate", show_default=True)
@@ -6637,9 +6637,9 @@ def migrate_legacy_data_cmd(input_csv, output, location_col, date_col,
 @click.option("--site-id", default="", help="Site ID.")
 @click.option("--prior-event-date", default=None, type=IsoDate(),
               help="Prior event date YYYY-MM-DD (optional).")
-@click.option("--samples-output", required=True, type=click.Path(),
+@click.option("--samples-output", required=True, type=click.Path(dir_okay=False),
               help="Path to write planned sample list CSV.")
-@click.option("--bottles-output", required=True, type=click.Path(),
+@click.option("--bottles-output", required=True, type=click.Path(dir_okay=False),
               help="Path to write bottle count summary CSV.")
 @click.option("--report", default=None, type=click.Path())
 @click.option("--fail-on", type=click.Choice(["error", "warning"]),
@@ -6683,7 +6683,7 @@ def create_sampling_plan_cmd(wells_csv, analyte_groups, event_date, site_id,
 @click.option("--lab-csv", required=True, type=click.Path(exists=True),
               help="Lab results CSV (required: sample_id, location_id, "
                    "analysis_date, analyte_name).")
-@click.option("--output", required=True, type=click.Path(),
+@click.option("--output", required=True, type=click.Path(dir_okay=False),
               help="Output reconciliation flags CSV.")
 @click.option("--date-tolerance", type=click.IntRange(min=0), default=1, show_default=True,
               help="Allowed date gap in days before DATE_MISMATCH flag.")
@@ -6729,7 +6729,7 @@ def reconcile_field_lab_cmd(field_csv, lab_csv, output, date_tolerance,
               default="convex", show_default=True)
 @click.option("--k-neighbors", type=int, default=3, show_default=True,
               help="Starting k for --hull-method concave (npg enforces k>=3).")
-@click.option("--out", "out_path", default=None, type=click.Path(),
+@click.option("--out", "out_path", default=None, type=click.Path(dir_okay=False),
               help="Write GeoJSON to this path (stdout if omitted).")
 @click.option("--gdb", default=None, type=click.Path(),
               help="File geodatabase: write the draft polygon to "
