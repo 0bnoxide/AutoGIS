@@ -899,7 +899,7 @@ def export_summary_cmd(results_csv, samples_csv, output, site_id, event_id):
         if rec.category in ("qc_rows_excluded", "fraction_resolved"):
             click.echo(f"  [canonical-read] {rec.message}")
         elif rec.category == "input_encoding":
-            click.echo(f"Warning: input_encoding: {rec.message}", err=True)
+            click.echo(f"Warning: {rec.category}: {rec.message}", err=True)
 
 
 @envmon.command("export-report-format-summary-tables")
@@ -4925,12 +4925,12 @@ def update_well_elevations_cmd(run_csv, observations_csv, site_id, wells_csv, gd
     from autogis.core.common.qa import QACollector
     read_qa = QACollector()   # no QA report here: print encoding warnings
     runs = _read_records(run_csv, LevelLoopRun, qa=read_qa)
+    observations = _read_records(observations_csv, LevelLoopObservation, qa=read_qa)
+    for r in read_qa.records:
+        click.echo(f"Warning: {r.category}: {r.message}", err=True)
     if len(runs) != 1:
         raise click.UsageError(f"Expected exactly one LevelLoopRun row, got {len(runs)}.")
     run = runs[0]
-    observations = _read_records(observations_csv, LevelLoopObservation, qa=read_qa)
-    for r in read_qa.records:
-        click.echo(f"Warning: {r.message}", err=True)
 
     well_ids: set[str] = set()
     if wells_csv:

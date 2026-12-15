@@ -165,6 +165,7 @@ def test_empty_file_is_still_an_empty_list(tmp_path):
 
 @pytest.mark.parametrize("count, amount, column", [
     ("xyz", "1.5", "count"),
+    ("0.9", "1.5", "count"),     # an int field must not truncate 0.9 to 0
     ("3", "abc", "amount"),
     ("3", "nan", "amount"),
     ("3", "inf", "amount"),
@@ -178,7 +179,47 @@ def test_unparseable_number_is_an_input_error_naming_row_and_column(
     with pytest.raises(InputError) as info:
         read_records_csv(p, _Rec)
     assert info.value.column == column
-    assert "data row 2" in str(info.value)
+    assert info.value.row == 3
+
+
+def test_bad_value_names_the_physical_line(tmp_path):
+    """Blank lines and a multi-line quoted cell still give the file line."""
+    p = tmp_path / "gaps.csv"
+    p.write_text('name,count\n"a\nb",1\n\n\nc,abc\n', encoding="utf-8")
+    with pytest.raises(InputError, match=r"line 6, column 'count'"):
+        read_records_csv(p, _Rec)
+
+
+def test_whole_number_written_as_float_reads_as_int(tmp_path):
+    p = tmp_path / "f.csv"
+    p.write_text("name,count\na,2.0\nb,1e1\n", encoding="utf-8")
+    assert [r.count for r in read_records_csv(p, _Rec)] == [2, 10]
+
+
+def test_record_with_every_field_blank_is_skipped(tmp_path):
+    """The one round-trip exception: an all-blank record is a blank line."""
+    out = tmp_path / "s.csv"
+    write_records_csv([_StrRec("", None), _StrRec("x", "k")], out)
+    assert read_records_csv(out, _StrRec) == [_StrRec("x", "k")]
+
+
+def test_header_only_file_with_wrong_columns_is_rejected(tmp_path):
+    p = tmp_path / "h.csv"
+    p.write_text("foo,bar\n", encoding="utf-8")
+    with pytest.raises(InputError, match="none of the _Rec columns"):
+        read_records_csv(p, _Rec)
+
+
+def test_header_only_file_with_known_columns_is_empty(tmp_path):
+    p = tmp_path / "h.csv"
+    p.write_text("name,count\n", encoding="utf-8")
+    assert read_records_csv(p, _Rec) == []
+
+
+def test_padded_date_reads(tmp_path):
+    p = tmp_path / "d.csv"
+    p.write_text("name,when\na, 2024-01-02 \n", encoding="utf-8")
+    assert read_records_csv(p, _Rec)[0].when == date(2024, 1, 2)
 
 
 def test_whitespace_number_is_blank(tmp_path):

@@ -50,7 +50,7 @@ def test_bad_number_is_a_clean_error_naming_row_and_column(tmp_path, command, bo
     result = CliRunner().invoke(autogis, _argv(command, bad, out))
     assert result.exit_code == 1, result.output
     assert result.exception is None or isinstance(result.exception, SystemExit)
-    assert "data row 2" in result.output and column in result.output
+    assert "line 3" in result.output and column in result.output
     assert not out.exists()
 
 
@@ -77,3 +77,18 @@ def test_directory_output_is_rejected(tmp_path):
     assert result.exit_code == 2, result.output
     assert isinstance(result.exception, SystemExit)
     assert "is a directory" in result.output
+
+
+def test_update_well_elevations_prints_encoding_warning_before_a_usage_error(tmp_path):
+    run = tmp_path / "run.csv"
+    run.write_bytes("run_id,site_id\nR-\u00e9,S1\nR-2,S1\n".encode("cp1252"))
+    obs = tmp_path / "obs.csv"
+    obs.write_text("run_id,setup_id,point_id\n", encoding="utf-8")
+    wells = tmp_path / "wells.csv"
+    wells.write_text("LocationID\nMW-1\n", encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "update-well-elevations", "--run-csv", str(run),
+        "--observations-csv", str(obs), "--site", "S1", "--wells-csv", str(wells)])
+    assert result.exit_code == 2, result.output
+    assert "Warning: input_encoding:" in result.output
+    assert "Expected exactly one LevelLoopRun row, got 2" in result.output

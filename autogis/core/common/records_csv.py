@@ -4,7 +4,8 @@
 writes a list of dataclass instances to a CSV. The two round-trip: a value written
 here reads back to the same Python value (``date`` -> ISO -> ``date``; Optional
 ``None`` -> empty field -> ``None``; non-Optional ``str`` blank -> ``""``;
-``int`` empty -> ``0``).
+``int`` empty -> ``0``). One exception: a record whose every field writes blank
+is a blank line, which the reader skips (ADR-0140).
 
 No arcpy dependency.
 """
@@ -73,12 +74,16 @@ def _coerce(value: str, hint):
     # A non-blank number that does not parse (text, nan, inf) is an InputError
     # (ADR-0140, D2): a garbled IsNonDetect must not read as 0 = detected (#694).
     if inner is int:
-        return int(parse_finite_float(value))   # handles "0.0" written by asdict
+        number = parse_finite_float(value)   # handles "0.0" written by asdict
+        if not number.is_integer():
+            # 0.9 must not truncate to 0 (IsNonDetect would read as detected).
+            raise InputError(f"{value.strip()!r} is not a whole number")
+        return int(number)
     if inner is float:
         return parse_finite_float(value)
     if inner is _date:
         try:
-            return _date.fromisoformat(value)
+            return _date.fromisoformat(value.strip())
         except (ValueError, TypeError):
             return None
     return value
@@ -99,14 +104,16 @@ def read_records_csv(path: Path, record_class: Type[T], *,
     A header that names none of the record's fields is an ``InputError``: that
     is the wrong file, not a file of blank records. A header with at least one
     known column is accepted, and missing columns keep their blank defaults
-    (D2). A non-blank int or float cell that is not a finite number is an
-    ``InputError`` naming the data row and column.
+    (D2). A non-blank int or float cell that is not a finite number (or, for
+    an int, not a whole number) is an ``InputError`` naming the file line and
+    column. A line where every cell is blank is skipped.
     """
     _instance_fields = {f.name for f in _dc.fields(record_class)}
     hints = {k: v for k, v in typing.get_type_hints(record_class).items()
              if k in _instance_fields}
     path = Path(path)
-    data = read_rows(path, qa=qa)
+    lines: List[int] = []
+    data = read_rows(path, qa=qa, lines=lines)
     header = list(data[0]) if data else _header(path)
     # An empty file has no header and stays an empty list.
     if header is not None and not _instance_fields.intersection(header):
@@ -114,14 +121,14 @@ def read_records_csv(path: Path, record_class: Type[T], *,
             f"header has none of the {record_class.__name__} columns "
             f"(got {', '.join(header) or 'a blank header'})", path=path, row=1)
     rows = []
-    for n, row in enumerate(data, start=1):
+    for line, row in zip(lines, data):
         kwargs = {}
         for fname, hint in hints.items():
             try:
                 kwargs[fname] = _coerce(row.get(fname, ""), hint)
             except InputError as exc:
-                raise InputError(f"data row {n}: {exc.reason}",
-                                 path=path, column=fname) from None
+                raise InputError(exc.reason, path=path, row=line,
+                                 column=fname) from None
         rows.append(record_class(**kwargs))
     return rows
 
