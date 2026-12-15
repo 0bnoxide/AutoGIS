@@ -714,6 +714,12 @@ class MainWindow(QMainWindow):
             self._rebuild_form(self._command_box.currentText())
         self._refresh_step_controls()   # no steps yet -> step buttons disabled
 
+    def showEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        """Re-measure the collapsed workflow panel once the window is shown
+        and fully styled (G7)."""
+        super().showEvent(event)
+        self._refresh_step_controls()
+
     def _current_form(self) -> CommandForm | None:
         return self._forms.get(self._command_box.currentText())
 
@@ -1156,8 +1162,11 @@ class MainWindow(QMainWindow):
         has_steps = bool(self._steps)
         self._steps_body.setVisible(has_steps)
         self._steps_empty_label.setVisible(not has_steps)
-        # Polish first: the stylesheet's padding is part of the header's height.
+        # Polish first (the stylesheet's padding is part of the header's
+        # height) and drop the layout's cached minimum, which still counts the
+        # just-hidden body until the next event-loop pass.
         self._steps_container.ensurePolished()
+        self._steps_container.layout().invalidate()
         self._steps_container.setMaximumHeight(
             _QWIDGETSIZE_MAX if has_steps
             else self._steps_container.minimumSizeHint().height())
