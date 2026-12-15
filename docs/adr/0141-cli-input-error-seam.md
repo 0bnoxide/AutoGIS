@@ -10,13 +10,13 @@ An unreadable or malformed input file (missing or locked file, bad encoding, bro
 ## Decision
 `RecordingCommand.invoke` in `autogis/adapters/cli.py` maps an unhandled input error to a one-line `ClickException` (`Error: <message> (set AUTOGIS_DEBUG=1 for the traceback)`, exit 1) for every leaf command.
 
-- Mapped: `OSError`, `UnicodeDecodeError`, `csv.Error`, `yaml.YAMLError`, `json.JSONDecodeError`, `ConfigError`, `zipfile.BadZipFile` and openpyxl's `InvalidFileException` (a workbook that is not an .xlsx), and any other exception raised `from` one of these (for example `RunHistoryError` and `CustodyError` "Cannot read ... at <path>").
+- Mapped: `OSError`, `UnicodeDecodeError`, `csv.Error`, `yaml.YAMLError`, `json.JSONDecodeError`, `ConfigError`, `InputError` (ADR-0140), `zipfile.BadZipFile` and openpyxl's `InvalidFileException` (a workbook that is not an .xlsx), and any other exception raised `from` one of these (for example `RunHistoryError` and `CustodyError` "Cannot read ... at <path>").
 - Not mapped: programming errors (`TypeError`, `KeyError`, `AttributeError`, bare `ValueError`, ...) keep their traceback so defects stay visible; click's own exits keep their exit codes; `EPIPE` stays with click's quiet broken-pipe exit.
 - `AUTOGIS_DEBUG=1` (exactly `1`; PowerShell: `$env:AUTOGIS_DEBUG=1`) re-raises the original exception.
 - XML parse errors (`ET.ParseError`, lxml) are not mapped yet (#705).
 - Run history (ADR-0054) records the original exception before the mapping, so `status` and `message` are unchanged.
 
-Existing per-command wrappers stay; they are deleted as commands are touched. The planned `InputError` (slice S2) joins the mapped list when it lands.
+Existing per-command wrappers stay; they are deleted as commands are touched.
 
 ## Consequences
 - A new command no longer needs its own wrapper to fail cleanly on bad input.

@@ -21,6 +21,7 @@ from autogis.adapters.guard import require_runtime, RuntimeUnavailable
 from autogis.adapters.param_types import CommaList, IsoDate, SuggestedChoice
 from autogis.core.common.config import ConfigError, HarvestConfig, load_config
 from autogis.core.common.config_validation import KNOWN_MATRICES
+from autogis.core.common.tabular import InputError
 from autogis.core.common.units import UNIT_REGISTRY
 from autogis.core.envmon.import_rtk_survey import _EXTRA_COLUMN_VOCAB
 from autogis.core.envmon.opentopo import DEFAULT_DATASET, DEM_DATASETS
@@ -244,7 +245,7 @@ def _classify_exit(exc):
 # keep their traceback so real defects stay visible. AUTOGIS_DEBUG=1 re-raises
 # the original for the full traceback.
 _INPUT_ERRORS = (OSError, UnicodeDecodeError, csv.Error, yaml.YAMLError,
-                 json.JSONDecodeError, ConfigError,
+                 json.JSONDecodeError, ConfigError, InputError,
                  zipfile.BadZipFile, InvalidFileException)  # not-an-xlsx workbook
 
 
