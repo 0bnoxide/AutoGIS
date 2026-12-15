@@ -8,7 +8,6 @@ from pathlib import Path
 import click
 
 from autogis.adapters.param_types import IsoDate, SuggestedChoice
-from autogis.core.common.config import ConfigError
 from autogis.core.common.config_validation import KNOWN_MATRICES
 from autogis.core.common.units import UNIT_REGISTRY
 from autogis.core.envmon.opentopo import DEFAULT_DATASET, DEM_DATASETS

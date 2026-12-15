@@ -11,7 +11,6 @@ from pathlib import Path
 import click
 
 from autogis.adapters.param_types import IsoDate, SuggestedChoice
-from autogis.core.common.config import ConfigError
 from autogis.runtime.capabilities import TOOL_REGISTRY
 from autogis.adapters.cli._shared import (
     _guard,
