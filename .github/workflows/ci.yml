@@ -103,3 +103,22 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@7006c4492b2e0ee0f816d36501671557c97f5995 # v8.1.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+  pytest-py314:
+    # Same suite on the owner's local dev Python. The 3.11 job above stays the
+    # one that matches Pro and owns coverage + Sonar; this leg only catches
+    # version-specific breaks like #682 that 3.11 cannot see.
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install (arcpy-free dev and MSL raster extras)
+        run: python -m pip install -e ".[dev,msl]" pytest-xdist
+      - name: Run test suite
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: python -m pytest -q -n auto --durations=20
