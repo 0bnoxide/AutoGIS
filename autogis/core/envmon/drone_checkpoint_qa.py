@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 from typing import List
 
+from autogis.core.common.tabular import InputError, parse_finite_float, read_rows
 from autogis.core.common.qa import QACollector, SEV_ERROR, SEV_INFO, SEV_WARNING
 
 
@@ -52,33 +53,37 @@ class CheckpointQASummary:
     results: List[CheckpointResult]
 
 
-def read_checkpoint_csv(path: Path) -> List[CheckpointRecord]:
-    """Read checkpoint CSV into CheckpointRecord list.
+_COLUMNS = ('expected_x', 'expected_y', 'expected_z', 'measured_x', 'measured_y', 'measured_z')
 
-    Expected columns: gcp_id, expected_x, expected_y, expected_z,
-                      measured_x, measured_y, measured_z
+
+def read_checkpoint_csv(path: Path, *, qa=None) -> List[CheckpointRecord]:
+    """Read a checkpoint CSV through ``tabular.read_rows``.
+
+    Expected columns: gcp_id, expected_x, expected_y, expected_z, measured_x, measured_y, measured_z.
+    Every coordinate must be a
+    finite number; anything else is an ``InputError`` naming the file, the
+    gcp_id and the column.
     """
-    records = []
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh)
-        for row in reader:
+    out = []
+    for row in read_rows(path, required=("gcp_id", *_COLUMNS), qa=qa):
+        pid = row["gcp_id"]
+        xyz = []
+        for c in _COLUMNS:
             try:
-                records.append(CheckpointRecord(
-                    gcp_id=row["gcp_id"],
-                    expected_x=float(row["expected_x"]),
-                    expected_y=float(row["expected_y"]),
-                    expected_z=float(row["expected_z"]),
-                    measured_x=float(row["measured_x"]),
-                    measured_y=float(row["measured_y"]),
-                    measured_z=float(row["measured_z"]),
-                ))
-            # TypeError: a short row leaves the missing cells as None
-            except (KeyError, ValueError, TypeError) as exc:
-                raise ValueError(
-                    f"{path}: line {reader.line_num}: "
-                    f"invalid checkpoint record ({exc})"
-                ) from exc
-    return records
+                xyz.append(parse_finite_float(row[c]))
+            except InputError as exc:   # read_rows gives no line; name the row by its id
+                raise InputError(f"gcp_id {pid.strip()!r}: {exc.reason}",
+                                 path=path, column=c) from None
+        out.append(CheckpointRecord(
+            gcp_id=pid,
+            expected_x=xyz[0],
+            expected_y=xyz[1],
+            expected_z=xyz[2],
+            measured_x=xyz[3],
+            measured_y=xyz[4],
+            measured_z=xyz[5],
+        ))
+    return out
 
 
 def evaluate_gcp_checkpoints(

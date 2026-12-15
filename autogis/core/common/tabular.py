@@ -90,7 +90,12 @@ def _line_at(data: bytes, i: int) -> int:
     return head.count(b"\n") + head.count(b"\r") - head.count(b"\r\n") + 1
 
 
-def _decode(path: Path, qa: Optional[QACollector]) -> str:
+def read_text(path, qa: Optional[QACollector] = None) -> str:
+    """The text of a CSV-like file: UTF-8 (BOM optional), else Windows-1252 with
+    an ``input_encoding`` WARNING on ``qa``. NUL bytes or text that is neither
+    is an ``InputError``. For readers that cannot use ``read_rows`` (a file with
+    no header row)."""
+    path = Path(path)
     data = path.read_bytes()
     if b"\x00" in data and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         raise InputError("holds NUL bytes (UTF-16 or binary?); save it as 'CSV UTF-8'",
@@ -152,7 +157,7 @@ def read_rows(
     if key is not None and key not in required:
         required = (*required, key)
     # strict: an unterminated quote is an error, not the rest of the file in one cell.
-    reader = csv.reader(io.StringIO(_decode(path, qa), newline=""), strict=True)
+    reader = csv.reader(io.StringIO(read_text(path, qa), newline=""), strict=True)
     end = 0   # last physical line consumed
     try:
         header = next(reader, None)

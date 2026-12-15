@@ -110,3 +110,15 @@ def test_write_gwe_event_round_trips(tmp_path):
     assert len(back) == 1
     assert back[0].location_id == "MW-1"
     assert back[0].use_for_model is True   # exercises the #73 bool round-trip
+
+
+def test_non_finite_elevation_is_missing_not_a_contour_point():
+    """S5: nan/inf gwe_ft used to give a NaN contour point; it reads as missing."""
+    wls = [_wl("MW-1", 100.0), _wl("MW-2", "nan"), _wl("MW-3", float("inf"))]
+    res = build_gwe_event(wls, event_date="2026-06-15")
+    by = {r.location_id: r for r in res.records}
+    assert by["MW-1"].use_for_model is True
+    for loc in ("MW-2", "MW-3"):
+        assert by[loc].use_for_model is False
+        assert "missing_elevation" in by[loc].exclusion_reason
+    assert res.contour_points == 1

@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Optional
 
 from autogis.core.common.qa import QACollector, SEV_INFO, SEV_WARNING, SEV_ERROR
+from autogis.core.common.tabular import InputError, optional_finite_float, parse_finite_float, read_rows
 
 # Status lifecycle: OPEN → IN_REVIEW → RESOLVED | WONT_FIX
 VALID_STATUSES: set[str] = {"OPEN", "IN_REVIEW", "RESOLVED", "WONT_FIX"}
@@ -79,15 +80,6 @@ def _normalize_status(raw: str) -> str:
     return upper if upper in VALID_STATUSES else DEFAULT_STATUS
 
 
-def _to_float(v: object) -> Optional[float]:
-    """Convert a value to float; return None for empty/None/non-numeric."""
-    s = str(v).strip() if v is not None else ""
-    try:
-        return float(s) if s else None
-    except ValueError:
-        return None
-
-
 _CSV_FIELD_MAP: dict[str, str] = {
     "figure": "figure_ref", "figure_ref": "figure_ref", "figure_name": "figure_ref",
     "comment": "comment_text", "comment_text": "comment_text",
@@ -129,7 +121,7 @@ _XLSX_FIELD_MAP: dict[str, str] = {
 }
 
 
-def parse_comments_csv(path: Path) -> list[ReviewerComment]:
+def parse_comments_csv(path: Path, *, qa: Optional[QACollector] = None) -> list[ReviewerComment]:
     """Parse a flat reviewer comment CSV into ``ReviewerComment`` records.
 
     Accepts flexible column names (``_CSV_FIELD_MAP``); unmapped columns are
@@ -138,30 +130,29 @@ def parse_comments_csv(path: Path) -> list[ReviewerComment]:
     """
     src = Path(path).name
     out: list[ReviewerComment] = []
-    with Path(path).open(newline="", encoding="utf-8-sig") as fh:
-        for row in csv.DictReader(fh):
-            mapped: dict[str, object] = {}
-            for col, val in row.items():
-                target = _CSV_FIELD_MAP.get((col or "").strip().lower())
-                if target:
-                    mapped[target] = (val or "").strip()
-            existing_id = str(mapped.pop("comment_id", "")).strip()
-            cid = existing_id or _make_comment_id(
-                src, str(mapped.get("figure_ref", "")),
-                str(mapped.get("comment_text", "")), str(mapped.get("reviewer", "")),
-            )
-            out.append(ReviewerComment(
-                comment_id=cid, source_file=src, source_format="csv",
-                figure_ref=str(mapped.get("figure_ref", "")),
-                comment_text=str(mapped.get("comment_text", "")),
-                reviewer=str(mapped.get("reviewer", "")),
-                status=_normalize_status(str(mapped.get("status", ""))),
-                x=_to_float(mapped.get("x")), y=_to_float(mapped.get("y")),
-                page_or_sheet=str(mapped.get("page_or_sheet", "")),
-                assigned_to=str(mapped.get("assigned_to", "")),
-                resolved_date=str(mapped.get("resolved_date", "")),
-                resolution_note=str(mapped.get("resolution_note", "")),
-            ))
+    for row in read_rows(path, qa=qa):
+        mapped: dict[str, object] = {}
+        for col, val in row.items():
+            target = _CSV_FIELD_MAP.get(col.lower())
+            if target:
+                mapped[target] = val.strip()
+        existing_id = str(mapped.pop("comment_id", "")).strip()
+        cid = existing_id or _make_comment_id(
+            src, str(mapped.get("figure_ref", "")),
+            str(mapped.get("comment_text", "")), str(mapped.get("reviewer", "")),
+        )
+        out.append(ReviewerComment(
+            comment_id=cid, source_file=src, source_format="csv",
+            figure_ref=str(mapped.get("figure_ref", "")),
+            comment_text=str(mapped.get("comment_text", "")),
+            reviewer=str(mapped.get("reviewer", "")),
+            status=_normalize_status(str(mapped.get("status", ""))),
+            x=optional_finite_float(mapped.get("x")), y=optional_finite_float(mapped.get("y")),
+            page_or_sheet=str(mapped.get("page_or_sheet", "")),
+            assigned_to=str(mapped.get("assigned_to", "")),
+            resolved_date=str(mapped.get("resolved_date", "")),
+            resolution_note=str(mapped.get("resolution_note", "")),
+        ))
     return out
 
 
@@ -193,28 +184,27 @@ def write_tracker_csv(comments: list[ReviewerComment], path: Path) -> Path:
     return path
 
 
-def read_tracker_csv(path: Path) -> list[ReviewerComment]:
+def read_tracker_csv(path: Path, *, qa: Optional[QACollector] = None) -> list[ReviewerComment]:
     """Read a comment tracker CSV. Returns ``[]`` if the file does not exist."""
     p = Path(path)
     if not p.exists():
         return []
     out: list[ReviewerComment] = []
-    with p.open(newline="", encoding="utf-8-sig") as fh:
-        for row in csv.DictReader(fh):
-            out.append(ReviewerComment(
-                comment_id=row.get("comment_id", ""),
-                source_file=row.get("source_file", ""),
-                source_format=row.get("source_format", "csv"),
-                figure_ref=row.get("figure_ref", ""),
-                comment_text=row.get("comment_text", ""),
-                reviewer=row.get("reviewer", ""),
-                status=_normalize_status(row.get("status", "")),
-                x=_to_float(row.get("x")), y=_to_float(row.get("y")),
-                page_or_sheet=row.get("page_or_sheet", ""),
-                assigned_to=row.get("assigned_to", ""),
-                resolved_date=row.get("resolved_date", ""),
-                resolution_note=row.get("resolution_note", ""),
-            ))
+    for row in read_rows(p, qa=qa):
+        out.append(ReviewerComment(
+            comment_id=row.get("comment_id", ""),
+            source_file=row.get("source_file", ""),
+            source_format=row.get("source_format", "csv"),
+            figure_ref=row.get("figure_ref", ""),
+            comment_text=row.get("comment_text", ""),
+            reviewer=row.get("reviewer", ""),
+            status=_normalize_status(row.get("status", "")),
+            x=optional_finite_float(row.get("x")), y=optional_finite_float(row.get("y")),
+            page_or_sheet=row.get("page_or_sheet", ""),
+            assigned_to=row.get("assigned_to", ""),
+            resolved_date=row.get("resolved_date", ""),
+            resolution_note=row.get("resolution_note", ""),
+        ))
     return out
 
 
@@ -256,8 +246,8 @@ def parse_comments_geojson(path: Path, *, qa: QACollector) -> list[ReviewerComme
             coords = geom.get("coordinates")
             if isinstance(coords, list) and len(coords) >= 2:
                 try:
-                    x, y = float(coords[0]), float(coords[1])
-                except (TypeError, ValueError):
+                    x, y = parse_finite_float(coords[0]), parse_finite_float(coords[1])
+                except InputError:
                     qa.add(SEV_WARNING, "geojson_bad_coordinates",
                            f"{src}: feature {i} has non-numeric coordinates "
                            f"{coords[:2]!r} — x/y will be null",
@@ -335,7 +325,7 @@ def parse_comments_xlsx(
             comment_text=str(mapped.get("comment_text", "")),
             reviewer=str(mapped.get("reviewer", "")),
             status=_normalize_status(str(mapped.get("status", ""))),
-            x=_to_float(mapped.get("x")), y=_to_float(mapped.get("y")),
+            x=optional_finite_float(mapped.get("x")), y=optional_finite_float(mapped.get("y")),
             page_or_sheet=str(mapped.get("page_or_sheet", "")),
             assigned_to=str(mapped.get("assigned_to", "")),
             resolved_date=str(mapped.get("resolved_date", "")),
@@ -357,7 +347,7 @@ def ingest_comments(path: Path, *, qa: QACollector) -> list[ReviewerComment]:
     p = Path(path)
     ext = p.suffix.lower()
     if ext == ".csv":
-        comments = parse_comments_csv(p)
+        comments = parse_comments_csv(p, qa=qa)
     elif ext in (".geojson", ".json"):
         comments = parse_comments_geojson(p, qa=qa)
     elif ext == ".xlsx":
