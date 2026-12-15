@@ -1110,7 +1110,7 @@ def _read_csv_rows(path) -> list:
     try:
         with open(path, newline="", encoding="utf-8-sig") as fh:
             return list(csv.DictReader(fh))
-    except (OSError, UnicodeDecodeError) as exc:
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
         raise click.ClickException(f"cannot read {path}: {exc}")
 
 
@@ -1555,13 +1555,21 @@ def rtk_control_check_cmd(
               show_default=True)
 def export_geojson_cmd(results_csv, coords_csv, output, indent, report, fail_on):
     """Export analytical results to GeoJSON FeatureCollection (headless)."""
+    import csv
     import json as _json
+
     from autogis.core.common.qa import QACollector
     from autogis.core.envmon.export_geojson import build_geojson, load_well_coords
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
 
     results = _read_records(results_csv, AnalyticalResultRecord)
-    coords = load_well_coords(Path(coords_csv))
+    try:
+        coords = load_well_coords(Path(coords_csv))
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        raise click.ClickException(f"cannot read {coords_csv}: {exc}")
+    except (KeyError, TypeError, ValueError) as exc:  # missing column, short row, non-numeric x/y
+        raise click.ClickException(
+            f"{coords_csv}: needs columns location_id, x, y with numeric x/y: {exc!r}")
     qa = QACollector()
     fc = build_geojson(results, coords, qa=qa)
 
