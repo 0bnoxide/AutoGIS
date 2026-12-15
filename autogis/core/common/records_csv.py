@@ -91,13 +91,24 @@ def read_records_csv(path: Path, record_class: Type[T]) -> List[T]:
     ``from __future__ import annotations``).  Unknown columns are ignored.
     ClassVar fields (e.g. table_name on schema dataclasses) are excluded
     so they are not passed to __init__.
+
+    Raises ValueError when the header names none of the record's fields: that
+    is the wrong file, not a file of blank records. A header with at least one
+    known column is accepted, and missing columns keep their blank defaults.
     """
     _instance_fields = {f.name for f in _dc.fields(record_class)}
     hints = {k: v for k, v in typing.get_type_hints(record_class).items()
              if k in _instance_fields}
     rows = []
     with Path(path).open(newline="", encoding="utf-8-sig") as fh:
-        for row in csv.DictReader(fh):
+        reader = csv.DictReader(fh)
+        # fieldnames is None only for an empty file, which stays an empty list.
+        if reader.fieldnames is not None and \
+                not _instance_fields.intersection(reader.fieldnames):
+            raise ValueError(
+                f"{path}: header has none of the {record_class.__name__} "
+                f"columns (got {', '.join(reader.fieldnames) or 'a blank header'})")
+        for row in reader:
             kwargs = {}
             for fname, hint in hints.items():
                 raw = row.get(fname, "")

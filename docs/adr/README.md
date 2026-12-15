@@ -157,6 +157,7 @@ Each ADR follows this structure:
 | [136](0136-survey123-submission-provenance.md) | Survey123 device-to-client provenance tracer with complete snapshots, exact identities, and conservative progress counts | Accepted | 2026-09-12 |
 | [137](0137-msl-hfdem-download.md) | Archive-first MSL HFDEM download with artifact provenance | Proposed | 2026-11-10 |
 | [138](0138-compliance-trend-nondetect-policy.md) | Compliance trend counts non-detects at half the RL and needs 4 points | Accepted | 2026-11-12 |
+| [139](0139-csv-duplicate-location-and-unknown-header-policy.md) | Duplicate coords location_id and a header with no known column | Accepted | 2026-12-15 |
 
 ## File naming
 

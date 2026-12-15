@@ -1125,16 +1125,22 @@ def _read_records(path, record_class) -> list:
         return read_records_csv(Path(path), record_class)
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         raise click.ClickException(f"cannot read {path}: {exc}")
+    except ValueError as exc:  # header names none of the record's columns
+        raise click.ClickException(str(exc))
 
 
 def _read_xy_csv(load, path):
     """Run a ``location_id,x,y`` CSV loader on a CLI input: an unreadable file
     or a wrong-shape CSV is a ClickException, not a raw traceback (#678, #683)."""
     import csv
+
+    from autogis.core.envmon.export_geojson import DuplicateLocationError
     try:
         return load(Path(path))
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         raise click.ClickException(f"cannot read {path}: {exc}")
+    except DuplicateLocationError as exc:  # message already names the file
+        raise click.ClickException(str(exc))
     except (KeyError, TypeError, ValueError, AttributeError) as exc:  # missing column, short row, non-numeric x/y
         raise click.ClickException(
             f"{path}: needs columns location_id, x, y with numeric x/y: {exc!r}")
@@ -1576,8 +1582,8 @@ def export_geojson_cmd(results_csv, coords_csv, output, indent, report, fail_on)
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
 
     results = _read_records(results_csv, AnalyticalResultRecord)
-    coords = _read_xy_csv(load_well_coords, coords_csv)
     qa = QACollector()
+    coords = _read_xy_csv(lambda p: load_well_coords(p, qa=qa), coords_csv)
     fc = build_geojson(results, coords, qa=qa)
 
     out = Path(output)

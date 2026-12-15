@@ -14,19 +14,42 @@ import csv
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
 from .gdb_schema import AnalyticalResultRecord
 from .canonical_read import canonical_records
 
 
-def load_well_coords(path: Path) -> Dict[str, Tuple[float, float]]:
-    """Load location_id -> (x, y) from a CSV with columns: location_id, x, y."""
+class DuplicateLocationError(ValueError):
+    """A location_id appears twice in a coords CSV with different x/y."""
+
+
+def load_well_coords(
+    path: Path, *, qa: Optional[QACollector] = None,
+) -> Dict[str, Tuple[float, float]]:
+    """Load location_id -> (x, y) from a CSV with columns: location_id, x, y.
+
+    A repeated location_id with the same x/y is kept once and, when ``qa`` is
+    given, recorded as a WARNING. With different x/y it raises
+    DuplicateLocationError: row order must not pick the coordinates (#686).
+    """
     coords: Dict[str, Tuple[float, float]] = {}
     with open(path, newline="", encoding="utf-8-sig") as fh:
         for row in csv.DictReader(fh):
-            coords[row["location_id"]] = (float(row["x"]), float(row["y"]))
+            loc = row["location_id"]
+            xy = (float(row["x"]), float(row["y"]))
+            if loc in coords:
+                if coords[loc] != xy:
+                    raise DuplicateLocationError(
+                        f"{path}: location_id {loc!r} appears more than once with "
+                        f"different coordinates {coords[loc]} and {xy}")
+                if qa is not None:
+                    qa.add(SEV_WARNING, "duplicate_location_id",
+                           f"location_id {loc!r} appears more than once with "
+                           "the same coordinates; kept once.",
+                           location_id=loc)
+            coords[loc] = xy
     return coords
 
 
