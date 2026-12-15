@@ -263,6 +263,10 @@ def _is_input_error(exc) -> bool:
 
 def _input_error_message(exc) -> str:
     """One-line message for a mapped input error (YAML marks span lines)."""
+    if isinstance(exc, OSError) and exc.filename and exc.strerror:
+        # str(OSError) quotes the path with repr, doubling Windows backslashes.
+        both = f" -> {exc.filename2}" if exc.filename2 else ""   # rename/replace
+        return f"{exc.filename}{both}: {exc.strerror}"
     return " ".join(str(exc).split()) or type(exc).__name__
 
 
@@ -1165,23 +1169,6 @@ def _read_records(path, record_class) -> list:
         raise click.ClickException(str(exc))
 
 
-def _read_xy_csv(load, path):
-    """Run a ``location_id,x,y`` CSV loader on a CLI input: an unreadable file
-    or a wrong-shape CSV is a ClickException, not a raw traceback (#678, #683)."""
-    import csv
-
-    from autogis.core.envmon.export_geojson import DuplicateLocationError
-    try:
-        return load(Path(path))
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:
-        raise click.ClickException(f"cannot read {path}: {exc}")
-    except DuplicateLocationError as exc:  # message already names the file
-        raise click.ClickException(str(exc))
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:  # missing column, short row, non-numeric x/y
-        raise click.ClickException(
-            f"{path}: needs columns location_id, x, y with numeric x/y: {exc!r}")
-
-
 def _read_id_list(path) -> set:
     """One id per line; blanks and '#' comments ignored."""
     if not path:
@@ -1619,7 +1606,7 @@ def export_geojson_cmd(results_csv, coords_csv, output, indent, report, fail_on)
 
     results = _read_records(results_csv, AnalyticalResultRecord)
     qa = QACollector()
-    coords = _read_xy_csv(lambda p: load_well_coords(p, qa=qa), coords_csv)
+    coords = load_well_coords(Path(coords_csv), qa=qa)
     fc = build_geojson(results, coords, qa=qa)
 
     out = Path(output)
@@ -6854,10 +6841,10 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
 
     qa = QACollector()
     if points_csv:
-        points = _read_xy_csv(load_exceedance_points_csv, points_csv)
+        points = load_exceedance_points_csv(Path(points_csv), qa=qa)
     else:
         # Check --coords first so a read error below can only be --results.
-        _read_xy_csv(load_well_coords, coords_csv)
+        load_well_coords(Path(coords_csv))
         try:
             points = filter_results_to_exceedance_points(
                 Path(results_csv), Path(coords_csv), analyte=analyte, qa=qa)
@@ -7069,7 +7056,7 @@ def export_civil3d_cmd(points_csv, crs, out_dir, start_number, landxml, units,
                 "fall back to the drawing's coordinate system.")
 
     qa = QACollector()
-    records = load_gwe_points_csv(Path(points_csv))
+    records = load_gwe_points_csv(Path(points_csv), qa=qa)
     pts = build_pnezd(records, crs=crs, start_number=start_number, qa=qa)
     out = Path(out_dir)
     csv_path = write_pnezd_csv(pts, out / "points_pnezd.csv")

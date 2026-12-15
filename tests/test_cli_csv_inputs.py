@@ -283,18 +283,19 @@ def test_export_geojson_bad_coords_csv_is_a_clean_error(tmp_path):
     results = tmp_path / "ok.csv"
     results.write_text("SiteID,SampleID\nS1,S-1\n", encoding="utf-8")
     huge_field = tmp_path / "huge.csv"
-    huge_field.write_text('location_id\n"' + "x" * 200_000 + '"\n', encoding="utf-8")
+    huge_field.write_text('location_id,x,y\n"' + "x" * 200_000 + '"\n', encoding="utf-8")
     wrong_cols = tmp_path / "wrong.csv"
     wrong_cols.write_text("a,b\n1,2\n", encoding="utf-8")
     not_numeric = tmp_path / "text_x.csv"
     not_numeric.write_text("location_id,x,y\nMW-1,east,2\n", encoding="utf-8")
     short_row = tmp_path / "short.csv"
     short_row.write_text("location_id,x,y\nMW-1\n", encoding="utf-8")
-    for bad, expected in [*((b, "cannot read") for b in _bad_inputs(tmp_path)),
-                          (huge_field, "cannot read"),
-                          (wrong_cols, "location_id, x, y"),
-                          (not_numeric, "location_id, x, y"),
-                          (short_row, "location_id, x, y")]:
+    # S3: read through tabular.read_rows; the CLI seam words the error.
+    for bad, expected in [*((b, "Error:") for b in _bad_inputs(tmp_path)),
+                          (huge_field, "unreadable CSV"),
+                          (wrong_cols, "missing required column(s) location_id, x, y"),
+                          (not_numeric, "'east' is not a number"),
+                          (short_row, "location_id 'MW-1': blank value")]:
         out = tmp_path / "g.json"
         result = CliRunner().invoke(autogis, [
             "envmon", "export-geojson", "--results-csv", str(results),
@@ -324,12 +325,16 @@ def test_draft_plume_boundary_bad_csv_input_is_a_clean_error(tmp_path):
     id_last.write_text("x,y,location_id\n1,2\n", encoding="utf-8")
     unreadable = [*_bad_inputs(tmp_path), huge_field]
     shape = [wrong_cols, not_numeric, short_row]
-    cases = [(["--points", b], b, "cannot read") for b in unreadable]
-    cases += [(["--points", b], b, "location_id, x, y") for b in [*shape, id_last]]
-    cases += [(["--results", results, "--coords", b], b, "cannot read")
+    # S3: coordinate files go through tabular.read_rows; the CLI seam words the error.
+    shape_msgs = ["missing required column(s) location_id, x, y",
+                  "'east' is not a number", "location_id 'MW-1': blank value"]
+    cases = [(["--points", b], b, "Error:") for b in unreadable]
+    cases += [(["--points", b], b, m) for b, m in
+              zip([*shape, id_last], [*shape_msgs, "blank location_id"])]
+    cases += [(["--results", results, "--coords", b], b, "Error:")
               for b in unreadable]
-    cases += [(["--results", results, "--coords", b], b, "location_id, x, y")
-              for b in shape]
+    cases += [(["--results", results, "--coords", b], b, m)
+              for b, m in zip(shape, shape_msgs)]
     cases += [(["--results", b, "--coords", coords], b, "cannot read")
               for b in unreadable]
     out = tmp_path / "plume.geojson"
@@ -456,7 +461,7 @@ def test_non_finite_xy_is_a_clean_error(tmp_path, bad_xy):
         assert result.exit_code == 1, (args, result.output)
         assert result.exception is None or isinstance(result.exception,
                                                       SystemExit), args
-        assert "non-finite" in result.output and str(bad) in result.output
+        assert "is not a finite number" in result.output and str(bad) in result.output
         assert not out.exists()
 
 

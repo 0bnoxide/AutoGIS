@@ -12,9 +12,11 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 from ..common.landxml import CgPoint, write_cgpoints
 from ..common.qa import QACollector, SEV_WARNING
+from ..common.tabular import InputError, parse_finite_float, read_rows
 from .cad_layer_map import validate_crs, write_projection_note  # noqa: F401  (re-export)
 
 
@@ -27,9 +29,8 @@ class PNEZDPoint:
     description: str
 
 
-def load_gwe_points_csv(path: Path) -> list:
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        return list(csv.DictReader(fh))
+def load_gwe_points_csv(path: Path, *, qa: Optional[QACollector] = None) -> list:
+    return read_rows(path, required=("x", "y"), qa=qa)
 
 
 def build_pnezd(points: list, *, crs: str, start_number: int = 1,
@@ -44,15 +45,24 @@ def build_pnezd(points: list, *, crs: str, start_number: int = 1,
     number = start_number
     for rec in points:
         try:
-            elevation = float(rec.get("z"))
-        except (TypeError, ValueError):
+            elevation = parse_finite_float(rec.get("z"))
+        except InputError:
             qa.add(SEV_WARNING, "missing_elevation",
                    f"Point {rec.get('location_id', '?')} has no usable elevation; skipped.")
             continue
+        # After the z check, so a row with no elevation is still only skipped.
+        xy = {}
+        for c in ("x", "y"):
+            try:
+                xy[c] = parse_finite_float(rec[c])
+            except InputError as exc:   # name the point: rows carry no line number
+                raise InputError(
+                    f"point {str(rec.get('location_id', '?')).strip()!r}: {exc.reason}",
+                    column=c) from None
         result.append(PNEZDPoint(
             point_number=number,
-            northing=float(rec["y"]),
-            easting=float(rec["x"]),
+            northing=xy["y"],
+            easting=xy["x"],
             elevation=elevation,
             description=rec.get("description") or rec.get("location_id", ""),
         ))
