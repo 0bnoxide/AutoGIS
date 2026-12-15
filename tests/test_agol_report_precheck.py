@@ -197,7 +197,7 @@ def test_windows_invalid_name_rule(tmp_path, monkeypatch, name):
     """The name rule itself, on any OS: on under Windows, off elsewhere
     (? and | are legal POSIX file names)."""
     import click
-    from autogis.adapters import cli
+    from autogis.adapters.cli import _shared as cli
     report = str(tmp_path / name)
     monkeypatch.setattr(cli, "_IS_WINDOWS", True)
     with pytest.raises(click.ClickException, match="not a valid Windows file name"):
@@ -218,7 +218,7 @@ def test_missing_anchor_fails_instead_of_looping(tmp_path, monkeypatch):
     """An unmapped drive or unreachable share: the parent walk reached an anchor
     that doesn't exist and used to spin forever (Path('Z:/').parent is itself)."""
     import click
-    from autogis.adapters import cli
+    from autogis.adapters.cli import _shared as cli
     monkeypatch.setattr(cli, "_stat_or_none", lambda path, **kw: None)
     with pytest.raises(click.ClickException, match="does not exist"):
         cli._check_report_writable(str(tmp_path / "out" / "rd.md"))
@@ -231,7 +231,7 @@ def test_stat_error_is_not_treated_as_missing(tmp_path, monkeypatch, err):
     so a locked report path read as missing. Only "not there" errors may."""
     import click
     from pathlib import Path
-    from autogis.adapters import cli
+    from autogis.adapters.cli import _shared as cli
     report = tmp_path / "locked" / "rd.md"
     real = Path.stat
 
@@ -248,7 +248,7 @@ def test_stat_error_is_not_treated_as_missing(tmp_path, monkeypatch, err):
 @pytest.mark.parametrize("code", [errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP])
 def test_stat_or_none_missing_errnos(tmp_path, monkeypatch, code):
     from pathlib import Path
-    from autogis.adapters import cli
+    from autogis.adapters.cli import _shared as cli
 
     def _stat(self, *a, **k):
         raise OSError(code, "x")

@@ -337,7 +337,7 @@ Full roadmap detail: [`docs/ROADMAP_STATUS_2026-06-27.md`](docs/ROADMAP_STATUS_2
 ## Runtime Matrix
 
 Every tool declares a runtime class; the suite enforces it at the adapter layer. Backing modules
-below come from `autogis/adapters/cli.py`. Runtime classes come from
+below come from the CLI package `autogis/adapters/cli/`. Runtime classes come from
 `autogis/runtime/capabilities.py` **for the commands registered there** — `capabilities.TOOLS`
 covers the catalogued tools, and the guard is what enforces LOCAL. Commands not in the registry
 (most `agol` commands, and utility commands such as `list-tools`, `init-site`,
@@ -812,7 +812,7 @@ figures — with full source-cell traceability and idempotent imports.
 | `core/common/run_history.py` | `RunHistory` / `RunRecord` — append-only CSV run log |
 | `core/common/schema/` | 5 modules (attachments, boring, drone, envmon, survey) exporting ~21 typed dataclasses |
 | `core/envmon/` | inspectors, importers, validators, reconcilers, event builders, analysis, callout/contour/survey/drone tools |
-| `adapters/cli.py` | Click CLI — constructs config dataclasses, guards LOCAL tools, dispatches to core |
+| `adapters/cli/` | Click CLI — constructs config dataclasses, guards LOCAL tools, dispatches to core; shared plumbing in `_shared.py` (ADR-0143) |
 | `runtime/capabilities.py` | `TOOLS` runtime map, `requires_arcpy()` |
 | `adapters/guard.py` | `require_runtime()` — the single gate consulting `capabilities.py` |
 

@@ -9,7 +9,7 @@ treat it as a gate, not a suggestion.
 
 | Need | Use | Not |
 |---|---|---|
-| Collect QA findings during a tool run | `QACollector` + `_render_qa(qa, report, fail_on)` (`autogis/core/common/qa.py`, `autogis/adapters/cli.py:_render_qa`) | An ad-hoc print loop + bare `SystemExit(1)` |
+| Collect QA findings during a tool run | `QACollector` + `_render_qa(qa, report, fail_on)` (`autogis/core/common/qa.py`, `autogis/adapters/cli/_shared.py:_render_qa`) | An ad-hoc print loop + bare `SystemExit(1)` |
 | `--report`/`--fail-on` CLI options on a headless QA-producing command | `@qa_report_options` decorator (`cli.py:12`) | Hand-declaring the same two `click.option`s |
 | Read a CSV input (coords, a lookup table, any `{column: text}` rows) or parse a number from one | `read_rows(path, required=..., key=..., dup_policy=..., qa=...)` + `parse_finite_float(...)` (`autogis/core/common/tabular.py`); both raise `InputError` naming file, line and column (ADR-0140) | A hand-rolled `csv.DictReader` loop or a bare `float(row[...])` (BOM, cp1252, ragged rows, duplicate keys and nan/inf each fixed one command at a time) |
 | Read/write a list of dataclass instances as CSV | `read_records_csv` / `write_records_csv` (`autogis/core/common/records_csv.py`) | Hand-rolling `csv.DictWriter`/`DictReader` + `dataclasses.fields`/`asdict` |

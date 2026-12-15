@@ -5,11 +5,10 @@ button that always HALTs. Drift guard: every label must be a real command,
 and every redirect-only body in cli.py must have an entry."""
 
 import ast
-from pathlib import Path
 
-import autogis.adapters.cli as cli_module
 from autogis.adapters.gui.introspect import introspect_cli
 from autogis.adapters.gui.reachability import UNREACHABLE
+from tests.cli_source import cli_source
 
 
 def _command_labels(tree: ast.Module) -> list[tuple[str, ast.FunctionDef]]:
@@ -58,7 +57,7 @@ def _unconditional_pyt_redirects(tree: ast.Module | None = None) -> dict[str, in
     makes the command unreachable.
     """
     if tree is None:
-        tree = ast.parse(Path(cli_module.__file__).read_text(encoding="utf-8"))
+        tree = ast.parse(cli_source())
     found: dict[str, int] = {}
     for label, node in _command_labels(tree):
         # ponytail: any `return` counts as a headless leg; a dead return

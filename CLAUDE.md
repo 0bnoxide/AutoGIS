@@ -58,7 +58,7 @@ subagent when tools are absent
 | `autogis/core/harvest/` | Attachment harvester — arcpy-free |
 | `autogis/core/envmon/` | Environmental monitoring tools (derive live: `ls autogis/core/envmon/*.py \| wc -l`) |
 | `autogis/core/common/` | Shared config, QA, logging, seen-index |
-| `autogis/adapters/` | CLI (`cli.py`), `.pyt` toolbox, toolbox_core seam |
+| `autogis/adapters/` | CLI package (`cli/`, shared plumbing in `cli/_shared.py`), `.pyt` toolbox, toolbox_core seam |
 | `autogis/runtime/` | ArcGIS Pro session providers + capability guard |
 | `autogis/config/` | Site configs, parser profiles, screening levels, figure specs |
 | `tests/` | arcpy-free; run with `python -m pytest -q` (derive count live: `--collect-only`) |

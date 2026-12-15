@@ -9,7 +9,7 @@ def test_qualify_cli_reports_precondition_as_exit_2(tmp_path, monkeypatch):
     def unavailable(_name):
         raise RuntimeUnavailable("arcpy unavailable")
 
-    monkeypatch.setattr(cli, "require_runtime", unavailable)
+    monkeypatch.setattr(cli._shared, "require_runtime", unavailable)
     result = CliRunner().invoke(
         cli.autogis, ["envmon", "qualify", "--out", str(tmp_path)])
 
@@ -19,7 +19,7 @@ def test_qualify_cli_reports_precondition_as_exit_2(tmp_path, monkeypatch):
 
 
 def test_qualify_cli_writes_reports_and_passes_self_test(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "require_runtime", lambda _name: None)
+    monkeypatch.setattr(cli._shared, "require_runtime", lambda _name: None)
 
     def run(out_dir, *, self_test=False):
         assert self_test is True

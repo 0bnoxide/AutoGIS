@@ -61,7 +61,7 @@ def test_nested_command_records_canonical_tool_and_site(tmp_path, monkeypatch):
     rh = tmp_path / "rh.csv"
     monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(rh))
 
-    with patch("autogis.adapters.cli.require_runtime"), patch(
+    with patch("autogis.adapters.cli._shared.require_runtime"), patch(
         "autogis.core.envmon.manage_callout_overrides.load_overrides",
         return_value={},
     ):
@@ -84,7 +84,7 @@ def test_site_config_command_records_site_id(tmp_path, monkeypatch):
     figure = tmp_path / "figure.yaml"
     figure.write_text("x", encoding="utf-8")
 
-    with patch("autogis.adapters.cli.require_runtime"):
+    with patch("autogis.adapters.cli._shared.require_runtime"):
         result = CliRunner().invoke(
             autogis, ["envmon", "build-callouts", str(cfg), str(figure)])
 
