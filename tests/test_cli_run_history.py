@@ -138,3 +138,6 @@ def test_run_history_csv_format(tmp_path):
     lines = result.output.strip().split("\n")
     assert "tool_name" in lines[0]
     assert len(lines) >= 2  # header + at least 1 row
+    # Windows text-mode stdout turns each \n into \r\n; a writer-side \r would
+    # leave \r\r\n and a blank row between records (#723).
+    assert b"\r" not in result.stdout_bytes  # .output folds \r\n away

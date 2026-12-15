@@ -477,7 +477,8 @@ def run_history_cmd(history_path, site_id, tool_name, status, since, limit, fmt)
             "started_at", "finished_at", "status",
             "qa_count_error", "qa_count_warning", "message",
         ]
-        w = _csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+        w = _csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore",
+                            lineterminator="\n")  # stdout adds the CRLF on Windows (#723)
         w.writeheader()
         for r in records:
             row = asdict(r)
