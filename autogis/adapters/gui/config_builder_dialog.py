@@ -291,7 +291,7 @@ class ConfigBuilderDialog(QDialog):
         self._worker.start()
 
     def _join_worker(self) -> None:
-        # Same rationale as app._join_worker: wait() until the OS thread has
+        # Same rationale as RunController.join: wait() until the OS thread has
         # truly terminated before dropping the ref (ADR-0055/0057).
         if self._worker is not None:
             self._worker.wait()
