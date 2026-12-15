@@ -1,11 +1,11 @@
-"""`sonar.coverage.exclusions` must track the modules CI cannot cover (#491).
+"""`sonar.coverage.exclusions` must track the PySide6 widget modules (#491).
 
-CI installs `.[dev]`, which has no PySide6 (it is in the `gui` extra), so every
-GUI test self-skips via `pytest.importorskip("PySide6")`. Any module importing
-PySide6 at module load therefore reports 0% coverage in CI and — since
-`sonar.sources=autogis` — is held to a new-code coverage gate it is
-structurally unable to meet. That failed the SonarCloud check on every GUI-only
-PR (live on #490) while the suite itself was green.
+Before G1, CI installed `.[dev]`, which has no PySide6 (it is in the `gui`
+extra), so every GUI test self-skipped and any module importing PySide6 at
+module load reported 0% coverage against a new-code gate it could not meet.
+That failed the SonarCloud check on every GUI-only PR (live on #490). CI now
+installs `.[gui]`; the exclusions stay until the owner decides to put the
+widget modules under the gate.
 
 Excluding those modules fixes it; the drift is what recurs. This pins the
 exclusion list to the *reason* for it, in both directions: a new widgets module

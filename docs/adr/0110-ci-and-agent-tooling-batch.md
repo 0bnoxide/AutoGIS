@@ -168,6 +168,15 @@ and a suite that had **passed** (`3008 passed, 15 skipped`) reported
   the identical scan in 2 min 48 s). The evidence here is the workflow parsing
   and running green, not an observed timeout.
 
+### Amendment — GUI tests run in CI (2026-12-15)
+
+Slice G1 of the architecture slice plan. Both Windows pytest jobs (3.11 and
+3.14) now install `.[dev,msl,gui]` and set `QT_QPA_PLATFORM=offscreen`, so the
+PySide6 widget tests run instead of self-skipping as the Decision above
+records. Real-file tests still self-skip. The Sonar coverage exclusions for
+the widget modules are unchanged; whether they move under the new-code gate is
+an owner call.
+
 ## Consequences
 
 ### Positive consequences
