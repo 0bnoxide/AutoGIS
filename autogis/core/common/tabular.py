@@ -14,9 +14,11 @@ No arcpy dependency.
 """
 from __future__ import annotations
 
+import codecs
 import csv
 import io
 import math
+import re
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
@@ -48,11 +50,15 @@ class InputError(ValueError):
 def parse_finite_float(value, *, path=None, row: Optional[int] = None,
                        column: Optional[str] = None) -> float:
     """``float(value)`` for a finite number; InputError for blank, text, nan or inf."""
+    if isinstance(value, bool):
+        raise InputError(f"{value!r} is not a number", path=path, row=row, column=column)
     text = value.strip() if isinstance(value, str) else value
     if text is None or text == "":
         raise InputError("blank value, expected a number",
                          path=path, row=row, column=column)
     try:
+        if isinstance(text, str) and "_" in text:   # float() takes "1_000"
+            raise ValueError
         x = float(text)
     except (TypeError, ValueError):
         raise InputError(f"{value!r} is not a number",
@@ -67,8 +73,15 @@ def _decode(path: Path, qa: Optional[QACollector]) -> str:
     data = path.read_bytes()
     try:
         return data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        pass
+    except UnicodeDecodeError as exc:
+        bad = exc.start
+    # A BOM or a valid UTF-8 multi-byte sequence means the file says it is not
+    # cp1252, so decoding it as cp1252 would only garble it.
+    if data.startswith((codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) \
+            or re.search(rb"[\xc2-\xf4][\x80-\xbf]", data):
+        raise InputError(
+            f"not valid UTF-8 (bad byte at offset {bad}); save it as 'CSV UTF-8'",
+            path=path)
     # Excel's "CSV (Comma delimited)" on Windows writes cp1252 (e.g. "µg/L").
     try:
         text = data.decode("cp1252")
@@ -92,11 +105,14 @@ def read_rows(
 ) -> List[Dict[str, str]]:
     """Read a CSV into ``[{column: text}, ...]`` in file order.
 
+    - Line numbers are physical file lines (a quoted multi-line record reports
+      its first line). An unterminated quote is an error.
     - Header names are stripped; a blank or repeated header name is an error.
     - Every name in ``required`` must be in the header.
     - A short row is padded with ``""``; a row with extra non-blank cells is an
       error (its values have shifted). Trailing blank cells are dropped.
     - ``key`` names the column that identifies a row. A blank key is an error.
+      The key is returned stripped.
       A repeated key: ``dup_policy="warn"`` keeps the first row when the repeat
       is identical cell for cell (ignoring surrounding spaces) (WARNING ``duplicate_key`` when ``qa`` is given) and raises
       when it differs; ``"error"`` raises on any repeat.
@@ -104,12 +120,16 @@ def read_rows(
 
     An empty file reads as ``[]`` when nothing is required.
     """
+    if isinstance(required, str):
+        raise TypeError("required must be a sequence of column names, not a str")
     if dup_policy not in DUP_POLICIES:
         raise ValueError(f"dup_policy must be one of {DUP_POLICIES}, got {dup_policy!r}")
     path = Path(path)
     if key is not None and key not in required:
         required = (*required, key)
-    reader = csv.reader(io.StringIO(_decode(path, qa), newline=""))
+    # strict: an unterminated quote is an error, not the rest of the file in one cell.
+    reader = csv.reader(io.StringIO(_decode(path, qa), newline=""), strict=True)
+    end = 0   # last physical line consumed
     try:
         header = next(reader, None)
         if header is None:
@@ -133,8 +153,9 @@ def read_rows(
 
         rows: List[Dict[str, str]] = []
         seen: Dict[str, tuple] = {}   # key value -> (line, stripped row)
+        end = reader.line_num
         for cells in reader:
-            line = reader.line_num
+            line, end = end + 1, reader.line_num   # first line of a multi-line record
             if not any(c.strip() for c in cells):
                 continue   # blank line
             extra = cells[len(header):]
@@ -162,7 +183,8 @@ def read_rows(
                                f"{first_line} with the same values; kept once.")
                     continue
                 seen[k] = (line, same)
+                row[key] = k
             rows.append(row)
     except csv.Error as exc:
-        raise InputError(f"unreadable CSV: {exc}", path=path, row=reader.line_num) from None
+        raise InputError(f"unreadable CSV: {exc}", path=path, row=end + 1) from None
     return rows

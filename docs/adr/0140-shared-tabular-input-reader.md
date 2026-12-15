@@ -12,18 +12,20 @@ About 38 core modules read CSV input with their own `csv.DictReader` loop and ab
 
 `autogis/core/common/tabular.py` provides `read_rows(path, required=(), key=None, dup_policy="warn", *, qa=None)`, `parse_finite_float(value, *, path, row, column)` and `InputError(ValueError)`, which carries `path`, `row` (the physical file line) and `column` and prints them in its message. Rules:
 
-- **Encoding.** UTF-8 with or without a BOM. A file that is not UTF-8 is read as Windows-1252 (Excel's "CSV (Comma delimited)" export, e.g. `µg/L`) with a WARNING `input_encoding` when a `QACollector` is given. Bytes invalid in both are an `InputError`.
+- **Encoding.** UTF-8 with or without a BOM. A file that is not UTF-8 is read as Windows-1252 (Excel's "CSV (Comma delimited)" export, e.g. `µg/L`) with a WARNING `input_encoding` when a `QACollector` is given. A file that starts with a UTF-8 or UTF-16 BOM, or holds any valid UTF-8 multi-byte sequence, is not read as Windows-1252 (it would only be garbled), and neither are bytes invalid in both; those are an `InputError` asking for "CSV UTF-8".
+- **Quoting.** The `csv` module runs in strict mode, so an unterminated quote or text after a closing quote is an `InputError` instead of swallowing later rows into one cell. Inch marks (`2" PVC`) and doubled quotes still read.
 - **Header.** Names are stripped; trailing blank names are dropped. A blank or repeated name, or a missing `required` column, is an `InputError` on line 1. `key` counts as required. A header with none of the required columns is therefore rejected, as ADR-0139 decided for `read_records_csv`.
 - **Ragged rows.** A short row is padded with blanks. A row whose extra cells hold any text is an `InputError` (its values have shifted); extra blank cells are ignored. Blank lines are skipped.
-- **Duplicate keys** (ADR-0139, ADR-0084). With `dup_policy="warn"` (default), a repeat whose cells match the first row (ignoring surrounding spaces) is kept once, with a WARNING `duplicate_key` when `qa` is given; a repeat with different cells is an `InputError`. `dup_policy="error"` rejects any repeat. A blank key is an `InputError`.
-- **Numbers.** `parse_finite_float` rejects blank, non-numeric, nan and inf, matching the nan/inf rule of PR #691.
+- **Lines.** `InputError.row` is the physical file line where the record starts.
+- **Duplicate keys** (ADR-0139, ADR-0084). With `dup_policy="warn"` (default), a repeat whose cells match the first row (ignoring surrounding spaces) is kept once, with a WARNING `duplicate_key` when `qa` is given; a repeat with different cells is an `InputError`. `dup_policy="error"` rejects any repeat. A blank key is an `InputError`; the key is returned stripped.
+- **Numbers.** `parse_finite_float` rejects blank, non-numeric (including `1,234`, `1_000` and booleans), nan and inf, matching the nan/inf rule of PR #691.
 - Cell text is returned as read; callers decide how to parse it. A missing file stays an `OSError`.
 
 ## Consequences
 
 ### Positive consequences
 
-- One place for input rules; the CLI error seam (slice S1) maps `InputError` to a clean one-line error for every command at once.
+- One place for input rules; once the CLI error seam (slice S1) lands, it can map `InputError` to a clean one-line error for every command at once.
 - `InputError` is a `ValueError`, so existing handlers keep catching it while callers move over.
 
 ### Negative consequences

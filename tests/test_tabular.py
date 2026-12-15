@@ -22,7 +22,7 @@ def test_parse_finite_float_accepts_numbers(value, expected):
 
 @pytest.mark.parametrize("value", [
     "nan", "NaN", "inf", "-Infinity", float("nan"), float("inf"),
-    "", "  ", None, "abc", "1,234",
+    "", "  ", None, "abc", "1,234", "1_000", True,
 ])
 def test_parse_finite_float_rejects(value):
     with pytest.raises(InputError):
@@ -65,6 +65,24 @@ def test_undecodable_bytes_are_an_input_error(tmp_path):
     p.write_bytes(b"a,b\n\x81\x8d,1\n")   # invalid in UTF-8 and cp1252
     with pytest.raises(InputError, match="CSV UTF-8"):
         read_rows(p)
+
+
+@pytest.mark.parametrize("data", [
+    b"\xef\xbb\xbfid,unit\nA,\xb5g/L\n",              # UTF-8 BOM, then a cp1252 byte
+    "id,unit\nA,µg/L\n".encode("utf-16"),               # Excel "Unicode Text"
+    "id,unit\nA,µg/L\n".encode("utf-8") + b"B,\xb5g/L\n",  # mixed encodings
+])
+def test_declared_or_mixed_utf_is_not_read_as_cp1252(tmp_path, data):
+    p = tmp_path / "enc.csv"
+    p.write_bytes(data)
+    with pytest.raises(InputError, match="CSV UTF-8"):
+        read_rows(p)
+
+
+def test_string_required_is_a_type_error(tmp_path):
+    p = _csv(tmp_path, "location_id\nMW-1\n")
+    with pytest.raises(TypeError):
+        read_rows(p, required="location_id")
 
 
 def test_missing_required_column(tmp_path):
@@ -125,6 +143,35 @@ def test_long_row_is_an_error_naming_the_line(tmp_path):
 def test_long_row_of_blank_cells_is_fine(tmp_path):
     p = _csv(tmp_path, "a,b\n1,2,, \n")
     assert read_rows(p) == [{"a": "1", "b": "2"}]
+
+
+@pytest.mark.parametrize("text, line", [
+    ('a,b\n1,"2\n3,4\n', 2),            # unterminated quote at EOF
+    ('a,b\n1,"2\n3,4\n5,6\n', 2),
+    ('a,b\n1,2\n3,"x"y\n', 3),          # text after a closing quote
+])
+def test_malformed_quoting_is_an_error_not_lost_rows(tmp_path, text, line):
+    p = _csv(tmp_path, text)
+    with pytest.raises(InputError, match="unreadable CSV") as ei:
+        read_rows(p)
+    assert ei.value.row == line
+
+
+def test_inch_marks_and_doubled_quotes_still_read(tmp_path):
+    p = _csv(tmp_path, 'id,size\nA,2" PVC\nB,"2"" PVC"\n')
+    assert read_rows(p) == [{"id": "A", "size": '2" PVC'}, {"id": "B", "size": '2" PVC'}]
+
+
+def test_multiline_record_reports_its_first_line(tmp_path):
+    p = _csv(tmp_path, 'id,note\nA,"one\ntwo"\nA,"three\nfour"\n')
+    with pytest.raises(InputError) as ei:
+        read_rows(p, key="id")
+    assert ei.value.row == 4 and "repeats line 2" in ei.value.reason
+
+
+def test_key_is_returned_stripped(tmp_path):
+    p = _csv(tmp_path, "location_id,x\n MW-1 ,1\n")
+    assert read_rows(p, key="location_id") == [{"location_id": "MW-1", "x": "1"}]
 
 
 def test_quoted_newline_reports_physical_line(tmp_path):
