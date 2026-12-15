@@ -118,7 +118,8 @@ def export_event_snapshot(   # pragma: no cover
     compress: bool = False,
 ) -> SnapshotManifest:
     """Copy event-scoped rows from source GDB to a new output GDB (ArcGIS Pro)."""
-    import arcpy
+    from ...runtime.sessions import arcpy_env as _arcpy
+    arcpy = _arcpy()
     from .gdb_schema import TABLE_SCHEMAS, FEATURE_SCHEMAS
     from .upgrade_schema import SCHEMA_VERSION
 

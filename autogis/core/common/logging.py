@@ -20,8 +20,9 @@ class _ArcpyHandler(logging.Handler):
     """Mirror log records to the ArcGIS geoprocessing messages when available."""
 
     def emit(self, record: logging.LogRecord) -> None:  # pragma: no cover - arcpy only
+        from ...runtime.sessions import arcpy_env as _arcpy
         try:
-            import arcpy
+            arcpy = _arcpy()
         except ImportError:
             return
         msg = self.format(record)

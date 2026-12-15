@@ -195,7 +195,8 @@ def add_rasters_to_catalog(  # pragma: no cover
 
     Returns the number of rasters added; skips any whose path is absent on disk.
     """
-    import arcpy
+    from ...runtime.sessions import arcpy_env as _arcpy
+    arcpy = _arcpy()
     from pathlib import Path as _P
 
     catalog_path = str(_P(gdb_path) / catalog_name)
