@@ -10,6 +10,8 @@ An unreadable or malformed input file (missing or locked file, bad encoding, bro
 ## Decision
 `RecordingCommand.invoke` in `autogis/adapters/cli.py` maps an unhandled input error to a one-line `ClickException` (`Error: <message> (set AUTOGIS_DEBUG=1 for the traceback)`, exit 1) for every leaf command.
 
+An `OSError` with a filename reads `Error: <path>: <reason>`, with the path as given: `str(OSError)` repr-quotes it, which doubles every backslash in a Windows path (S3, PR 708).
+
 - Mapped: `OSError`, `UnicodeDecodeError`, `csv.Error`, `yaml.YAMLError`, `json.JSONDecodeError`, `ConfigError`, `InputError` (ADR-0140), `zipfile.BadZipFile` and openpyxl's `InvalidFileException` (a workbook that is not an .xlsx), and any other exception raised `from` one of these (for example `RunHistoryError` and `CustodyError` "Cannot read ... at <path>").
 - Not mapped: programming errors (`TypeError`, `KeyError`, `AttributeError`, bare `ValueError`, ...) keep their traceback so defects stay visible; click's own exits keep their exit codes; `EPIPE` stays with click's quiet broken-pipe exit.
 - `AUTOGIS_DEBUG=1` (exactly `1`; PowerShell: `$env:AUTOGIS_DEBUG=1`) re-raises the original exception.

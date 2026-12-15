@@ -263,6 +263,9 @@ def _is_input_error(exc) -> bool:
 
 def _input_error_message(exc) -> str:
     """One-line message for a mapped input error (YAML marks span lines)."""
+    if isinstance(exc, OSError) and exc.filename and exc.strerror:
+        # str(OSError) quotes the path with repr, doubling Windows backslashes.
+        return f"{exc.filename}: {exc.strerror}"
     return " ".join(str(exc).split()) or type(exc).__name__
 
 

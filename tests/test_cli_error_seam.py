@@ -78,6 +78,14 @@ def test_yaml_error_marks_are_folded_onto_one_line():
     assert len(result.output.strip().splitlines()) == 1
 
 
+def test_oserror_names_the_path_as_given():
+    """str(OSError) repr-quotes the path, doubling Windows backslashes (S3)."""
+    path = r"C:\Users\me\wells.csv"
+    result = CliRunner().invoke(_cli(PermissionError(errno.EACCES, "Permission denied", path)), ["boom"])
+    assert result.exit_code == 1
+    assert f"Error: {path}: Permission denied" in result.output
+
+
 @pytest.mark.parametrize("exc", INPUT_ERRORS, ids=lambda e: type(e).__name__)
 def test_autogis_debug_reraises_original(exc, monkeypatch):
     monkeypatch.setenv("AUTOGIS_DEBUG", "1")
