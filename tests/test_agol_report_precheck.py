@@ -3,6 +3,7 @@
 AGOL is mocked: ``agol_from_profile`` raises unless a test lets it through, so
 a failing pre-check is proven to stop before authenticating.
 """
+import errno
 from types import SimpleNamespace
 
 import pytest
@@ -217,12 +218,43 @@ def test_missing_anchor_fails_instead_of_looping(tmp_path, monkeypatch):
     """An unmapped drive or unreachable share: the parent walk reached an anchor
     that doesn't exist and used to spin forever (Path('Z:/').parent is itself)."""
     import click
-    from pathlib import Path
-    from autogis.adapters.cli import _check_report_writable
-    monkeypatch.setattr(Path, "exists", lambda self: False)
-    monkeypatch.setattr("os.path.lexists", lambda path: False)
+    from autogis.adapters import cli
+    monkeypatch.setattr(cli, "_stat_or_none", lambda path, **kw: None)
     with pytest.raises(click.ClickException, match="does not exist"):
-        _check_report_writable(str(tmp_path / "out" / "rd.md"))
+        cli._check_report_writable(str(tmp_path / "out" / "rd.md"))
+
+
+@pytest.mark.parametrize("err", [PermissionError(errno.EACCES, "Permission denied"),
+                                 OSError(errno.ENAMETOOLONG, "File name too long")])
+def test_stat_error_is_not_treated_as_missing(tmp_path, monkeypatch, err):
+    """#682: Python 3.14's Path.exists()/is_dir() return False for every OSError,
+    so a locked report path read as missing. Only "not there" errors may."""
+    import click
+    from pathlib import Path
+    from autogis.adapters import cli
+    report = tmp_path / "locked" / "rd.md"
+    real = Path.stat
+
+    def _stat(self, *a, **k):
+        if self == report:
+            raise err
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "stat", _stat)
+    with pytest.raises(click.ClickException, match="cannot write"):
+        cli._check_report_writable(str(report))
+
+
+@pytest.mark.parametrize("code", [errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP])
+def test_stat_or_none_missing_errnos(tmp_path, monkeypatch, code):
+    from pathlib import Path
+    from autogis.adapters import cli
+
+    def _stat(self, *a, **k):
+        raise OSError(code, "x")
+
+    monkeypatch.setattr(Path, "stat", _stat)
+    assert cli._stat_or_none(tmp_path / "x") is None
 
 
 @pytest.mark.skipif(__import__("os").name != "nt", reason="Windows drive letters")
