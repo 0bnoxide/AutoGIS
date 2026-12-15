@@ -14,7 +14,7 @@ The owner chose both rules on 2026-12-15.
 
 ## Decision
 - **Duplicate `location_id`:** the same x/y repeated is kept once, with a WARNING QA record (`duplicate_location_id`) when the caller passes a `QACollector`. Different x/y raise `DuplicateLocationError` (a `ValueError`), which the CLI reports as a clean `Error:`. This is the ADR-0084 rule for EDD duplicates: identical rows warn, differing rows block.
-- **Header with no known column:** `read_records_csv` raises `ValueError` when the header names none of the record's fields. A header with at least one known column still reads, and missing columns keep their blank defaults. An empty file still reads as an empty list.
+- **Header with no known column:** `read_records_csv` raises `ValueError` when the header names none of the record's fields. A header with at least one known column still reads, and missing columns keep their blank defaults. An empty (0-byte) file still reads as an empty list; a file holding only a blank line is a blank header and is rejected, so `\n1,2` cannot read as blank records.
 
 ## Consequences
 - Coordinates no longer depend on row order, and a wrong results file no longer reports PASS.

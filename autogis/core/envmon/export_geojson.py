@@ -42,7 +42,7 @@ def load_well_coords(
             if loc in coords:
                 if coords[loc] != xy:
                     raise DuplicateLocationError(
-                        f"location_id {loc!r} appears more than once with "
+                        f"{path}: location_id {loc!r} appears more than once with "
                         f"different coordinates {coords[loc]} and {xy}")
                 if qa is not None:
                     qa.add(SEV_WARNING, "duplicate_location_id",

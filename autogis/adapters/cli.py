@@ -1139,8 +1139,8 @@ def _read_xy_csv(load, path):
         return load(Path(path))
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         raise click.ClickException(f"cannot read {path}: {exc}")
-    except DuplicateLocationError as exc:
-        raise click.ClickException(f"{path}: {exc}")
+    except DuplicateLocationError as exc:  # message already names the file
+        raise click.ClickException(str(exc))
     except (KeyError, TypeError, ValueError, AttributeError) as exc:  # missing column, short row, non-numeric x/y
         raise click.ClickException(
             f"{path}: needs columns location_id, x, y with numeric x/y: {exc!r}")
