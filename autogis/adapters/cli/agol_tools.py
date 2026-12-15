@@ -111,7 +111,7 @@ def audit_schema_cmd(spec_path, layer_url, item_id, layer_index, profile,
     else:  # csv
         buf = io.StringIO()
         cols = [f.name for f in dataclasses.fields(DriftItem)]
-        w = _csv.DictWriter(buf, fieldnames=cols)
+        w = _csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")  # text-mode write adds the CRLF (#722)
         w.writeheader()
         for d in report.drift_items:
             w.writerow(dataclasses.asdict(d))
@@ -158,7 +158,7 @@ def audit_dependencies_cmd(item_id, profile, max_depth, output, fmt):
     else:
         buf = io.StringIO()
         cols = [f.name for f in dataclasses.fields(DependencyRecord)]
-        w = _csv.DictWriter(buf, fieldnames=cols)
+        w = _csv.DictWriter(buf, fieldnames=cols, lineterminator="\n")  # text-mode write adds the CRLF (#722)
         w.writeheader()
         for r in records:
             w.writerow(dataclasses.asdict(r))
