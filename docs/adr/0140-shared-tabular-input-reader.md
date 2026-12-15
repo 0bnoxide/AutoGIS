@@ -31,7 +31,7 @@ About 38 core modules read CSV input with their own `csv.DictReader` loop and ab
 ### Negative consequences
 
 - Until S3-S6 land, the old hand-written readers still apply their own rules.
-- A cp1252 file whose bytes all happen to form valid UTF-8 (rare, e.g. `Ã©`) is read as UTF-8 with no warning; every UTF-8-first reader has this limit.
+- A cp1252 file whose bytes happen to form valid UTF-8 is read as UTF-8 with no warning, garbled: an uppercase accented letter before smart punctuation does this (`CAFÉ’S` reads as `CAFɒS`). The same letter before a non-breaking space is rejected instead. Every UTF-8-first reader has this limit; callers that expect such text should ask for CSV UTF-8.
 - Duplicate rows compare as text, so `1` and `1.0` count as different values. A caller that needs a numeric comparison (`load_well_coords`) keeps its own check when it moves in S3.
 
 ## Alternatives considered

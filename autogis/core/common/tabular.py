@@ -54,7 +54,8 @@ class InputError(ValueError):
 def parse_finite_float(value, *, path=None, row: Optional[int] = None,
                        column: Optional[str] = None) -> float:
     """``float(value)`` for a finite number; InputError for blank, text, nan or inf."""
-    if isinstance(value, (bool, bytes)) or type(value).__name__ == "bool_":
+    if isinstance(value, (bool, bytes, bytearray, memoryview)) \
+            or getattr(getattr(value, "dtype", None), "kind", None) == "b":   # numpy bool
         raise InputError(f"{value!r} is not a number", path=path, row=row, column=column)
     text = value.strip() if isinstance(value, str) else value
     if text is None or text == "":
@@ -64,7 +65,7 @@ def parse_finite_float(value, *, path=None, row: Optional[int] = None,
         if isinstance(text, str) and "_" in text:   # float() takes "1_000"
             raise ValueError
         x = float(text)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise InputError(f"{value!r} is not a number",
                          path=path, row=row, column=column) from None
     if not math.isfinite(x):
@@ -73,27 +74,34 @@ def parse_finite_float(value, *, path=None, row: Optional[int] = None,
     return x
 
 
+def _line_at(data: bytes, i: int) -> int:
+    """1-based line of byte ``i``, splitting on CRLF, CR or LF as csv does."""
+    head = data[:i]
+    return head.count(b"\n") + head.count(b"\r") - head.count(b"\r\n") + 1
+
+
 def _decode(path: Path, qa: Optional[QACollector]) -> str:
     data = path.read_bytes()
     if b"\x00" in data and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         raise InputError("holds NUL bytes (UTF-16 or binary?); save it as 'CSV UTF-8'",
-                         path=path, row=data.count(b"\n", 0, data.index(b"\x00")) + 1)
+                         path=path, row=_line_at(data, data.index(b"\x00")))
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        bad = exc.start
+        # utf-8-sig counts exc.start after a stripped BOM.
+        bad = exc.start + (len(codecs.BOM_UTF8) if data.startswith(codecs.BOM_UTF8) else 0)
     # A BOM or a valid UTF-8 multi-byte sequence means the file says it is not
     # cp1252, so decoding it as cp1252 would only garble it.
     if data.startswith((codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) \
             or _UTF8_SEQ.search(data):
         raise InputError("not valid UTF-8; save it as 'CSV UTF-8'",
-                         path=path, row=data.count(b"\n", 0, bad) + 1)
+                         path=path, row=_line_at(data, bad))
     # Excel's "CSV (Comma delimited)" on Windows writes cp1252 (e.g. "µg/L").
     try:
         text = data.decode("cp1252")
     except UnicodeDecodeError as exc:
         raise InputError("not UTF-8 or Windows-1252 text; save it as 'CSV UTF-8'",
-                         path=path, row=data.count(b"\n", 0, exc.start) + 1) from None
+                         path=path, row=_line_at(data, exc.start)) from None
     if qa is not None:
         qa.add(SEV_WARNING, "input_encoding",
                f"{path} is not UTF-8; read it as Windows-1252.")

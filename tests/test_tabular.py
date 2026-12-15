@@ -29,6 +29,13 @@ def test_parse_finite_float_rejects(value):
         parse_finite_float(value)
 
 
+def test_parse_finite_float_rejects_numpy_bool_and_overflow():
+    np = pytest.importorskip("numpy")
+    for value in (np.True_, np.False_, 10**400, bytearray(b"1.5")):
+        with pytest.raises(InputError):
+            parse_finite_float(value)
+
+
 def test_parse_finite_float_error_names_file_line_column():
     with pytest.raises(InputError) as ei:
         parse_finite_float("nan", path="wells.csv", row=4, column="x")
@@ -97,6 +104,19 @@ def test_declared_or_mixed_utf_is_not_read_as_cp1252(tmp_path, data):
     p.write_bytes(data)
     with pytest.raises(InputError, match="CSV UTF-8"):
         read_rows(p)
+
+
+@pytest.mark.parametrize("data, line", [
+    (b"\xef\xbb\xbfid,unit\nA,\xb5g/L\n", 2),      # BOM shifts the decoder's offset
+    (b"id,unit\rA,1\rB,\x81\x8d\r", 3),             # CR-only line endings
+    (b"a,b\r\n1,2\r\n3,\x00\r\n", 3),              # NUL, CRLF
+])
+def test_encoding_errors_name_the_line(tmp_path, data, line):
+    p = tmp_path / "enc.csv"
+    p.write_bytes(data)
+    with pytest.raises(InputError) as ei:
+        read_rows(p)
+    assert ei.value.row == line
 
 
 def test_string_required_is_a_type_error(tmp_path):
