@@ -1,5 +1,6 @@
 import contextlib
 import dataclasses
+import errno
 import json
 import math
 import os
@@ -2088,6 +2089,30 @@ def _windows_bad_name_part(report):
                  if not _WINDOWS_BAD_NAME_CHARS.isdisjoint(part)), None)
 
 
+# Errors that mean "not there", as pathlib treated them through Python 3.13:
+# missing, under a file, bad fd, symlink loop; on Windows also device not
+# ready (unmapped drive), invalid name and unresolvable link. Python 3.14's
+# Path.exists()/is_dir() return False for *every* OSError, so a locked report
+# path read as missing and the precheck let it through (#682).
+_MISSING_ERRNOS = frozenset({errno.ENOENT, errno.ENOTDIR, errno.EBADF, errno.ELOOP})
+_MISSING_WINERRORS = frozenset({21, 123, 1921})
+
+
+def _stat_or_none(path, *, follow_symlinks=True):
+    """``os.stat_result`` for ``path``, or None if it doesn't exist.
+
+    Any other stat error (EACCES, ENAMETOOLONG, ...) is raised, so callers can
+    tell an inaccessible path from a missing one on every Python version.
+    """
+    try:
+        return path.stat() if follow_symlinks else path.lstat()
+    except OSError as exc:
+        if (exc.errno in _MISSING_ERRNOS
+                or getattr(exc, "winerror", None) in _MISSING_WINERRORS):
+            return None
+        raise
+
+
 def _check_report_writable(report, inputs=()):
     """Fail before side effects if ``report`` can't be written; creates nothing.
 
@@ -2107,31 +2132,34 @@ def _check_report_writable(report, inputs=()):
             f"cannot write {p}: {bad!r} is not a valid Windows file name")
     try:
         target = p.resolve(strict=False)
+        st = _stat_or_none(p)
         for src in map(Path, inputs):
             if (str(target).casefold() == str(src.resolve(strict=False)).casefold()
-                    or (target.exists() and src.exists() and target.samefile(src))):
+                    or (st is not None and (src_st := _stat_or_none(src)) is not None
+                        and os.path.samestat(st, src_st))):
                 raise click.ClickException(
                     f"--report must not overwrite an input file: {src}")
-        # lexists, not is_symlink: a broken NTFS junction isn't a symlink to
+        # lstat, not is_symlink: a broken NTFS junction isn't a symlink to
         # Path.is_symlink() but still blocks the write.
-        if os.path.lexists(p) and not p.exists():  # writer opens the link itself
-            raise click.ClickException(
+        if st is None and _stat_or_none(p, follow_symlinks=False) is not None:
+            raise click.ClickException(  # writer opens the link itself
                 f"cannot write {p}: dangling or looping symlink or junction")
-        if p.is_dir():
-            raise click.ClickException(f"cannot write {p}: is a directory")
-        if p.exists():
+        if st is not None:
+            if stat.S_ISDIR(st.st_mode):
+                raise click.ClickException(f"cannot write {p}: is a directory")
             if not os.access(p, os.W_OK):
                 raise click.ClickException(f"cannot write {p}: permission denied")
             return
         parent = p.parent
-        while not parent.exists():  # writers mkdir missing parents
-            if os.path.lexists(parent):
+        # writers mkdir missing parents
+        while (parent_st := _stat_or_none(parent)) is None:
+            if _stat_or_none(parent, follow_symlinks=False) is not None:
                 raise click.ClickException(f"cannot write {p}: {parent} is a "
                                            "dangling or looping symlink or junction")
             if parent == parent.parent:  # unmapped drive or unreachable share
                 raise click.ClickException(f"cannot write {p}: {parent} does not exist")
             parent = parent.parent
-        if not parent.is_dir():
+        if not stat.S_ISDIR(parent_st.st_mode):
             raise click.ClickException(f"cannot write {p}: {parent} is not a directory")
         if not os.access(parent, os.W_OK | os.X_OK):
             raise click.ClickException(f"cannot write {p}: permission denied on {parent}")
