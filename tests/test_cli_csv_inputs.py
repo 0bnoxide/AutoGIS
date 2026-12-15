@@ -306,6 +306,43 @@ def test_export_geojson_bad_coords_csv_is_a_clean_error(tmp_path):
         assert not out.exists()
 
 
+
+def test_draft_plume_boundary_bad_csv_input_is_a_clean_error(tmp_path):
+    """#683: --points/--results/--coords were read without the #573 guard."""
+    results = tmp_path / "results.csv"
+    results.write_text("LocationID,ExceedsScreeningLevel\nMW-1,1\n", encoding="utf-8")
+    coords = tmp_path / "coords.csv"
+    coords.write_text("location_id,x,y\nMW-1,1,2\n", encoding="utf-8")
+    huge_field = tmp_path / "huge.csv"
+    huge_field.write_text('location_id\n"' + "x" * 200_000 + '"\n', encoding="utf-8")
+    wrong_cols = tmp_path / "wrong.csv"
+    wrong_cols.write_text("a,b\n1,2\n", encoding="utf-8")
+    not_numeric = tmp_path / "text_x.csv"
+    not_numeric.write_text("location_id,x,y\nMW-1,east,2\n", encoding="utf-8")
+    short_row = tmp_path / "short.csv"
+    short_row.write_text("location_id,x,y\nMW-1\n", encoding="utf-8")
+    id_last = tmp_path / "id_last.csv"  # short row leaves location_id None
+    id_last.write_text("x,y,location_id\n1,2\n", encoding="utf-8")
+    unreadable = [*_bad_inputs(tmp_path), huge_field]
+    shape = [wrong_cols, not_numeric, short_row]
+    cases = [(["--points", b], b, "cannot read") for b in unreadable]
+    cases += [(["--points", b], b, "location_id, x, y") for b in [*shape, id_last]]
+    cases += [(["--results", results, "--coords", b], b, "cannot read")
+              for b in unreadable]
+    cases += [(["--results", results, "--coords", b], b, "location_id, x, y")
+              for b in shape]
+    cases += [(["--results", b, "--coords", coords], b, "cannot read")
+              for b in unreadable]
+    out = tmp_path / "plume.geojson"
+    for args, bad, expected in cases:
+        result = CliRunner().invoke(autogis, [
+            "envmon", "draft-plume-boundary", *map(str, args), "--out", str(out)])
+        assert result.exit_code == 1, (args, result.output)
+        assert result.exception is None or isinstance(result.exception,
+                                                      SystemExit), args
+        assert expected in result.output and str(bad) in result.output
+        assert not out.exists()
+
 # #677: file outputs declared as plain click.Path() let a directory through to
 # the writer, which crashed with a raw IsADirectoryError traceback.
 _FILE_OUTPUTS = [

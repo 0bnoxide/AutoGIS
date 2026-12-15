@@ -1126,6 +1126,19 @@ def _read_records(path, record_class) -> list:
         raise click.ClickException(f"cannot read {path}: {exc}")
 
 
+def _read_xy_csv(load, path):
+    """Run a ``location_id,x,y`` CSV loader on a CLI input: an unreadable file
+    or a wrong-shape CSV is a ClickException, not a raw traceback (#678, #683)."""
+    import csv
+    try:
+        return load(Path(path))
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        raise click.ClickException(f"cannot read {path}: {exc}")
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:  # missing column, short row, non-numeric x/y
+        raise click.ClickException(
+            f"{path}: needs columns location_id, x, y with numeric x/y: {exc!r}")
+
+
 def _read_id_list(path) -> set:
     """One id per line; blanks and '#' comments ignored."""
     if not path:
@@ -1555,7 +1568,6 @@ def rtk_control_check_cmd(
               show_default=True)
 def export_geojson_cmd(results_csv, coords_csv, output, indent, report, fail_on):
     """Export analytical results to GeoJSON FeatureCollection (headless)."""
-    import csv
     import json as _json
 
     from autogis.core.common.qa import QACollector
@@ -1563,13 +1575,7 @@ def export_geojson_cmd(results_csv, coords_csv, output, indent, report, fail_on)
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
 
     results = _read_records(results_csv, AnalyticalResultRecord)
-    try:
-        coords = load_well_coords(Path(coords_csv))
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:
-        raise click.ClickException(f"cannot read {coords_csv}: {exc}")
-    except (KeyError, TypeError, ValueError) as exc:  # missing column, short row, non-numeric x/y
-        raise click.ClickException(
-            f"{coords_csv}: needs columns location_id, x, y with numeric x/y: {exc!r}")
+    coords = _read_xy_csv(load_well_coords, coords_csv)
     qa = QACollector()
     fc = build_geojson(results, coords, qa=qa)
 
@@ -6756,6 +6762,7 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
     DRAFT output for analyst review only — not a geostatistical model. Provide
     either --points (pre-filtered) or --results + --coords (filtered here).
     """
+    import csv
     import json as _json
 
     from autogis.core.common.qa import QACollector
@@ -6763,6 +6770,7 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
         compute_draft_plume_boundary, filter_results_to_exceedance_points,
         load_exceedance_points_csv, result_to_geojson, result_to_wkt,
         write_plume_draft_to_gdb)
+    from autogis.core.envmon.export_geojson import load_well_coords
 
     if points_csv and (results_csv or coords_csv):
         raise click.UsageError("--points is mutually exclusive with --results/--coords.")
@@ -6776,10 +6784,15 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
 
     qa = QACollector()
     if points_csv:
-        points = load_exceedance_points_csv(Path(points_csv))
+        points = _read_xy_csv(load_exceedance_points_csv, points_csv)
     else:
-        points = filter_results_to_exceedance_points(
-            Path(results_csv), Path(coords_csv), analyte=analyte, qa=qa)
+        # Check --coords first so a read error below can only be --results.
+        _read_xy_csv(load_well_coords, coords_csv)
+        try:
+            points = filter_results_to_exceedance_points(
+                Path(results_csv), Path(coords_csv), analyte=analyte, qa=qa)
+        except (OSError, UnicodeDecodeError, csv.Error) as exc:
+            raise click.ClickException(f"cannot read {results_csv}: {exc}")
 
     result = compute_draft_plume_boundary(
         points, hull_method=hull_method, k_neighbors=k_neighbors,
