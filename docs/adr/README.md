@@ -158,7 +158,7 @@ Each ADR follows this structure:
 | [137](0137-msl-hfdem-download.md) | Archive-first MSL HFDEM download with artifact provenance | Proposed | 2026-11-10 |
 | [138](0138-compliance-trend-nondetect-policy.md) | Compliance trend counts non-detects at half the RL and needs 4 points | Accepted | 2026-11-12 |
 | [139](0139-csv-duplicate-location-and-unknown-header-policy.md) | Duplicate coords location_id and a header with no known column | Accepted | 2026-12-15 |
-| [140](0140-shared-tabular-input-reader.md) | One shared reader for tabular input | Proposed | 2026-12-15 |
+| [140](0140-shared-tabular-input-reader.md) | One shared reader for tabular input | Accepted | 2026-12-15 |
 | [141](0141-cli-input-error-seam.md) | One CLI error seam for bad-input errors | Accepted | 2026-12-15 |
 
 ## File naming
