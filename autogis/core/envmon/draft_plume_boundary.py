@@ -27,7 +27,7 @@ import numpy as np
 from autogis.core.common.qa import QACollector, SEV_ERROR, SEV_INFO, SEV_WARNING
 from autogis.core.envmon.canonical_read import canonical_result_rows
 from autogis.core.common.numpy_geom import convex_hull, concave_hull
-from autogis.core.envmon.export_geojson import finite_float, load_well_coords
+from autogis.core.envmon.export_geojson import load_well_coords, read_xy_rows
 
 
 _DRAFT_WARNING = (
@@ -82,17 +82,11 @@ def load_exceedance_points_csv(path: Path) -> list[ExceedancePoint]:
     All rows are treated as exceedance points (caller is responsible for
     pre-filtering to exceedances only).
     """
-    pts: list[ExceedancePoint] = []
-    with Path(path).open(newline="", encoding="utf-8-sig") as fh:
-        for row in csv.DictReader(fh):
-            pts.append(ExceedancePoint(
-                location_id=row["location_id"].strip(),
-                x=finite_float(row["x"]),
-                y=finite_float(row["y"]),
+    return [ExceedancePoint(
+                location_id=loc, x=x, y=y,
                 analyte=row.get("analyte", "").strip() or None,
                 event_date=row.get("event_date", "").strip() or None,
-            ))
-    return pts
+            ) for row, loc, (x, y) in read_xy_rows(Path(path))]
 
 
 def filter_results_to_exceedance_points(

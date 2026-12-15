@@ -10,29 +10,33 @@ plain dict; JSON serialization happens at the CLI/caller boundary.)
 """
 from __future__ import annotations
 
-import csv
-import math
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
+from ..common.tabular import InputError, parse_finite_float, read_rows
 from .gdb_schema import AnalyticalResultRecord
 from .canonical_read import canonical_records
 
 
-def finite_float(value) -> float:
-    """float(value), but ValueError for nan/inf: they serialize as invalid
-    JSON (NaN/Infinity) and are not coordinates (#686, #688)."""
-    x = float(value)
-    if not math.isfinite(x):
-        raise ValueError(f"non-finite coordinate {value!r}")
-    return x
-
-
-class DuplicateLocationError(ValueError):
+class DuplicateLocationError(InputError):
     """A location_id appears twice in a coords CSV with different x/y."""
+
+
+def read_xy_rows(path: Path, *, qa: Optional[QACollector] = None):
+    """Rows of a ``location_id,x,y`` CSV with ``(location_id, x, y)`` parsed:
+    a blank location_id or a blank, non-numeric, nan or inf x/y is an
+    InputError naming the file and column (#686, #688)."""
+    out = []
+    for row in read_rows(path, required=("location_id", "x", "y"), qa=qa):
+        loc = row["location_id"].strip()
+        if not loc:
+            raise InputError("blank location_id", path=path, column="location_id")
+        xy = tuple(parse_finite_float(row[c], path=path, column=c) for c in ("x", "y"))
+        out.append((row, loc, xy))
+    return out
 
 
 def load_well_coords(
@@ -45,21 +49,19 @@ def load_well_coords(
     DuplicateLocationError: row order must not pick the coordinates (#686).
     """
     coords: Dict[str, Tuple[float, float]] = {}
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        for row in csv.DictReader(fh):
-            loc = row["location_id"]
-            xy = (finite_float(row["x"]), finite_float(row["y"]))
-            if loc in coords:
-                if coords[loc] != xy:
-                    raise DuplicateLocationError(
-                        f"{path}: location_id {loc!r} appears more than once with "
-                        f"different coordinates {coords[loc]} and {xy}")
-                if qa is not None:
-                    qa.add(SEV_WARNING, "duplicate_location_id",
-                           f"location_id {loc!r} appears more than once with "
-                           "the same coordinates; kept once.",
-                           location_id=loc)
-            coords[loc] = xy
+    for _row, loc, xy in read_xy_rows(path, qa=qa):
+        if loc in coords:
+            if coords[loc] != xy:
+                raise DuplicateLocationError(
+                    f"location_id {loc!r} appears more than once with "
+                    f"different coordinates {coords[loc]} and {xy}",
+                    path=path, column="location_id")
+            if qa is not None:
+                qa.add(SEV_WARNING, "duplicate_location_id",
+                       f"location_id {loc!r} appears more than once with "
+                       "the same coordinates; kept once.",
+                       location_id=loc)
+        coords[loc] = xy
     return coords
 
 
