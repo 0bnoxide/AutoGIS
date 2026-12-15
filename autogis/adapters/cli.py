@@ -6839,7 +6839,13 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
         click.echo(f"[DRAFT] {result_to_wkt(result)}")
         geojson = _json.dumps(result_to_geojson(result), indent=2)
         if out_path:
-            Path(out_path).write_text(geojson, encoding="utf-8")
+            try:
+                # A missing --out directory is created, not an error (#550, #689).
+                Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+                Path(out_path).write_text(geojson, encoding="utf-8")
+            except OSError as exc:
+                raise click.BadParameter(f"cannot write {out_path}: {exc}",
+                                         param_hint="--out") from exc
             click.echo(f"GeoJSON written to {out_path}")
         else:
             click.echo(geojson)

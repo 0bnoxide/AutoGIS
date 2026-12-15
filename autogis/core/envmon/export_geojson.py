@@ -11,6 +11,7 @@ plain dict; JSON serialization happens at the CLI/caller boundary.)
 from __future__ import annotations
 
 import csv
+import math
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -19,6 +20,15 @@ from typing import Dict, List, Optional, Tuple
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
 from .gdb_schema import AnalyticalResultRecord
 from .canonical_read import canonical_records
+
+
+def finite_float(value) -> float:
+    """float(value), but ValueError for nan/inf: they serialize as invalid
+    JSON (NaN/Infinity) and are not coordinates (#686, #688)."""
+    x = float(value)
+    if not math.isfinite(x):
+        raise ValueError(f"non-finite coordinate {value!r}")
+    return x
 
 
 class DuplicateLocationError(ValueError):
@@ -38,7 +48,7 @@ def load_well_coords(
     with open(path, newline="", encoding="utf-8-sig") as fh:
         for row in csv.DictReader(fh):
             loc = row["location_id"]
-            xy = (float(row["x"]), float(row["y"]))
+            xy = (finite_float(row["x"]), finite_float(row["y"]))
             if loc in coords:
                 if coords[loc] != xy:
                     raise DuplicateLocationError(

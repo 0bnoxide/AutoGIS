@@ -61,7 +61,7 @@ try:
         """
         result = _ch(xy)
         # _ch_simple_ appends a closing point equal to result[0]; remove it.
-        if len(result) > 1 and np.allclose(result[0], result[-1]):
+        if len(result) > 1 and np.array_equal(result[0], result[-1]):
             result = result[:-1]
         return result
 
@@ -266,7 +266,7 @@ try:
             result = _concave_npg(xy, k)
             arr = np.array(result)
             # Strip closing duplicate if present (some edge paths append it).
-            if len(arr) > 1 and np.allclose(arr[0], arr[-1]):
+            if len(arr) > 1 and np.array_equal(arr[0], arr[-1]):
                 arr = arr[:-1]
             return arr
         except Exception:

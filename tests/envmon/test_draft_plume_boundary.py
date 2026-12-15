@@ -349,3 +349,49 @@ def test_cli_boundary_fc_requires_gdb(tmp_path):
         "--boundary-fc", "site_boundary"])
     assert result.exit_code != 0
     assert "--boundary-fc requires --gdb" in result.output
+
+
+# ---------------------------------------------------------------------------
+# Degenerate hulls (#690)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("hull_method", ["convex", "concave"])
+@pytest.mark.parametrize("xy", [
+    [(0, 0), (1, 1), (2, 2)],                  # collinear
+    [(0, 0), (1, 1), (2, 2), (3, 3), (1, 1)],  # collinear with a repeat
+    [(5, 5), (5, 5), (5, 5)],                  # identical
+    [(0, 0), (0, 0), (1, 0)],                  # two distinct points
+    [(0.1 * i, 0.03 * i) for i in range(5)],   # collinear, UTM offset below
+])
+@pytest.mark.parametrize("offset", [(0.0, 0.0), (512345.67, 5012345.89)])
+def test_degenerate_points_give_error_and_no_polygon(xy, hull_method, offset):
+    pts = [ExceedancePoint(f"P{i}", x + offset[0], y + offset[1])
+           for i, (x, y) in enumerate(xy)]
+    qa = QACollector()
+    r = compute_draft_plume_boundary(pts, hull_method=hull_method, qa=qa)
+    assert r is None
+    assert any(rec.category == "degenerate_plume_boundary"
+               and rec.severity == "ERROR" for rec in qa.records)
+
+
+def test_cli_collinear_points_exit_1_without_polygon(tmp_path):
+    from click.testing import CliRunner
+    from autogis.adapters.cli import autogis
+    pts = tmp_path / "col.csv"
+    pts.write_text("location_id,x,y\nA,0,0\nB,1,1\nC,2,2\n", encoding="utf-8")
+    out = tmp_path / "o.geojson"
+    result = CliRunner().invoke(autogis, [
+        "envmon", "draft-plume-boundary", "--points", str(pts), "--out", str(out)])
+    assert result.exit_code == 1, result.output
+    assert "POLYGON" not in result.output
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("hull_method", ["convex", "concave"])
+def test_small_triangle_at_utm_magnitude_keeps_all_vertices(hull_method):
+    """np.allclose's rtol at UTM northings used to drop a real vertex."""
+    pts = [ExceedancePoint(f"P{i}", x + 512345.6, y + 5012345.8)
+           for i, (x, y) in enumerate([(0, 0), (1, 0), (0, 1)])]
+    qa = QACollector()
+    r = compute_draft_plume_boundary(pts, hull_method=hull_method, qa=qa)
+    assert r is not None and len(r.hull_vertices) == 3
