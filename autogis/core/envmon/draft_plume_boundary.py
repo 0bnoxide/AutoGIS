@@ -197,15 +197,15 @@ def compute_draft_plume_boundary(
 
     # Ensure open ring (convex_hull already strips closing duplicate;
     # concave_hull wrapper does the same — but be defensive).
-    if len(hull_arr) > 1 and np.allclose(hull_arr[0], hull_arr[-1]):
+    if len(hull_arr) > 1 and np.array_equal(hull_arr[0], hull_arr[-1]):
         hull_arr = hull_arr[:-1]
 
     # Collinear or identical points give a zero-area "polygon" (#690).
-    v = hull_arr
+    v = hull_arr - hull_arr.mean(axis=0)  # centred: raw UTM magnitudes cancel to noise
     area = 0.5 * abs(np.dot(v[:, 0], np.roll(v[:, 1], -1))
                      - np.dot(v[:, 1], np.roll(v[:, 0], -1))) if len(v) else 0.0
     span = float(np.ptp(xy, axis=0).max())
-    if len(np.unique(v, axis=0)) < 3 or area <= 1e-9 * span * span:
+    if len(np.unique(hull_arr, axis=0)) < 3 or area <= 1e-9 * span * span:
         qa.add(SEV_ERROR, "degenerate_plume_boundary",
                f"The {len(points)} exceedance point(s) are collinear or "
                "identical, so they enclose no area. No boundary generated.",
