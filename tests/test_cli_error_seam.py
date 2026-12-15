@@ -84,6 +84,10 @@ def test_oserror_names_the_path_as_given():
     result = CliRunner().invoke(_cli(PermissionError(errno.EACCES, "Permission denied", path)), ["boom"])
     assert result.exit_code == 1
     assert f"Error: {path}: Permission denied" in result.output
+    # os.replace(tmp, out) onto a file open in Excel names both paths.
+    exc = PermissionError(errno.EACCES, "Permission denied", "out.tmp", None, "out.csv")
+    result = CliRunner().invoke(_cli(exc), ["boom"])
+    assert "Error: out.tmp -> out.csv: Permission denied" in result.output
 
 
 @pytest.mark.parametrize("exc", INPUT_ERRORS, ids=lambda e: type(e).__name__)
