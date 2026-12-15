@@ -138,3 +138,23 @@ def test_whitespace_only_bool_treated_as_blank(tmp_path):
     back = read_records_csv(out, _BoolRec)
     assert back[0].flag is False      # required whitespace -> False
     assert back[0].maybe is None      # Optional whitespace/' None ' -> None
+
+
+def test_header_with_no_known_column_is_rejected(tmp_path):
+    """probe-f28e10219c25: a wrong file must not read as blank records."""
+    p = tmp_path / "wrong.csv"
+    p.write_text("foo,bar\n1,2\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="none of the _Rec columns"):
+        read_records_csv(p, _Rec)
+
+
+def test_header_with_one_known_column_still_reads(tmp_path):
+    p = tmp_path / "partial.csv"
+    p.write_text("name,extra\na,x\n", encoding="utf-8")
+    assert read_records_csv(p, _Rec) == [_Rec("a", 0, None, None)]
+
+
+def test_empty_file_is_still_an_empty_list(tmp_path):
+    p = tmp_path / "empty.csv"
+    p.write_text("", encoding="utf-8")
+    assert read_records_csv(p, _Rec) == []

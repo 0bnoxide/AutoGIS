@@ -864,7 +864,8 @@ def test_reconcile_event_lab_results_wrong_headers_is_loud(tmp_path):
         "--lab-results-csv", str(lab),
         "--out-csv", str(tmp_path / "r.csv"), "--out-json", str(tmp_path / "r.json")])
     assert res.exit_code != 0
-    assert "SampleID" in res.output
+    # The shared reader now rejects a header with no known column (ADR-0139).
+    assert "header has none of the" in res.output
 
 
 def test_reconcile_event_lab_results_partial_empty_sample_id_warns(tmp_path):
@@ -895,7 +896,8 @@ def test_reconcile_event_gdb_samples_wrong_headers_is_loud(tmp_path):
         "--gdb-samples-csv", str(gdb),
         "--out-csv", str(tmp_path / "r.csv"), "--out-json", str(tmp_path / "r.json")])
     assert res.exit_code != 0
-    assert "SampleID" in res.output
+    # The shared reader now rejects a header with no known column (ADR-0139).
+    assert "header has none of the" in res.output
 
 
 def test_reconcile_event_blank_well_id_is_loud_not_silent(tmp_path):

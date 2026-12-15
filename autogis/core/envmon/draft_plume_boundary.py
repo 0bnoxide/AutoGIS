@@ -111,7 +111,7 @@ def filter_results_to_exceedance_points(
     no analyte filter; any exceedance qualifies the well).
     Emits SEV_WARNING for wells with exceedances but no coordinates.
     """
-    coords = load_well_coords(coords_path)
+    coords = load_well_coords(coords_path, qa=qa)
     seen: set[str] = set()
     pts: list[ExceedancePoint] = []
     with Path(results_path).open(newline="", encoding="utf-8-sig") as fh:

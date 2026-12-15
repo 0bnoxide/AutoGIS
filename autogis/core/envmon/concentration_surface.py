@@ -124,7 +124,7 @@ def collect_concentration_points(
     if normalize_unit(surface_unit) is None:
         raise ValueError(f"surface_unit not in the ADR-0022 unit registry: "
                          f"{surface_unit!r}")
-    coords = load_well_coords(coords_path)
+    coords = load_well_coords(coords_path, qa=qa)
     best: Dict[str, float] = {}
     with Path(results_path).open(newline="", encoding="utf-8-sig") as fh:
         for row in canonical_result_rows(list(csv.DictReader(fh)), qa):
