@@ -211,7 +211,7 @@ def test_combined_appendix_failure_preserves_previous_appendix(
     arcpy = MagicMock()
     arcpy.mp.PDFDocumentCreate.return_value.appendPages.side_effect = \
         RuntimeError("corrupt input PDF")
-    monkeypatch.setattr(cli, "_guard", lambda name: None)
+    monkeypatch.setattr(cli.cartography, "_guard", lambda name: None)  # gen-map-series
     monkeypatch.setattr(sessions, "arcpy_env", lambda: arcpy)
     monkeypatch.setattr(layout_manager, "prepare_figure_aprx",
                         lambda *a, **k: (tmp_path / "w.aprx", ["Layout1"]))
@@ -228,6 +228,7 @@ def test_combined_appendix_failure_preserves_previous_appendix(
         "--mode", "combined_appendix", "--overwrite",
     ])
     assert result.exit_code != 0
+    assert "needs arcpy" not in result.output  # reached the append, not the guard
     assert old.read_text(encoding="utf-8") == "previous deliverable"
     assert not (out / "Appendix_Combined.pdf.tmp.pdf").exists()
 
