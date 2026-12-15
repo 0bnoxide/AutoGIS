@@ -58,7 +58,7 @@ __all__ = ["MainWindow", "main"]
 # The form's scroll area keeps at least this much height in the splitter, so
 # dragging results up never hides the form entirely (G7).
 _FORM_MIN_HEIGHT = 120
-_QWIDGETSIZE_MAX = 16777215   # Qt's QWIDGETSIZE_MAX: no maximum
+_STEP_LIST_MAX_HEIGHT = 140   # the workflow list scrolls past ~6 steps
 
 _LOCAL_PYTHON_REQUIRED = (
     "LOCAL (arcpy) tool: set the arcgispro-py3 python.exe above to run it.")
@@ -642,6 +642,7 @@ class MainWindow(QMainWindow):
         body_layout = QVBoxLayout(self._steps_body)
         body_layout.setContentsMargins(0, 0, 0, 0)
         self._step_list = QListWidget()
+        self._step_list.setMaximumHeight(_STEP_LIST_MAX_HEIGHT)
         body_layout.addWidget(self._step_list)
         wf_row = QHBoxLayout()
         self._remove_button = QPushButton("Remove")
@@ -660,7 +661,7 @@ class MainWindow(QMainWindow):
             wf_row.addWidget(_b)
         wf_row.addStretch()
         body_layout.addLayout(wf_row)
-        steps_layout.addWidget(self._steps_body, 1)
+        steps_layout.addWidget(self._steps_body)
         self._steps_container = steps_container
         # -----------------------------------------------------------------
 
@@ -695,30 +696,29 @@ class MainWindow(QMainWindow):
         self._output.setReadOnly(True)
         results_layout.addWidget(self._output)
 
-        # Form, workflow and results compete for the same vertical space -- a
-        # splitter lets the user reclaim it instead of a static allocation
-        # (#173). The form is first and grows; results keep a usable share.
+        # Form and results compete for the same vertical space -- a splitter
+        # lets the user reclaim it instead of a static allocation (#173). The
+        # form is first and grows most. The workflow panel heads the lower pane
+        # and is only as tall as its contents, so it costs one row when empty.
+        lower = QWidget()
+        lower_layout = QVBoxLayout(lower)
+        lower_layout.setContentsMargins(0, 0, 0, 0)
+        lower_layout.setSpacing(5)
+        lower_layout.addWidget(steps_container, 0)
+        lower_layout.addWidget(results_container, 1)
         splitter = QSplitter(Qt.Vertical)
         splitter.setChildrenCollapsible(False)
         splitter.addWidget(form_area)
-        splitter.addWidget(steps_container)
-        splitter.addWidget(results_container)
+        splitter.addWidget(lower)
         splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 0)
-        splitter.setStretchFactor(2, 2)
-        splitter.setSizes([420, 40, 260])
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([420, 300])
         self._splitter = splitter
         outer.addWidget(splitter, 1)
 
         if self._command_box.count():
             self._rebuild_form(self._command_box.currentText())
         self._refresh_step_controls()   # no steps yet -> step buttons disabled
-
-    def showEvent(self, event) -> None:  # noqa: N802 (Qt override)
-        """Re-measure the collapsed workflow panel once the window is shown
-        and fully styled (G7)."""
-        super().showEvent(event)
-        self._refresh_step_controls()
 
     def _current_form(self) -> CommandForm | None:
         return self._forms.get(self._command_box.currentText())
@@ -1162,14 +1162,6 @@ class MainWindow(QMainWindow):
         has_steps = bool(self._steps)
         self._steps_body.setVisible(has_steps)
         self._steps_empty_label.setVisible(not has_steps)
-        # Polish first (the stylesheet's padding is part of the header's
-        # height) and drop the layout's cached minimum, which still counts the
-        # just-hidden body until the next event-loop pass.
-        self._steps_container.ensurePolished()
-        self._steps_container.layout().invalidate()
-        self._steps_container.setMaximumHeight(
-            _QWIDGETSIZE_MAX if has_steps
-            else self._steps_container.minimumSizeHint().height())
         active = has_steps and self._runner is None
         self._run_wf_button.setEnabled(
             active and self._workflow_blocked_reason() is None)

@@ -1644,9 +1644,10 @@ def test_form_gets_the_room_on_a_1366x768_screen(qapp):
     _show_at(qapp, win)
     try:
         assert not win._steps_body.isVisible()        # workflow collapsed
-        form_h, steps_h, results_h = win._splitter.sizes()
-        assert steps_h <= win._steps_container.minimumSizeHint().height()
-        assert form_h > results_h >= 120
+        assert win._steps_container.height() < 60     # one header row
+        form_h, lower_h = win._splitter.sizes()
+        assert form_h > lower_h
+        assert win._output.height() >= 100
         assert win._run_button.isVisible()
         assert _bottom_in_window(win, win._run_button) < win.height()
         assert _bottom_in_window(win, win._output) <= win.height()
@@ -1656,9 +1657,10 @@ def test_form_gets_the_room_on_a_1366x768_screen(qapp):
 
 def test_form_comes_before_results_in_one_splitter(qapp):
     win = MainWindow()
+    assert win._splitter.count() == 2
     assert win._splitter.widget(0).isAncestorOf(win._form_scroll)
-    assert win._splitter.widget(1) is win._steps_container
-    assert win._splitter.widget(2).isAncestorOf(win._output)
+    assert win._splitter.widget(1).isAncestorOf(win._steps_container)
+    assert win._splitter.widget(1).isAncestorOf(win._output)
     assert not win._splitter.childrenCollapsible()
 
 
@@ -1671,12 +1673,11 @@ def test_workflow_panel_expands_with_steps_and_collapses_when_cleared(qapp):
         qapp.processEvents()
         assert win._steps_body.isVisible()
         assert win._run_wf_button.isVisible()
-        assert win._steps_container.maximumHeight() == app_mod._QWIDGETSIZE_MAX
+        assert win._steps_container.height() > 60
         win._on_clear_steps()
         qapp.processEvents()
         assert not win._steps_body.isVisible()
-        assert (win._steps_container.maximumHeight()
-                == win._steps_container.minimumSizeHint().height())
+        assert win._steps_container.height() < 60
     finally:
         win.close()
 
