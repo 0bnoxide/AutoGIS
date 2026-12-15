@@ -1,6 +1,6 @@
 # ADR-0040: Canonical arcpy-access style — function-scope `arcpy_env`
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-15)
 
 **Date:** 2026-07-02
 
@@ -89,6 +89,22 @@ that file for another reason.
 - 15 existing call sites (8 style-A, 7 style-C) remain non-canonical until a
   batch happens to touch them. Accepted: the review that surfaced this
   explicitly called converting them "not urgent."
+
+## Amendment (2026-12-15): style C is gone, and a test keeps it gone
+
+Slice S10 of the architecture slice plan converted the last raw `import arcpy`
+sites in `core/` to `runtime.sessions.arcpy_env`: `upgrade_schema.py`,
+`import_drone_products.py` (`add_rasters_to_catalog`), `export_snapshot.py`
+and the arcpy-mirroring handler in `core/common/logging.py` (which still
+returns silently on `ImportError`). The other style-C sites listed above had
+already migrated. The arcpy calls themselves are unchanged; each site binds the
+provider's return to a local `arcpy` name.
+
+`tests/test_boundary_imports.py::test_core_reaches_arcpy_only_through_arcpy_env`
+now fails on any `import arcpy` / `from arcpy import ...` under `core/`, so the
+"zero real hits outside `runtime/sessions.py`" grep promise above is enforced
+in CI rather than left to `envmon-spec-checker`. Style-A (module-scope
+`arcpy_env`) sites are still accepted and out of scope.
 
 ## Alternatives considered
 

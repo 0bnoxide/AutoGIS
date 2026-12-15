@@ -85,7 +85,8 @@ def upgrade_gdb_schema(  # pragma: no cover
 
     Requires arcpy (ArcGIS Pro).
     """
-    import arcpy
+    from ...runtime.sessions import arcpy_env as _arcpy
+    arcpy = _arcpy()
     from pathlib import Path as _P
     from .gdb_schema import create_or_update_gdb_schema, TABLE_SCHEMAS, T
 

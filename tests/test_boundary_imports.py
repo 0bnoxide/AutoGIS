@@ -96,3 +96,36 @@ def test_core_does_not_import_adapters():
                    for name in names):
                 violations.append(str(path.relative_to(core.parent)))
     assert not violations, f"core -> adapter imports: {sorted(set(violations))}"
+
+
+def test_core_reaches_arcpy_only_through_arcpy_env():
+    # ADR-0040: core code gets arcpy from runtime.sessions.arcpy_env(), never
+    # a raw `import arcpy` / `from arcpy import ...`, so the arcpy seam stays
+    # one greppable call. runtime/sessions.py is the one sanctioned import and
+    # lives outside core/, so the allowlist here is empty on purpose.
+    core = Path(autogis.__file__).parent / "core"
+    violations = []
+    for path in core.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                names = [node.module or ""]
+            elif (isinstance(node, ast.Call) and node.args
+                  and isinstance(node.args[0], ast.Constant)
+                  and isinstance(node.args[0].value, str)
+                  and ((isinstance(node.func, ast.Name)
+                        and node.func.id in ("__import__", "import_module"))
+                       or (isinstance(node.func, ast.Attribute)
+                           and node.func.attr == "import_module"))):
+                # __import__("arcpy") / importlib.import_module("arcpy")
+                names = [node.args[0].value]
+            else:
+                continue
+            if any(n == "arcpy" or n.startswith("arcpy.") for n in names):
+                violations.append(
+                    f"{path.relative_to(core.parent)}:{node.lineno}")
+    assert not violations, (
+        "raw arcpy import in core (use runtime.sessions.arcpy_env, "
+        f"ADR-0040): {sorted(violations)}")
