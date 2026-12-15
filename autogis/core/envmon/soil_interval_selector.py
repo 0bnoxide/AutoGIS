@@ -24,6 +24,7 @@ from typing import Optional
 from ..common.config import ND_QUALIFIERS as _ND_QUALIFIERS
 from .report_input import normalize_report_rows
 from ..common.qa import QACollector, QARecord, SEV_INFO
+from ..common.tabular import optional_finite_float, read_rows
 
 
 class IntervalTier:
@@ -107,45 +108,36 @@ def select_intervals(
     return rows
 
 
-def _parse_float(value: str) -> Optional[float]:
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _parse_bool_flag(value: str) -> bool:
     """Parse common CSV/Excel boolean representations."""
     return value.strip().lower() in {"true", "1", "yes"}
 
 
-def load_soil_results_csv(path) -> list:
+def load_soil_results_csv(path, *, qa: Optional[QACollector] = None) -> list:
     """Read a soil results CSV and return a list of SoilInterval objects.
 
     Expected columns: LocationID, TopDepthFt, BottomDepthFt, AnalyteName,
     ResultValue, ResultQualifier, ReportedUnits, ScreeningLevel,
     ExceedsScreeningLevel.
     """
-    path = Path(path)
     intervals = []
-    with path.open(newline="", encoding="utf-8-sig") as fh:
-        for row in normalize_report_rows(list(csv.DictReader(fh))):
-            qualifier = str(row.get("ResultQualifier", "")).strip().upper()
-            result_value = _parse_float(str(row.get("ResultValue", "")).strip())
-            is_detect = (qualifier not in _ND_QUALIFIERS
-                         and result_value is not None)
-            intervals.append(SoilInterval(
-                location_id=row.get("LocationID", ""),
-                top_depth_ft=_parse_float(row.get("TopDepthFt", "")) or 0.0,
-                bottom_depth_ft=_parse_float(row.get("BottomDepthFt", "")) or 0.0,
-                analyte_name=row.get("AnalyteName", ""),
-                result_value=result_value,
-                is_detect=is_detect,
-                exceeds_screening=_parse_bool_flag(
-                    row.get("ExceedsScreeningLevel", "False")),
-                screening_level=_parse_float(row.get("ScreeningLevel", "")),
-                units=row.get("ReportedUnits", ""),
-            ))
+    for row in normalize_report_rows(read_rows(path, qa=qa)):
+        qualifier = str(row.get("ResultQualifier", "")).strip().upper()
+        result_value = optional_finite_float(row.get("ResultValue", ""))
+        is_detect = (qualifier not in _ND_QUALIFIERS
+                     and result_value is not None)
+        intervals.append(SoilInterval(
+            location_id=row.get("LocationID", ""),
+            top_depth_ft=optional_finite_float(row.get("TopDepthFt", "")) or 0.0,
+            bottom_depth_ft=optional_finite_float(row.get("BottomDepthFt", "")) or 0.0,
+            analyte_name=row.get("AnalyteName", ""),
+            result_value=result_value,
+            is_detect=is_detect,
+            exceeds_screening=_parse_bool_flag(
+                row.get("ExceedsScreeningLevel", "False")),
+            screening_level=optional_finite_float(row.get("ScreeningLevel", "")),
+            units=row.get("ReportedUnits", ""),
+        ))
     return intervals
 
 

@@ -1490,7 +1490,6 @@ def drone_checkpoint_qa_cmd(
     checkpoints_csv, hrms_threshold, vrms_threshold, output, report, fail_on
 ):
     """Tool 8.7: evaluate GCP checkpoint accuracy (headless)."""
-    import csv
     from autogis.core.common.qa import QACollector
     from autogis.core.envmon.drone_checkpoint_qa import (
         evaluate_gcp_checkpoints,
@@ -1498,13 +1497,8 @@ def drone_checkpoint_qa_cmd(
         write_results_csv,
     )
 
-    try:
-        checkpoints = read_checkpoint_csv(Path(checkpoints_csv))
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:  # before ValueError
-        raise click.ClickException(f"cannot read {checkpoints_csv}: {exc}")
-    except ValueError as exc:  # message already names the file and line
-        raise click.ClickException(str(exc))
     qa = QACollector()
+    checkpoints = read_checkpoint_csv(Path(checkpoints_csv), qa=qa)   # bad input: the CLI error seam names the file
     summary = evaluate_gcp_checkpoints(
         checkpoints,
         hrms_threshold=hrms_threshold,
@@ -1546,7 +1540,6 @@ def rtk_control_check_cmd(
     report, fail_on,
 ):
     """Compare RTK-surveyed control shots to published benchmarks (headless)."""
-    import csv
     from autogis.core.common.qa import QACollector
     from autogis.core.envmon.rtk_control_check import (
         evaluate_control_check,
@@ -1554,13 +1547,8 @@ def rtk_control_check_cmd(
         write_results_csv,
     )
 
-    try:
-        points = read_control_check_csv(Path(control_csv))
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:  # before ValueError
-        raise click.ClickException(f"cannot read {control_csv}: {exc}")
-    except ValueError as exc:  # message already names the file and line
-        raise click.ClickException(str(exc))
     qa = QACollector()
+    points = read_control_check_csv(Path(control_csv), qa=qa)   # bad input: the CLI error seam names the file
     summary = evaluate_control_check(
         points,
         horizontal_tolerance_ft=horizontal_tolerance_ft,
@@ -2066,8 +2054,12 @@ def event_status_cmd(site_id, event_id, run_history_path, registry_path,
         history = RunHistory(Path(run_history_path))
         open_review = 0
         if tracker_path:  # existence validated at parse (click.Path(exists=True))
-            open_review = sum(1 for c in _read_tracker_or_fail(tracker_path)
+            from autogis.core.common.qa import QACollector
+            tracker_qa = QACollector()   # a non-UTF-8 tracker is read with a warning
+            open_review = sum(1 for c in _read_tracker_or_fail(tracker_path, tracker_qa)
                               if c.status in ("OPEN", "IN_REVIEW"))
+            for r in tracker_qa.records:
+                click.echo(f"Warning: {r.message}", err=True)
         report = es.classify_event(
             site_id=site_id, event_id=event_id, inputs=inputs,
             run_history=history, source_registry=registry,
@@ -6323,13 +6315,13 @@ def generate_trend_charts_cmd(history_csv, out, analytes, wells, sl_path,
     _render_qa(qa, report, fail_on)
 
 
-def _read_tracker_or_fail(path) -> list:
+def _read_tracker_or_fail(path, qa=None) -> list:
     """read_tracker_csv, with a directory or non-UTF-8 tracker reported as a
     ClickException, not a raw traceback (#585)."""
     import csv
     from autogis.core.envmon.ingest_reviewer_comments import read_tracker_csv
     try:
-        return read_tracker_csv(Path(path))
+        return read_tracker_csv(Path(path), qa=qa)
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         raise click.ClickException(f"cannot read {path}: {exc}")
 
@@ -6362,11 +6354,13 @@ def ingest_reviewer_comments_cmd(input_file, out_path, tracker_path, report, fai
     qa = QACollector()
     try:
         incoming = ingest_comments(Path(input_file), qa=qa)
+    except InputError:
+        raise   # names the file and line already; the CLI error seam prints it
     except (OSError, ValueError, csv.Error, BadZipFile, KeyError) as exc:
         # ValueError covers JSONDecodeError and UnicodeDecodeError; BadZipFile
         # and KeyError are openpyxl on a file that is not a real .xlsx (#585).
         raise click.ClickException(f"cannot read {input_file}: {exc}")
-    existing = _read_tracker_or_fail(tracker_path) if tracker_path else []
+    existing = _read_tracker_or_fail(tracker_path, qa) if tracker_path else []
     merged = merge_tracker(existing, incoming, qa=qa)
     out = Path(out_path)
     try:
@@ -6417,7 +6411,7 @@ def select_soil_intervals_cmd(results_csv, out, analytes, tiers, max_depth_ft,
             f"valid: {', '.join(sorted(IntervalTier.ALL))}",
             param_hint="--tiers")
     qa = QACollector()
-    intervals = load_soil_results_csv(results_csv)
+    intervals = load_soil_results_csv(results_csv, qa=qa)
     rows = select_intervals(intervals, analytes=analyte_list, tiers=tier_list,
                             max_depth_ft=max_depth_ft, qa=qa)
     write_intervals_csv(rows, Path(out))
@@ -6609,6 +6603,7 @@ def batch_import_workbooks_cmd(manifest, edd_dir, profile, site, pattern,
     if manifest and (profile or site or pattern):
         raise click.UsageError(
             "--profile/--site/--pattern apply only with --edd-dir.")
+    qa = QACollector()
     if edd_dir:
         if not (profile and site):
             raise click.UsageError("--edd-dir requires --profile and --site.")
@@ -6619,19 +6614,13 @@ def batch_import_workbooks_cmd(manifest, edd_dir, profile, site, pattern,
                 "No EDD files matching %s in %s"
                 % (pattern or "*.csv (or *.xlsx)", edd_dir))
     else:
-        try:
-            manifest_rows = read_manifest_csv(Path(manifest))
-        except (OSError, UnicodeDecodeError) as exc:
-            raise click.ClickException(f"cannot read {manifest}: {exc}")
-        except ValueError as exc:  # missing columns, rows or values
-            raise click.ClickException(f"{manifest}: {exc}")
+        manifest_rows = read_manifest_csv(Path(manifest), qa=qa)   # seam names the file
     try:
         analyte_dict = load_analyte_dictionary(Path(analytes)) if analytes else {}
         screening_lvls = load_screening_levels(Path(screening)) if screening else {}
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     ev_date = _date.fromisoformat(event_date) if event_date else None
-    qa = QACollector()
 
     result = run_batch_import(
         manifest_rows,

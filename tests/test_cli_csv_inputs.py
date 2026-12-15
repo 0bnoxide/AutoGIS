@@ -101,24 +101,60 @@ def test_batch_import_workbooks_bad_inputs_are_clean_errors(tmp_path):
 ])
 def test_checkpoint_csv_bad_input_is_a_clean_error(tmp_path, argv):
     """#595: unreadable files and malformed rows exit 1 with a message."""
+    id_col = "gcp_id" if "drone" in argv[1] else "control_id"
+    cols = (["expected_x", "expected_y", "expected_z", "measured_x", "measured_y",
+             "measured_z"] if id_col == "gcp_id" else
+            ["published_x", "published_y", "published_z", "surveyed_x",
+             "surveyed_y", "surveyed_z"])
+    header = ",".join([id_col, *cols]) + "\n"
     wrong_columns = tmp_path / "wrong.csv"
     wrong_columns.write_text("a,b\n1,2\n", encoding="utf-8")
     short_row = tmp_path / "short.csv"
-    short_row.write_text(
-        "gcp_id,control_id,expected_x,published_x\nG1\n", encoding="utf-8")
-    after_blank = tmp_path / "blank.csv"  # bad row on file line 3
-    after_blank.write_text("a,b\n\n1,2\n", encoding="utf-8")
+    short_row.write_text(header + "P1,1,2\n", encoding="utf-8")
+    after_blank = tmp_path / "blank.csv"
+    after_blank.write_text(header + "\nP2,1,2,3,1,2,x\n", encoding="utf-8")
+    not_finite = tmp_path / "nan.csv"
+    not_finite.write_text(header + "P3,1,2,3,nan,2,3\n", encoding="utf-8")
     huge_field = tmp_path / "huge.csv"  # over csv's 131072-char field limit
-    huge_field.write_text('a\n"' + "x" * 200_000 + '"\n', encoding="utf-8")
-    for bad, expected in [*((b, "cannot read") for b in _bad_inputs(tmp_path)),
-                          (huge_field, "cannot read"),
-                          (wrong_columns, "line 2"), (short_row, "line 2"),
-                          (after_blank, "line 3")]:
+    huge_field.write_text(header + '"' + "x" * 200_000 + '"\n', encoding="utf-8")
+    a_dir, _ = _bad_inputs(tmp_path)
+    for bad, expected in [(a_dir, "Error: "), (huge_field, "line 2"),
+                          (wrong_columns, "missing required column"),
+                          (short_row, f"column '{cols[2]}': {id_col} 'P1': blank"),
+                          (after_blank, f"column '{cols[5]}': {id_col} 'P2'"),
+                          (not_finite, f"column '{cols[3]}': {id_col} 'P3'")]:
         result = CliRunner().invoke(autogis, argv + [str(bad)])
         assert result.exit_code == 1, result.output
         assert result.exception is None or isinstance(result.exception,
                                                       SystemExit)
         assert expected in result.output and str(bad) in result.output
+
+
+@pytest.mark.parametrize("argv,body", [
+    (["drone-checkpoint-qa", "--checkpoints", "{f}"],
+     "gcp_id,expected_x,expected_y,expected_z,measured_x,measured_y,measured_z\n"
+     "GCP-µ,1,2,3,1,2,3\n"),
+    (["rtk-control-check", "--control-points", "{f}"],
+     "control_id,published_x,published_y,published_z,surveyed_x,surveyed_y,surveyed_z\n"
+     "CP-µ,1,2,3,1,2,3\n"),
+    (["select-soil-intervals", "--results-csv", "{f}", "--out", "{o}.csv"],
+     "LocationID,TopDepthFt,BottomDepthFt,AnalyteName,ResultValue\nSB-µ,0,2,Lead,5\n"),
+    (["validate-rtk-survey", "{f}"],
+     "PointID,Northing,Easting,Elevation_ft,Description\nµ1,100,200,10,MW\n"),
+    (["validate-rtk-survey", "{f}"],
+     "1,500000.0,2000000.0,10.0,MW µ\n2,500010.0,2000010.0,11.0,MW\n"),
+    (["ingest-reviewer-comments", "{f}", "--out", "{o}.csv"],
+     "figure,comment\nFig 1,µ label\n"),
+])
+def test_windows_1252_importer_input_is_read_with_a_warning(tmp_path, argv, body):
+    """S5: importers read a cp1252 export and say so (input_encoding)."""
+    f = tmp_path / "cp1252.csv"
+    f.write_bytes(body.encode("cp1252"))
+    args = [a.format(f=f, o=tmp_path / "out") for a in argv]
+    result = CliRunner().invoke(autogis, ["envmon", *args])
+    assert not isinstance(result.exception, Exception) or isinstance(
+        result.exception, SystemExit), result.output
+    assert "input_encoding" in result.output, result.output
 
 
 def test_batch_import_workbooks_ragged_or_empty_manifest_is_clean_error(tmp_path):

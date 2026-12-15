@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import csv
+import io
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
 from ..common.qa import QACollector, SEV_WARNING
+from ..common.tabular import InputError, optional_finite_float, parse_finite_float, read_rows, read_text
 
 
 @dataclass
@@ -43,16 +45,6 @@ class RTKPoint:
     operator: str = ""
 
 
-def _f(row, key, default=None):
-    v = row.get(key, "").strip()
-    if not v:
-        return default
-    try:
-        return float(v)
-    except ValueError:
-        return default
-
-
 # --------------------------------------------------------------------------
 # Headerless PNEZD/PENZD detection (2026-07-03 design)
 # --------------------------------------------------------------------------
@@ -80,28 +72,26 @@ def _normalize_fix_type(raw: str) -> str:
     return _FIX_TYPE_SYNONYMS.get(raw.upper(), raw)
 
 
-def _to_float(v: str) -> Optional[float]:
-    v = (v or "").strip()
-    if not v:
-        return None
-    try:
-        return float(v)
-    except ValueError:
-        return None
-
-
 def _to_int(v: str) -> Optional[int]:
-    f = _to_float(v)
+    f = optional_finite_float(v)
     return None if f is None else int(f)
 
 
-def _parse_required_float(raw: str, row_num: int, label: str) -> float:
+def _parse_required_float(raw: str, row_num: int, label: str, path: Path) -> float:
     try:
-        return float(raw)
-    except ValueError:
-        raise ValueError(
-            f"row {row_num}: {label} value {raw!r} is not a valid number."
-        )
+        return parse_finite_float(raw)
+    except InputError as exc:   # row_num counts data rows; blank lines are skipped
+        raise InputError(f"row {row_num}: {label}: {exc.reason}", path=path) from None
+
+
+def _csv_rows(path: Path, text: str):
+    """csv.reader over ``text``; an unterminated quote or huge field is an InputError."""
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    try:
+        yield from reader
+    except csv.Error as exc:
+        raise InputError(f"unreadable CSV: {exc}", path=path,
+                         row=reader.line_num + 1) from None
 
 
 def _is_headerless(first_row: list[str]) -> bool:
@@ -109,7 +99,7 @@ def _is_headerless(first_row: list[str]) -> bool:
     headerless layout; if all three parse as floats, row 1 is data, not a header."""
     if len(first_row) < 4:
         return False
-    return all(_to_float(v) is not None for v in first_row[1:4])
+    return all(optional_finite_float(v) is not None for v in first_row[1:4])
 
 
 def _digit_count(avg_magnitude: float) -> int:
@@ -147,36 +137,34 @@ def _resolve_coord_order(coord1_vals: list[float], coord2_vals: list[float], fmt
 
 def _parse_headered_csv(path: Path, cm: RTKColumnMap) -> list[RTKPoint]:
     out: list[RTKPoint] = []
-    with path.open(newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh)
-        for row in reader:
-            n = _f(row, cm.northing)
-            e = _f(row, cm.easting)
-            z = _f(row, cm.elevation_ft)
-            if n is None or e is None or z is None:
-                continue
-            out.append(RTKPoint(
-                point_id=row.get(cm.point_id, "").strip(),
-                northing=n, easting=e, elevation_ft=z,
-                feature_code=row.get(cm.feature_code, "").strip(),
-                description=row.get(cm.description, "").strip(),
-                hrms_ft=_f(row, cm.hrms_ft),
-                vrms_ft=_f(row, cm.vrms_ft),
-                fix_type=row.get(cm.fix_type, "").strip(),
-                collected_at=row.get(cm.collected_at, "").strip(),
-                operator=row.get(cm.operator, "").strip(),
-            ))
+    for row in read_rows(path):   # parse_rtk_csv already warned on the encoding
+        n = optional_finite_float(row.get(cm.northing, ""))
+        e = optional_finite_float(row.get(cm.easting, ""))
+        z = optional_finite_float(row.get(cm.elevation_ft, ""))
+        if n is None or e is None or z is None:
+            continue
+        out.append(RTKPoint(
+            point_id=row.get(cm.point_id, "").strip(),
+            northing=n, easting=e, elevation_ft=z,
+            feature_code=row.get(cm.feature_code, "").strip(),
+            description=row.get(cm.description, "").strip(),
+            hrms_ft=optional_finite_float(row.get(cm.hrms_ft, "")),
+            vrms_ft=optional_finite_float(row.get(cm.vrms_ft, "")),
+            fix_type=row.get(cm.fix_type, "").strip(),
+            collected_at=row.get(cm.collected_at, "").strip(),
+            operator=row.get(cm.operator, "").strip(),
+        ))
     return out
 
 
 def _parse_headerless_csv(
     path: Path,
+    text: str,
     fmt: str,
     extra_columns: Optional[list[str]],
     qa: Optional[QACollector],
 ) -> list[RTKPoint]:
-    with path.open(newline="", encoding="utf-8-sig") as fh:
-        rows = [r for r in csv.reader(fh) if any(c.strip() for c in r)]
+    rows = [r for r in _csv_rows(path, text) if any(c.strip() for c in r)]
     if not rows:
         return []
     width = len(rows[0])
@@ -224,8 +212,8 @@ def _parse_headerless_csv(
             f"--extra-columns to declare a custom layout."
         )
 
-    coord1_vals = [_parse_required_float(r[1], i, "Coord1") for i, r in enumerate(rows, start=1)]
-    coord2_vals = [_parse_required_float(r[2], i, "Coord2") for i, r in enumerate(rows, start=1)]
+    coord1_vals = [_parse_required_float(r[1], i, "Coord1", path) for i, r in enumerate(rows, start=1)]
+    coord2_vals = [_parse_required_float(r[2], i, "Coord2", path) for i, r in enumerate(rows, start=1)]
     northing_vals, easting_vals, warning = _resolve_coord_order(coord1_vals, coord2_vals, fmt)
     if warning and qa is not None:
         qa.add(SEV_WARNING, "guessed_coord_order", warning)
@@ -237,7 +225,7 @@ def _parse_headerless_csv(
             col_idx = 5 + field_idx
             raw_val = r[col_idx] if col_idx < len(r) else ""
             if field_name in ("hrms_ft", "vrms_ft", "pdop"):
-                kwargs[field_name] = _to_float(raw_val)
+                kwargs[field_name] = optional_finite_float(raw_val)
             elif field_name == "satellites":
                 kwargs[field_name] = _to_int(raw_val)
             elif field_name == "fix_type":
@@ -248,7 +236,7 @@ def _parse_headerless_csv(
             point_id=r[0].strip(),
             northing=northing_vals[idx],
             easting=easting_vals[idx],
-            elevation_ft=_parse_required_float(r[3], idx + 1, "Elevation"),
+            elevation_ft=_parse_required_float(r[3], idx + 1, "Elevation", path),
             description=r[4].strip() if len(r) > 4 else "",
             **kwargs,
         ))
@@ -264,8 +252,8 @@ def parse_rtk_csv(
 ) -> list[RTKPoint]:
     cm = column_map or RTKColumnMap()
     path = Path(path)
-    with path.open(newline="", encoding="utf-8-sig") as fh:
-        first_row = next(csv.reader(fh), None)
+    text = read_text(path, qa)
+    first_row = next(_csv_rows(path, text), None)
     if first_row is None:
         return []
 
@@ -275,7 +263,7 @@ def parse_rtk_csv(
                    "--format/--extra-columns are no-ops on headered CSV input.")
         return _parse_headered_csv(path, cm)
 
-    return _parse_headerless_csv(path, coord_format, extra_columns, qa)
+    return _parse_headerless_csv(path, text, coord_format, extra_columns, qa)
 
 
 _RTK_FIX_TYPES = frozenset({"RTK_FIXED", "RTK_FLOAT", "NETWORK_RTK"})

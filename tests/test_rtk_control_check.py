@@ -1,6 +1,8 @@
 """Tests for RTK control-network check (rtk_control_check.py)."""
 import pytest
 
+from autogis.core.common.tabular import InputError
+
 from autogis.core.common.qa import QACollector
 from autogis.core.envmon.rtk_control_check import (
     ControlCheckPoint,
@@ -96,7 +98,7 @@ def test_read_control_check_csv(tmp_path, encoding):
     assert points[1].surveyed_z == 502.0
 
 
-def test_read_control_check_csv_malformed_row_reports_line_number(tmp_path):
+def test_read_control_check_csv_malformed_row_names_point_and_column(tmp_path):
     csv_path = tmp_path / "control.csv"
     csv_path.write_text(
         "control_id,published_x,published_y,published_z,"
@@ -105,7 +107,14 @@ def test_read_control_check_csv_malformed_row_reports_line_number(tmp_path):
         "CP-2,not_a_number,2010.0,502.0,1010.0,2010.0,502.0\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="line 3"):
+    with pytest.raises(InputError, match="column 'published_x': control_id 'CP-2'"):
+        read_control_check_csv(csv_path)
+
+
+def test_read_control_check_csv_missing_column(tmp_path):
+    csv_path = tmp_path / "control.csv"
+    csv_path.write_text("control_id,published_x\nCP-1,1\n", encoding="utf-8")
+    with pytest.raises(InputError, match="missing required column"):
         read_control_check_csv(csv_path)
 
 

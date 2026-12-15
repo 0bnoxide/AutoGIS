@@ -17,6 +17,7 @@ import math
 from pathlib import Path
 from typing import List
 
+from autogis.core.common.tabular import InputError, parse_finite_float, read_rows
 from autogis.core.common.qa import QACollector, SEV_ERROR, SEV_INFO
 
 
@@ -58,33 +59,37 @@ class ControlCheckSummary:
     results: List[ControlCheckResult]
 
 
-def read_control_check_csv(path: Path) -> List[ControlCheckPoint]:
-    """Read a control-check CSV into ControlCheckPoint rows.
+_COLUMNS = ('published_x', 'published_y', 'published_z', 'surveyed_x', 'surveyed_y', 'surveyed_z')
 
-    Expected columns: control_id, published_x, published_y, published_z,
-                      surveyed_x, surveyed_y, surveyed_z
+
+def read_control_check_csv(path: Path, *, qa=None) -> List[ControlCheckPoint]:
+    """Read a control-check CSV through ``tabular.read_rows``.
+
+    Expected columns: control_id, published_x, published_y, published_z, surveyed_x, surveyed_y, surveyed_z.
+    Every coordinate must be a
+    finite number; anything else is an ``InputError`` naming the file, the
+    control_id and the column.
     """
-    points = []
-    with open(path, newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh)
-        for row in reader:
+    out = []
+    for row in read_rows(path, required=("control_id", *_COLUMNS), qa=qa):
+        pid = row["control_id"]
+        xyz = []
+        for c in _COLUMNS:
             try:
-                points.append(ControlCheckPoint(
-                    control_id=row["control_id"],
-                    published_x=float(row["published_x"]),
-                    published_y=float(row["published_y"]),
-                    published_z=float(row["published_z"]),
-                    surveyed_x=float(row["surveyed_x"]),
-                    surveyed_y=float(row["surveyed_y"]),
-                    surveyed_z=float(row["surveyed_z"]),
-                ))
-            # TypeError: a short row leaves the missing cells as None
-            except (KeyError, ValueError, TypeError) as exc:
-                raise ValueError(
-                    f"{path}: line {reader.line_num}: "
-                    f"invalid control-check record ({exc})"
-                ) from exc
-    return points
+                xyz.append(parse_finite_float(row[c]))
+            except InputError as exc:   # read_rows gives no line; name the row by its id
+                raise InputError(f"control_id {pid.strip()!r}: {exc.reason}",
+                                 path=path, column=c) from None
+        out.append(ControlCheckPoint(
+            control_id=pid,
+            published_x=xyz[0],
+            published_y=xyz[1],
+            published_z=xyz[2],
+            surveyed_x=xyz[3],
+            surveyed_y=xyz[4],
+            surveyed_z=xyz[5],
+        ))
+    return out
 
 
 def evaluate_control_check(

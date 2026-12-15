@@ -6,7 +6,6 @@ normalised sample + result CSVs plus a batch manifest report.
 """
 from __future__ import annotations
 
-import csv
 import dataclasses
 import uuid
 from dataclasses import dataclass, field
@@ -15,6 +14,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from ..common.qa import QACollector, SEV_ERROR, SEV_INFO, SEV_WARNING
+from ..common.tabular import InputError, read_rows
 
 
 @dataclass
@@ -38,22 +38,21 @@ class BatchImportResult:
     qa: QACollector = field(default_factory=QACollector)
 
 
-def read_manifest_csv(path: Path) -> list[dict]:
-    """Read batch manifest CSV. Required columns: workbook_path, profile_path, site_id."""
+def read_manifest_csv(path: Path, *, qa: Optional[QACollector] = None) -> list[dict]:
+    """Read batch manifest CSV. Required columns: workbook_path, profile_path, site_id.
+
+    Bad input (missing column, no rows, blank required value) is an ``InputError``
+    naming the file.
+    """
     required = ("workbook_path", "profile_path", "site_id")
-    with Path(path).open(newline="", encoding="utf-8-sig") as fh:
-        reader = csv.DictReader(fh)
-        rows = list(reader)
-        fieldnames = reader.fieldnames or []
-    missing = [k for k in required if k not in fieldnames]
-    if missing:
-        raise ValueError(f"Manifest missing columns: {missing}")
+    rows = read_rows(path, required=required, qa=qa)
     if not rows:
-        raise ValueError("Manifest has no data rows")
+        raise InputError("manifest has no data rows", path=path)
     for n, row in enumerate(rows, start=1):
-        blank = [k for k in required if not (row.get(k) or "").strip()]
+        blank = [k for k in required if not row[k].strip()]
         if blank:
-            raise ValueError(f"Manifest data row {n}: missing value for {blank}")
+            raise InputError(f"data row {n}: missing value for {', '.join(blank)}",
+                             path=path, column=blank[0])
     return rows
 
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import List, Optional, Set
 
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
+from ..common.tabular import optional_finite_float
 from ..common.schema.envmon import EnvWaterLevelEvent
 
 # Field status codes that make a well unusable for contouring.
@@ -28,20 +29,6 @@ class GWEventResult:
     excluded: int
     anomalous: int
     qa: QACollector
-
-
-def _to_float(v) -> Optional[float]:
-    if v is None:
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = str(v).strip()
-    if s == "":
-        return None
-    try:
-        return float(s)
-    except ValueError:
-        return None
 
 
 def build_gwe_event(
@@ -79,7 +66,7 @@ def build_gwe_event(
     # exclusion list. 0.0 is a valid elevation (is-not-None guard).
     pop = []
     for loc, wl in selected.items():
-        gwe = _to_float(wl.get("gwe_ft"))
+        gwe = optional_finite_float(wl.get("gwe_ft"))
         status = str(wl.get("status", "") or "").strip().upper()
         if (gwe is not None and status not in _NO_CONTOUR_STATUS
                 and loc not in exclude_locations
@@ -100,8 +87,8 @@ def build_gwe_event(
     records: List[EnvWaterLevelEvent] = []
     anomalous = 0
     for loc, wl in sorted(selected.items()):
-        gwe = _to_float(wl.get("gwe_ft"))
-        dtw = _to_float(wl.get("dtw_ft"))
+        gwe = optional_finite_float(wl.get("gwe_ft"))
+        dtw = optional_finite_float(wl.get("dtw_ft"))
         status = str(wl.get("status", "") or "").strip()
         reasons: List[str] = []
 
