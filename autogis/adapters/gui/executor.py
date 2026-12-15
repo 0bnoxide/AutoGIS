@@ -14,7 +14,9 @@ Why the exit code alone can't gate:
 - ``0`` = QA PASS *or* warnings-under-threshold (``_render_qa`` only raises
   on FAIL, via ``qa.status(allow_warnings=(fail_on != "warning"))``).
 - ``1`` = QA FAIL, *or* a guard refusal (``ClickException``), *or* a
-  business-logic failure, *or* an unhandled crash — indistinguishable.
+  business-logic failure, *or* an unhandled crash. Since the CLI error seam
+  (ADR-0141) turns bad input into a one-line error, only a real crash still
+  prints a traceback -- that is the one way to tell them apart.
 - ``2`` = Click ``UsageError``: bad arguments, a pre-flight/config problem.
 
 So the executor injects ``--report <job_dir>/qa.csv`` on every command that
@@ -269,8 +271,16 @@ def decide(exit_code: int, qa_csv: str | Path | None = None, *,
         elif exit_code == 2:
             reason = f"Bad arguments (usage error): {_stderr_tail(stderr)}"
         else:
-            reason = (f"Crashed or refused (exit {exit_code}): "
-                      f"{_stderr_tail(stderr)}")
+            # Bad input exits 1 with a one-line error (ADR-0141); calling that a
+            # crash sent users hunting for a bug. A traceback, or any other
+            # code (a native crash such as -11 or 0xC0000005 prints none),
+            # keeps the old wording.
+            if exit_code == 1:
+                what = ("Crashed" if "Traceback (most recent call last)" in stderr
+                        else "Stopped with an error")
+            else:
+                what = "Crashed or refused"
+            reason = f"{what} (exit {exit_code}): {_stderr_tail(stderr)}"
         return StepResult(Decision.HALT, reason, **common)
     if flagged and pause_on_warning:
         return StepResult(

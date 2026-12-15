@@ -103,6 +103,34 @@ def test_exit1_without_qa_csv_is_crash_halt(tmp_path):
     assert "stub failure detail" in res.reason  # stderr surfaced
 
 
+def test_exit1_one_line_input_error_is_not_called_a_crash():
+    # G8: the CLI error seam (ADR-0141) exits 1 with one clean line for bad
+    # input. That is an error the user can fix, not a crash.
+    res = decide(1, None, stderr="Error: coords.csv: bad number 'x' in row 3\n")
+    assert res.decision is Decision.HALT
+    assert res.reason.startswith("Stopped with an error (exit 1): Error: coords.csv")
+    assert "Crash" not in res.reason
+
+
+def test_exit1_with_traceback_is_still_a_crash():
+    tb = ("Traceback (most recent call last):\n"
+          '  File "x.py", line 1, in <module>\n'
+          "KeyError: 'oops'\n")
+    res = decide(1, None, stderr=tb)
+    assert res.decision is Decision.HALT
+    assert res.reason.startswith("Crashed (exit 1):")
+    assert "KeyError: 'oops'" in res.reason
+
+
+@pytest.mark.parametrize("code", [-11, 139, 3221225477])
+def test_native_crash_without_traceback_is_not_called_an_error(code):
+    # A signal or Windows access violation prints no traceback; only exit 1
+    # carries the ADR-0141 one-line-error promise.
+    res = decide(code, None, stderr="")
+    assert res.decision is Decision.HALT
+    assert res.reason.startswith(f"Crashed or refused (exit {code})")
+
+
 def test_exit2_is_usage_halt(tmp_path):
     proc, qa_csv = _run_stub(tmp_path, 2, write_csv=False)
     res = decide(proc.returncode, qa_csv, stderr=proc.stderr)

@@ -44,7 +44,8 @@ from PySide6.QtWidgets import (
 from . import settings
 from .config_builder_dialog import ConfigBuilderDialog
 from .executor import (
-    Decision, Step, StepResult, _SEV_ORDER, build_argv, needs_arcpy_env,
+    Decision, Step, StepResult, _SEV_ORDER, _stderr_tail, build_argv,
+    needs_arcpy_env,
 )
 from .forms import FormValidationError, build_step
 from .gw_model_approval_dialog import GWModelApprovalDialog
@@ -427,7 +428,9 @@ def _colorize_output(text: str) -> str:
                       if any(w in upper for w in words)), None)
         esc = html.escape(line)
         lines.append(f'<span style="color:{color}">{esc}</span>' if color else esc)
-    return "<pre>" + "\n".join(lines) + "</pre>"
+    # pre-wrap: keep console spacing but wrap long lines instead of scrolling.
+    return ('<pre style="white-space: pre-wrap">' + "\n".join(lines)
+            + "</pre>")
 
 
 class MainWindow(QMainWindow):
@@ -1389,19 +1392,31 @@ class MainWindow(QMainWindow):
         tbl.resizeColumnsToContents()
         tbl.setVisible(True)
 
-    def _render_result(self, result: StepResult, index: int) -> None:
+    def _render_result(self, result: StepResult, index: int, *,
+                       cancelled: bool = False) -> None:
         """Show one step's result in the shared status/output/QA widgets.
-        ``index`` is the 0-based position of the step that just ran."""
-        self._status.setText(_DECISION_LABEL[result.decision])
-        text = [f"Decision: {_DECISION_LABEL[result.decision]}",
-               f"Reason: {result.reason}"]
+        ``index`` is the 0-based position of the step that just ran.
+        ``cancelled``: the run was cancelled while this step ran, so the step's
+        own decision (often CONTINUE) must not read as the run's outcome."""
+        if cancelled:
+            self._status.setText("Cancelled")
+            text = ["Cancelled. The step that was already running finished "
+                    "first; no later step ran."]
+        else:
+            self._status.setText(_DECISION_LABEL[result.decision])
+            text = [f"Decision: {_DECISION_LABEL[result.decision]}"]
+        text.append(f"Reason: {result.reason}")
         if result.report_out:      # #205: the qa.csv was copied to the user's path
             text.append(f"Report saved to: {result.report_out}")
         if result.report_error:    # copy-out failed; decision unaffected, just shown
             text.append(f"Report NOT saved: {result.report_error}")
         if result.stdout:
             text += ["", "-- stdout --", result.stdout]
-        if result.stderr:
+        # A HALT reason already quotes short stderr (<= 3 lines); repeating
+        # it made one bad-input error print twice.
+        if (result.stderr.strip()
+                and (result.decision is not Decision.HALT
+                     or _stderr_tail(result.stderr, sys.maxsize) not in result.reason)):
             text += ["", "-- stderr --", result.stderr]
         self._output.setHtml(_colorize_output("\n".join(text)))
         self._show_qa(result.qa_rows)
@@ -1424,9 +1439,11 @@ class MainWindow(QMainWindow):
         if self._runner is None:
             return  # a cancel/close finished the run while this delivery queued
         index = len(self._runner.results) - 1  # the step that just ran
-        self._render_result(result, index)     # sets status to the decision label
-        self._repaint_run_widgets()
         state = self._runner.status
+        # sets status to the decision label, or "Cancelled"
+        self._render_result(result, index,
+                            cancelled=state is RunState.CANCELLED)
+        self._repaint_run_widgets()
         if state is RunState.PENDING:
             self._advance()                     # loop to the next step
         elif state is RunState.PAUSED:
@@ -1439,13 +1456,8 @@ class MainWindow(QMainWindow):
             if self._run_is_workflow:
                 self._status.setText(
                     self._terminal_message(state, index, result))
-            elif state is RunState.CANCELLED:
-                # A cancelled single Run must read "Cancelled", not the decision
-                # label of the step that completed under a deferred cancel
-                # (#205 C made mid-flight cancel reachable for single Run).
-                self._status.setText("Cancelled")
-            # Otherwise a single Run keeps the decision label _render_result set
-            # (today's UX: "CONTINUE"/"HALT").
+            # Otherwise a single Run keeps the label _render_result set:
+            # "CONTINUE"/"HALT", or "Cancelled" for a deferred cancel (#205 C).
             self._finish_run()
 
     def _on_failure(self, message: str) -> None:

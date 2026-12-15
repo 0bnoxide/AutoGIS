@@ -92,6 +92,19 @@ the QA JSON summary (counts + a `"status"` field), and stdout.
    workflow/DAG engine, no scheduling, no retry policy — the multi-step
    orchestrator is a separate future task that composes `run_step`.
 
+### Amendment — honest halt wording (2026-12-15)
+
+Slice G8 of the architecture slice plan. Since the CLI error seam
+(ADR-0141) turns bad input into a one-line `Error:` and exit 1, the
+"exit != 0 otherwise" row splits exit 1: stderr with a Python traceback reads
+"Crashed (exit 1)", anything else reads "Stopped with an error (exit 1)".
+Every other nonzero code keeps "Crashed or refused (exit N)", since a native
+crash (a signal, or 0xC0000005 on Windows) prints no traceback. The decision
+is still HALT either way; only the reason text changes. In the window, a stderr short enough to be quoted whole
+in the reason is not printed a second time, long lines wrap, and a run
+cancelled while a step was in flight reads "Cancelled" in the output pane
+instead of that step's CONTINUE.
+
 ## Consequences
 
 - The workflow orchestrator gets a single, deterministic per-step verdict
