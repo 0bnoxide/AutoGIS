@@ -276,6 +276,6 @@ def test_unknown_dup_policy_is_a_programming_error(tmp_path):
 
 
 def test_missing_file_is_os_error_not_input_error(tmp_path):
-    # The CLI seam (S1) will map OSError separately; read_rows does not swallow it.
+    # The CLI seam (ADR-0141) maps OSError separately; read_rows does not swallow it.
     with pytest.raises(FileNotFoundError):
         read_rows(tmp_path / "nope.csv")

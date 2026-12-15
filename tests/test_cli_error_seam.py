@@ -1,7 +1,7 @@
 """Tests for the CLI error seam (S1, ADR-0141).
 
 RecordingCommand.invoke turns an unhandled input error (file, encoding, CSV,
-YAML, JSON, ConfigError, not-an-xlsx workbook -- or a domain error raised ``from`` one) into a clean
+YAML, JSON, ConfigError, InputError, not-an-xlsx workbook -- or a domain error raised ``from`` one) into a clean
 one-line ``Error: ...`` exit 1. Programming errors keep their traceback, and
 AUTOGIS_DEBUG=1 re-raises the original. Run history still records the
 original exception.
@@ -19,6 +19,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 
 from autogis.adapters.cli import RecordingGroup, autogis
 from autogis.core.common.config import ConfigError
+from autogis.core.common.tabular import InputError
 from autogis.core.common.run_history import RunHistory
 
 
@@ -51,6 +52,7 @@ INPUT_ERRORS = [
     _yaml_error(),
     json.JSONDecodeError("Expecting value", "{", 1),
     ConfigError("site config missing 'site_id'"),
+    InputError("'nan' is not a finite number", path="wells.csv", row=3, column="x"),
     zipfile.BadZipFile("File is not a zip file"),
     InvalidFileException("openpyxl does not support .txt file format"),
 ]

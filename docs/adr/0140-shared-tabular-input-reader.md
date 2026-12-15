@@ -25,7 +25,7 @@ About 38 core modules read CSV input with their own `csv.DictReader` loop and ab
 
 ### Positive consequences
 
-- One place for input rules; once the CLI error seam (slice S1) lands, it can map `InputError` to a clean one-line error for every command at once.
+- One place for input rules; the CLI error seam (ADR-0141) maps `InputError` to a clean one-line `Error:` for every command, so callers moved onto `read_rows` need no wrapper of their own.
 - `InputError` is a `ValueError`, so existing handlers keep catching it while callers move over.
 
 ### Negative consequences
