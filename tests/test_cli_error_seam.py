@@ -1,4 +1,4 @@
-"""Tests for the CLI error seam (S1, ADR-0140).
+"""Tests for the CLI error seam (S1, ADR-0141).
 
 RecordingCommand.invoke turns an unhandled input error (file, encoding, CSV,
 YAML, JSON, ConfigError, not-an-xlsx workbook -- or a domain error raised ``from`` one) into a clean

@@ -1,4 +1,4 @@
-# ADR-0140: One CLI error seam for bad-input errors
+# ADR-0141: One CLI error seam for bad-input errors
 
 **Status:** Accepted
 

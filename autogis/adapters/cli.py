@@ -238,7 +238,7 @@ def _classify_exit(exc):
     return "error"
 
 
-# One error seam (S1, ADR-0140): an unhandled bad-input error from any leaf
+# One error seam (S1, ADR-0141): an unhandled bad-input error from any leaf
 # command becomes a clean one-line ClickException instead of a traceback.
 # Only input/IO error types -- programming errors (TypeError, KeyError, ...)
 # keep their traceback so real defects stay visible. AUTOGIS_DEBUG=1 re-raises
