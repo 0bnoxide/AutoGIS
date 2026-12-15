@@ -43,15 +43,15 @@ from PySide6.QtWidgets import (
 
 from . import settings
 from .config_builder_dialog import ConfigBuilderDialog
-from .executor import (
+from ..workflow.executor import (
     Decision, Step, StepResult, _SEV_ORDER, _stderr_tail, build_argv,
     needs_arcpy_env,
 )
-from .forms import FormValidationError, build_step
+from ..workflow.forms import FormValidationError, build_step
 from .gw_model_approval_dialog import GWModelApprovalDialog
-from .introspect import CommandForm, FormField, introspect_cli
+from ..workflow.introspect import CommandForm, FormField, introspect_cli
 from .reachability import UNREACHABLE
-from .runner import RunState, Workflow, WorkflowRunner
+from ..workflow.runner import RunState, Workflow, WorkflowRunner
 
 __all__ = ["MainWindow", "main"]
 

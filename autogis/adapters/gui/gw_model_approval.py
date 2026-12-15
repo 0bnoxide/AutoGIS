@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .executor import Decision, Step, run_step
+from ..workflow.executor import Decision, Step, run_step
 
 _MARKER = "AUTOGIS_GW_MODEL_REVIEWS="
 _READ_SCRIPT = (
