@@ -12,7 +12,7 @@ About 38 core modules read CSV input with their own `csv.DictReader` loop and ab
 
 `autogis/core/common/tabular.py` provides `read_rows(path, required=(), key=None, dup_policy="warn", *, qa=None)`, `parse_finite_float(value, *, path, row, column)` and `InputError(ValueError)`, which carries `path`, `row` (the physical file line) and `column` and prints them in its message. Rules:
 
-- **Encoding.** UTF-8 with or without a BOM. A file that is not UTF-8 is read as Windows-1252 (Excel's "CSV (Comma delimited)" export, e.g. `µg/L`) with a WARNING `input_encoding` when a `QACollector` is given. A file that starts with a UTF-8 or UTF-16 BOM, or holds any valid UTF-8 multi-byte sequence, is not read as Windows-1252 (it would only be garbled), and neither are bytes invalid in both; those are an `InputError` asking for "CSV UTF-8".
+- **Encoding.** UTF-8 with or without a BOM. A file that is not UTF-8 is read as Windows-1252 (Excel's "CSV (Comma delimited)" export, e.g. `µg/L`) with a WARNING `input_encoding` when a `QACollector` is given. A file that starts with a UTF-8 or UTF-16 BOM, or holds any whole valid UTF-8 multi-byte sequence, is not read as Windows-1252 (it would only be garbled), and neither are bytes invalid in both; those are an `InputError` asking for "CSV UTF-8". A file holding NUL bytes without a UTF-16 BOM (UTF-16 with no BOM, or binary) is also an `InputError`.
 - **Quoting.** The `csv` module runs in strict mode, so an unterminated quote or text after a closing quote is an `InputError` instead of swallowing later rows into one cell. Inch marks (`2" PVC`) and doubled quotes still read.
 - **Header.** Names are stripped; trailing blank names are dropped. A blank or repeated name, or a missing `required` column, is an `InputError` on line 1. `key` counts as required. A header with none of the required columns is therefore rejected, as ADR-0139 decided for `read_records_csv`.
 - **Ragged rows.** A short row is padded with blanks. A row whose extra cells hold any text is an `InputError` (its values have shifted); extra blank cells are ignored. Blank lines are skipped.
@@ -31,6 +31,7 @@ About 38 core modules read CSV input with their own `csv.DictReader` loop and ab
 ### Negative consequences
 
 - Until S3-S6 land, the old hand-written readers still apply their own rules.
+- A cp1252 file whose bytes all happen to form valid UTF-8 (rare, e.g. `Ã©`) is read as UTF-8 with no warning; every UTF-8-first reader has this limit.
 - Duplicate rows compare as text, so `1` and `1.0` count as different values. A caller that needs a numeric comparison (`load_well_coords`) keeps its own check when it moves in S3.
 
 ## Alternatives considered

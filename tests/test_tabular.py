@@ -22,7 +22,7 @@ def test_parse_finite_float_accepts_numbers(value, expected):
 
 @pytest.mark.parametrize("value", [
     "nan", "NaN", "inf", "-Infinity", float("nan"), float("inf"),
-    "", "  ", None, "abc", "1,234", "1_000", True,
+    "", "  ", None, "abc", "1,234", "1_000", True, b"1_0",
 ])
 def test_parse_finite_float_rejects(value):
     with pytest.raises(InputError):
@@ -58,6 +58,26 @@ def test_cp1252_export_reads_with_warning(tmp_path):
     qa = QACollector()
     assert read_rows(p, qa=qa) == [{"analyte": "Arsenic", "unit": "µg/L"}]
     assert [r.category for r in qa.records] == ["input_encoding"]
+
+
+@pytest.mark.parametrize("note", ["José’s well", "Café–closed", "Résumé…x"])
+def test_cp1252_accent_before_smart_punctuation_still_reads(tmp_path, note):
+    # é + ’ is a UTF-8 lead/continuation byte pair but not a whole sequence.
+    p = _csv(tmp_path, f"id,note\nA,{note}\n", encoding="cp1252")
+    assert read_rows(p) == [{"id": "A", "note": note}]
+
+
+def test_utf16_without_bom_is_an_input_error(tmp_path):
+    p = tmp_path / "u16.csv"
+    p.write_bytes("a,b\n1,2\n".encode("utf-16-le"))
+    with pytest.raises(InputError, match="NUL"):
+        read_rows(p)
+
+
+def test_generator_required_is_checked(tmp_path):
+    p = _csv(tmp_path, "a,b\n1,2\n")
+    with pytest.raises(InputError, match="zz"):
+        read_rows(p, required=(c for c in ["a", "zz"]), key="b")
 
 
 def test_undecodable_bytes_are_an_input_error(tmp_path):
@@ -236,6 +256,6 @@ def test_unknown_dup_policy_is_a_programming_error(tmp_path):
 
 
 def test_missing_file_is_os_error_not_input_error(tmp_path):
-    # The CLI seam (S1) maps OSError separately; read_rows does not swallow it.
+    # The CLI seam (S1) will map OSError separately; read_rows does not swallow it.
     with pytest.raises(FileNotFoundError):
         read_rows(tmp_path / "nope.csv")

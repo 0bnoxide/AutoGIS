@@ -25,6 +25,10 @@ from typing import Dict, List, Optional, Sequence
 from .qa import QACollector, SEV_WARNING
 
 DUP_POLICIES = ("warn", "error")
+# A whole UTF-8 multi-byte sequence; a lead+continuation pair alone also occurs
+# in cp1252 text such as "José’s".
+_UTF8_SEQ = re.compile(
+    rb"[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}")
 
 
 class InputError(ValueError):
@@ -50,7 +54,7 @@ class InputError(ValueError):
 def parse_finite_float(value, *, path=None, row: Optional[int] = None,
                        column: Optional[str] = None) -> float:
     """``float(value)`` for a finite number; InputError for blank, text, nan or inf."""
-    if isinstance(value, bool):
+    if isinstance(value, (bool, bytes)) or type(value).__name__ == "bool_":
         raise InputError(f"{value!r} is not a number", path=path, row=row, column=column)
     text = value.strip() if isinstance(value, str) else value
     if text is None or text == "":
@@ -71,6 +75,9 @@ def parse_finite_float(value, *, path=None, row: Optional[int] = None,
 
 def _decode(path: Path, qa: Optional[QACollector]) -> str:
     data = path.read_bytes()
+    if b"\x00" in data and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        raise InputError("holds NUL bytes (UTF-16 or binary?); save it as 'CSV UTF-8'",
+                         path=path, row=data.count(b"\n", 0, data.index(b"\x00")) + 1)
     try:
         return data.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
@@ -78,17 +85,15 @@ def _decode(path: Path, qa: Optional[QACollector]) -> str:
     # A BOM or a valid UTF-8 multi-byte sequence means the file says it is not
     # cp1252, so decoding it as cp1252 would only garble it.
     if data.startswith((codecs.BOM_UTF8, codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)) \
-            or re.search(rb"[\xc2-\xf4][\x80-\xbf]", data):
-        raise InputError(
-            f"not valid UTF-8 (bad byte at offset {bad}); save it as 'CSV UTF-8'",
-            path=path)
+            or _UTF8_SEQ.search(data):
+        raise InputError("not valid UTF-8; save it as 'CSV UTF-8'",
+                         path=path, row=data.count(b"\n", 0, bad) + 1)
     # Excel's "CSV (Comma delimited)" on Windows writes cp1252 (e.g. "µg/L").
     try:
         text = data.decode("cp1252")
     except UnicodeDecodeError as exc:
-        raise InputError(
-            f"not UTF-8 or Windows-1252 text (bad byte at offset {exc.start}); "
-            "save it as 'CSV UTF-8'", path=path) from None
+        raise InputError("not UTF-8 or Windows-1252 text; save it as 'CSV UTF-8'",
+                         path=path, row=data.count(b"\n", 0, exc.start) + 1) from None
     if qa is not None:
         qa.add(SEV_WARNING, "input_encoding",
                f"{path} is not UTF-8; read it as Windows-1252.")
@@ -122,6 +127,7 @@ def read_rows(
     """
     if isinstance(required, str):
         raise TypeError("required must be a sequence of column names, not a str")
+    required = tuple(required)
     if dup_policy not in DUP_POLICIES:
         raise ValueError(f"dup_policy must be one of {DUP_POLICIES}, got {dup_policy!r}")
     path = Path(path)
