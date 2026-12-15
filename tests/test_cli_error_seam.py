@@ -1,7 +1,7 @@
 """Tests for the CLI error seam (S1, ADR-0140).
 
 RecordingCommand.invoke turns an unhandled input error (file, encoding, CSV,
-YAML, JSON, ConfigError -- or a domain error raised ``from`` one) into a clean
+YAML, JSON, ConfigError, not-an-xlsx workbook -- or a domain error raised ``from`` one) into a clean
 one-line ``Error: ...`` exit 1. Programming errors keep their traceback, and
 AUTOGIS_DEBUG=1 re-raises the original. Run history still records the
 original exception.
@@ -9,11 +9,13 @@ original exception.
 import csv
 import errno
 import json
+import zipfile
 
 import click
 import pytest
 import yaml
 from click.testing import CliRunner
+from openpyxl.utils.exceptions import InvalidFileException
 
 from autogis.adapters.cli import RecordingGroup, autogis
 from autogis.core.common.config import ConfigError
@@ -49,6 +51,8 @@ INPUT_ERRORS = [
     _yaml_error(),
     json.JSONDecodeError("Expecting value", "{", 1),
     ConfigError("site config missing 'site_id'"),
+    zipfile.BadZipFile("File is not a zip file"),
+    InvalidFileException("openpyxl does not support .txt file format"),
 ]
 
 
@@ -166,3 +170,14 @@ def test_real_command_bad_utf8_run_history_is_clean_and_recorded(
     assert records[0].tool_name == "run-history"
     # The record keeps the original type, not the seam's ClickException.
     assert records[0].message.startswith("RunHistoryError: ")
+
+
+def test_real_command_empty_workbook_is_clean(tmp_path):
+    """Real call site: `envmon inspect` on a 0-byte .xlsx raised BadZipFile."""
+    empty = tmp_path / "empty.xlsx"
+    empty.write_bytes(b"")
+
+    result = CliRunner().invoke(autogis, ["envmon", "inspect", str(empty)])
+
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: File is not a zip file")

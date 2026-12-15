@@ -8,11 +8,13 @@ import os
 import stat
 import sys
 import uuid
+import zipfile
 from datetime import datetime as _dt
 from pathlib import Path
 
 import click
 import yaml
+from openpyxl.utils.exceptions import InvalidFileException
 
 from autogis.core.common.config import yaml_load
 from autogis.adapters.guard import require_runtime, RuntimeUnavailable
@@ -242,7 +244,8 @@ def _classify_exit(exc):
 # keep their traceback so real defects stay visible. AUTOGIS_DEBUG=1 re-raises
 # the original for the full traceback.
 _INPUT_ERRORS = (OSError, UnicodeDecodeError, csv.Error, yaml.YAMLError,
-                 json.JSONDecodeError, ConfigError)
+                 json.JSONDecodeError, ConfigError,
+                 zipfile.BadZipFile, InvalidFileException)  # not-an-xlsx workbook
 
 
 def _is_input_error(exc) -> bool:
