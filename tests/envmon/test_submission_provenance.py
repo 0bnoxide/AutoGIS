@@ -224,7 +224,7 @@ def test_live_cli_uses_separate_profiles_and_rejects_partial_results(tmp_path, m
 
     db = device(tmp_path / 'device.sqlite', [('a', 2, 0)])
     profiles = []
-    monkeypatch.setattr(cli, 'agol_from_profile', lambda p: profiles.append(p) or p)
+    monkeypatch.setattr(cli.field, 'agol_from_profile', lambda p: profiles.append(p) or p)
     original_find = importlib.util.find_spec
     monkeypatch.setattr(importlib.util, 'find_spec',
                         lambda name: True if name == 'arcgis' else original_find(name))

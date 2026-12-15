@@ -855,7 +855,7 @@ def test_build_survey_form_write_authority_precedes_inputs(tmp_path, monkeypatch
         return original_open(path, flags, *args, **kwargs)
 
     monkeypatch.setattr(cli.os, "open", denied_output)
-    monkeypatch.setattr(cli, "_load_survey_yaml", lambda path: reads.append(path) or {})
+    monkeypatch.setattr(cli.field, "_load_survey_yaml", lambda path: reads.append(path) or {})
     result = _build(tmp_path, obj, obj, obj, out)
     assert result.exit_code == 2, result.output
     assert "destination write denied" in result.output

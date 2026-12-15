@@ -61,7 +61,7 @@ _STAGE_MAP = {"wells": {"dev": "dev-item", "qa": "qa-item", "prod": "prod-item"}
 def test_cli_rejects_malformed_stage_map_before_connecting(tmp_path):
     stage_map = tmp_path / "stages.yaml"
     stage_map.write_text("wells: [\n", encoding="utf-8")
-    with patch("autogis.adapters.cli.agol_from_profile") as connect:
+    with patch("autogis.adapters.cli.agol_tools.agol_from_profile") as connect:
         result = CliRunner().invoke(autogis, [
             "agol", "promote", "--stage-map", str(stage_map),
             "--layer", "wells", "--from", "dev", "--to", "qa",

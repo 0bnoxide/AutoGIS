@@ -132,7 +132,7 @@ def test_gdb_without_arcpy_is_clean(tmp_path):
 
 
 def test_headless_out_csv(tmp_path, monkeypatch):
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile",
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile",
                         lambda profile=None: object())
     monkeypatch.setattr(
         "autogis.core.agol.sync_layer.fetch_layer_edits",
@@ -158,7 +158,7 @@ def test_since_reaches_fetch_as_editdate_clause(tmp_path, monkeypatch):
         seen.update(kw)
         return []
 
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile",
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile",
                         lambda profile=None: object())
     monkeypatch.setattr("autogis.core.agol.sync_layer.fetch_layer_edits",
                         fake_fetch)
