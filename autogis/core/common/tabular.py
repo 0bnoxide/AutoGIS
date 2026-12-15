@@ -130,6 +130,7 @@ def read_rows(
     dup_policy: str = "warn",
     *,
     qa: Optional[QACollector] = None,
+    lines: Optional[List[int]] = None,
 ) -> List[Dict[str, str]]:
     """Read a CSV into ``[{column: text}, ...]`` in file order.
 
@@ -145,6 +146,8 @@ def read_rows(
       is identical cell for cell (ignoring surrounding spaces) (WARNING ``duplicate_key`` when ``qa`` is given) and raises
       when it differs; ``"error"`` raises on any repeat.
     - Cell text is returned as read; callers parse it (``parse_finite_float``).
+    - When ``lines`` is a list, the first physical line of each returned row is
+      appended to it, so a caller can name the line of a bad value.
 
     An empty file reads as ``[]`` when nothing is required.
     """
@@ -214,6 +217,8 @@ def read_rows(
                 seen[k] = (line, same)
                 row[key] = k
             rows.append(row)
+            if lines is not None:
+                lines.append(line)
     except csv.Error as exc:
         raise InputError(f"unreadable CSV: {exc}", path=path, row=end + 1) from None
     return rows

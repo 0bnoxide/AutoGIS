@@ -5,7 +5,10 @@ from typing import Optional
 
 import pytest
 
+from autogis.core.common.qa import QACollector
 from autogis.core.common.records_csv import read_records_csv, write_records_csv
+from autogis.core.common.tabular import InputError
+from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
 
 
 @dataclasses.dataclass
@@ -75,14 +78,14 @@ class _StrRec:
 
 def test_blank_non_optional_str_round_trips_to_empty_string(tmp_path):
     """A legitimately-blank non-Optional str must read back as "", not None."""
-    rows = [_StrRec("", None), _StrRec("x", "kept")]
+    rows = [_StrRec("", "kept"), _StrRec("x", None)]
     out = tmp_path / "s.csv"
     write_records_csv(rows, out)
     back = read_records_csv(out, _StrRec)
     assert back[0].required == ""        # non-Optional blank -> ""
-    assert back[0].optional is None      # Optional blank -> None
+    assert back[0].optional == "kept"
     assert back[1].required == "x"
-    assert back[1].optional == "kept"
+    assert back[1].optional is None      # Optional blank -> None
 
 
 def test_literal_none_string_preserved_for_str_field(tmp_path):
@@ -158,3 +161,94 @@ def test_empty_file_is_still_an_empty_list(tmp_path):
     p = tmp_path / "empty.csv"
     p.write_text("", encoding="utf-8")
     assert read_records_csv(p, _Rec) == []
+
+
+@pytest.mark.parametrize("count, amount, column", [
+    ("xyz", "1.5", "count"),
+    ("0.9", "1.5", "count"),     # an int field must not truncate 0.9 to 0
+    ("3", "abc", "amount"),
+    ("3", "nan", "amount"),
+    ("3", "inf", "amount"),
+])
+def test_unparseable_number_is_an_input_error_naming_row_and_column(
+        tmp_path, count, amount, column):
+    """#694: text, nan or inf in a number field must not read as 0 / missing."""
+    p = tmp_path / "bad.csv"
+    p.write_text(f"name,count,amount,when\na,1,2.0,\nb,{count},{amount},\n",
+                 encoding="utf-8")
+    with pytest.raises(InputError) as info:
+        read_records_csv(p, _Rec)
+    assert info.value.column == column
+    assert info.value.row == 3
+
+
+def test_bad_value_names_the_physical_line(tmp_path):
+    """Blank lines and a multi-line quoted cell still give the file line."""
+    p = tmp_path / "gaps.csv"
+    p.write_text('name,count\n"a\nb",1\n\n\nc,abc\n', encoding="utf-8")
+    with pytest.raises(InputError, match=r"line 6, column 'count'"):
+        read_records_csv(p, _Rec)
+
+
+def test_whole_number_written_as_float_reads_as_int(tmp_path):
+    p = tmp_path / "f.csv"
+    p.write_text("name,count\na,2.0\nb,1e1\n", encoding="utf-8")
+    assert [r.count for r in read_records_csv(p, _Rec)] == [2, 10]
+
+
+def test_record_with_every_field_blank_is_skipped(tmp_path):
+    """The one round-trip exception: an all-blank record is a blank line."""
+    out = tmp_path / "s.csv"
+    write_records_csv([_StrRec("", None), _StrRec("x", "k")], out)
+    assert read_records_csv(out, _StrRec) == [_StrRec("x", "k")]
+
+
+def test_header_only_file_with_wrong_columns_is_rejected(tmp_path):
+    p = tmp_path / "h.csv"
+    p.write_text("foo,bar\n", encoding="utf-8")
+    with pytest.raises(InputError, match="none of the _Rec columns"):
+        read_records_csv(p, _Rec)
+
+
+def test_header_only_file_with_known_columns_is_empty(tmp_path):
+    p = tmp_path / "h.csv"
+    p.write_text("name,count\n", encoding="utf-8")
+    assert read_records_csv(p, _Rec) == []
+
+
+def test_padded_date_reads(tmp_path):
+    p = tmp_path / "d.csv"
+    p.write_text("name,when\na, 2024-01-02 \n", encoding="utf-8")
+    assert read_records_csv(p, _Rec)[0].when == date(2024, 1, 2)
+
+
+def test_whitespace_number_is_blank(tmp_path):
+    p = tmp_path / "ws.csv"
+    p.write_text("name,count,amount,when\na, , ,\n", encoding="utf-8")
+    assert read_records_csv(p, _Rec) == [_Rec("a", 0, None, None)]
+
+
+def test_unterminated_quote_is_an_input_error(tmp_path):
+    """#704: a broken quote must not swallow the rest of the file."""
+    p = tmp_path / "q.csv"
+    p.write_text('name,count\n"a,1\nb,2\n', encoding="utf-8")
+    with pytest.raises(InputError):
+        read_records_csv(p, _Rec)
+
+
+def test_windows_1252_file_reads_with_a_warning(tmp_path):
+    p = tmp_path / "w.csv"
+    p.write_bytes("name,count\ncaf\u00e9,1\n".encode("cp1252"))
+    qa = QACollector()
+    assert read_records_csv(p, _Rec, qa=qa) == [_Rec("caf\u00e9", 1, None, None)]
+    assert [r.category for r in qa.records] == ["input_encoding"]
+
+
+def test_real_analytical_results_header_still_loads(tmp_path):
+    """Risk named in the plan: real six-column inputs must still load."""
+    p = tmp_path / "r.csv"
+    p.write_text("SiteID,SampleID,LocationID,AnalyteCanonicalName,ResultNumeric,IsNonDetect\n"
+                 "S1,S-1,MW-1,Benzene,5.2,0\nS1,S-2,MW-2,Benzene,,1\n", encoding="utf-8")
+    rows = read_records_csv(p, AnalyticalResultRecord)
+    assert [(r.LocationID, r.ResultNumeric, r.IsNonDetect) for r in rows] == [
+        ("MW-1", 5.2, 0), ("MW-2", None, 1)]

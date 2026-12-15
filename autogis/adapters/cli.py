@@ -864,8 +864,8 @@ def evaluate_rpd_qa_cmd(samples_csv, results_csv, batch_id, report, fail_on):
     from autogis.core.envmon.evaluate_rpd_qa import evaluate_duplicate_rpd
 
     qa = QACollector()
-    samples = _read_records(samples_csv, SampleRecord)
-    results = _read_records(results_csv, AnalyticalResultRecord)
+    samples = _read_records(samples_csv, SampleRecord, qa=qa)
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
     site_id = samples[0].SiteID if samples else "UNKNOWN"
     evaluate_duplicate_rpd(samples, results, site_id, batch_id, qa)
     _render_qa(qa, report, fail_on)
@@ -886,18 +886,20 @@ def export_summary_cmd(results_csv, samples_csv, output, site_id, event_id):
     from autogis.core.common.qa import QACollector
     from autogis.core.envmon.export_summary import export_analytical_summary
 
-    results = _read_records(results_csv, AnalyticalResultRecord)
-    samples = (_read_records(samples_csv, SampleRecord)
+    qa = QACollector()
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
+    samples = (_read_records(samples_csv, SampleRecord, qa=qa)
                if samples_csv else [])
     if not site_id and results:
         site_id = results[0].SiteID
-    qa = QACollector()
     out = export_analytical_summary(samples, results, Path(output), site_id,
                                     event_id, qa=qa)
     click.echo(f"Written: {out}  ({len(results)} result(s))")
     for rec in qa.records:
         if rec.category in ("qc_rows_excluded", "fraction_resolved"):
             click.echo(f"  [canonical-read] {rec.message}")
+        elif rec.category == "input_encoding":
+            click.echo(f"Warning: {rec.category}: {rec.message}", err=True)
 
 
 @envmon.command("export-report-format-summary-tables")
@@ -928,10 +930,10 @@ def export_report_format_summary_tables_cmd(
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
     from autogis.core.envmon.export_summary_tables import export_summary_tables
 
-    results = _read_records(results_csv, AnalyticalResultRecord)
+    qa = QACollector()
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
     if not site_id and results:
         site_id = results[0].SiteID
-    qa = QACollector()
     try:
         out = export_summary_tables(
             results, Path(output), site_id=site_id,
@@ -1040,9 +1042,9 @@ def compare_events_cmd(results_csv, output, current_event_date,
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
     from autogis.core.envmon.compare_events import compare_events, ComparisonRecord
 
-    results = _read_records(results_csv, AnalyticalResultRecord)
-    ced = _date.fromisoformat(current_event_date) if current_event_date else None
     qa = QACollector()
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
+    ced = _date.fromisoformat(current_event_date) if current_event_date else None
     rows = compare_events(results, qa, current_event_date=ced,
                           stable_threshold=stable_threshold)
     out = write_records_csv(rows, Path(output), record_class=ComparisonRecord)
@@ -1079,8 +1081,8 @@ def process_level_loop_cmd(observations_csv, run_id, site_id, survey_date,
         LevelLoopObservation, LevelLoopRun)
     from autogis.core.envmon.level_loop import process_level_loop
 
-    obs = _read_records(observations_csv, LevelLoopObservation)
     qa = QACollector()
+    obs = _read_records(observations_csv, LevelLoopObservation, qa=qa)
     run, rows = process_level_loop(
         obs, run_id=run_id, site_id=site_id,
         survey_date=_date.fromisoformat(survey_date),
@@ -1119,8 +1121,8 @@ def gw_level_summary_cmd(elevations_csv, output, event_date, toc_csv,
     from autogis.core.envmon.gw_level_summary import (
         build_gw_level_summary, GWLevelRow)
 
-    elevations = _read_records(elevations_csv, ElevationHistory)
     qa = QACollector()
+    elevations = _read_records(elevations_csv, ElevationHistory, qa=qa)
     toc: dict = {}
     if toc_csv:
         with Path(toc_csv).open(newline="", encoding="utf-8-sig") as fh:
@@ -1151,18 +1153,16 @@ def _read_csv_rows(path, qa=None) -> list:
     return read_rows(path, qa=qa)
 
 
-def _read_records(path, record_class) -> list:
-    """``read_records_csv`` for a CLI input: a directory, a non-UTF-8 file or a
-    malformed CSV is a ClickException, not a raw traceback (#672)."""
-    import csv
-
+def _read_records(path, record_class, qa=None) -> list:
+    """``read_records_csv`` for a CLI input: a directory is a ClickException,
+    not a raw traceback (#672). Bad CSV text, a header with none of the record's
+    columns or a cell that is not a number is an InputError, which the CLI
+    error seam prints with the file, row and column (S6)."""
     from autogis.core.common.records_csv import read_records_csv
     try:
-        return read_records_csv(Path(path), record_class)
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        return read_records_csv(Path(path), record_class, qa=qa)
+    except OSError as exc:
         raise click.ClickException(f"cannot read {path}: {exc}")
-    except ValueError as exc:  # header names none of the record's columns
-        raise click.ClickException(str(exc))
 
 
 def _read_id_list(path) -> set:
@@ -1319,14 +1319,14 @@ def identify_data_gaps_cmd(results_csv, schedule, output, event_date,
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
     from autogis.core.envmon.data_gaps import identify_data_gaps, DataGapRecord
 
-    results = _read_records(results_csv, AnalyticalResultRecord)
+    qa = QACollector()
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
     sched = _read_yaml(schedule)
     dry: dict = {}
     if dry_wells:
         with Path(dry_wells).open(newline="", encoding="utf-8-sig") as fh:
             for row in _csv.DictReader(fh):
                 dry[row["location_id"]] = row.get("reason", "")
-    qa = QACollector()
     gaps = identify_data_gaps(
         results, sched,
         event_date=_date.fromisoformat(event_date) if event_date else None,
@@ -1349,8 +1349,8 @@ def run_history_report_cmd(results_csv, output, report, fail_on):
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
     from autogis.core.envmon.history_report import build_history_report, HistorySummaryRow
 
-    results = _read_records(results_csv, AnalyticalResultRecord)
     qa = QACollector()
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
     rows = build_history_report(results, qa=qa)
     out = write_records_csv(rows, Path(output), record_class=HistorySummaryRow)
     click.echo(f"Written: {out}  ({len(rows)} history row(s))")
@@ -1409,14 +1409,14 @@ def apply_screening_cmd(results_csv, screening_path, output, site_id, event_id,
     from autogis.core.envmon.apply_screening import (
         apply_screening_levels, from_canonical, is_canonical)
 
-    results = _read_records(results_csv, AnalyticalResultRecord)
+    qa = QACollector()
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
     screening = _read_yaml(screening_path)
     if is_canonical(screening):
         try:  # the shipped/canonical file shape, wrapped or not (#646)
             screening = from_canonical(load_screening_levels(Path(screening_path)))
         except ConfigError as exc:
             raise click.ClickException(str(exc))
-    qa = QACollector()
     updated = apply_screening_levels(results, screening, qa=qa)
     out = write_records_csv(updated, Path(output),
                             record_class=AnalyticalResultRecord)
@@ -1453,9 +1453,9 @@ def compare_schedule_vs_actual_cmd(
     )
 
     schedule = load_schedule_yaml(Path(schedule_path))
-    results = _read_records(results_csv, AnalyticalResultRecord)
-    event_dt = _date.fromisoformat(event_date) if event_date else None
     qa = QACollector()
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
+    event_dt = _date.fromisoformat(event_date) if event_date else None
 
     rows = compare_schedule_vs_actual(
         results, schedule,
@@ -1590,8 +1590,8 @@ def export_geojson_cmd(results_csv, coords_csv, output, indent, report, fail_on)
     from autogis.core.envmon.export_geojson import build_geojson, load_well_coords
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
 
-    results = _read_records(results_csv, AnalyticalResultRecord)
     qa = QACollector()
+    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
     coords = load_well_coords(Path(coords_csv), qa=qa)
     fc = build_geojson(results, coords, qa=qa)
 
@@ -3208,8 +3208,9 @@ def lab_qa_trends_cmd(qc_paths, thresholds_path, out_path, report, fail_on):
         LabQAThresholds, LabQATrendRow, compute_lab_qa_trends)
 
     rows = []
+    qa = QACollector()
     for p in qc_paths:
-        rows.extend(_read_records(p, QCResultRecord))
+        rows.extend(_read_records(p, QCResultRecord, qa=qa))
     thresholds = LabQAThresholds()
     if thresholds_path:
         from autogis.core.common.config import load_config
@@ -3219,7 +3220,6 @@ def lab_qa_trends_cmd(qc_paths, thresholds_path, out_path, report, fail_on):
         except ValueError as exc:
             raise click.ClickException(str(exc))
 
-    qa = QACollector()
     trends = compute_lab_qa_trends(rows, thresholds, qa)
     write_records_csv(trends, Path(out_path), record_class=LabQATrendRow)
 
@@ -3278,17 +3278,17 @@ def export_wqx_cmd(results_paths, locations_path, config_path, out_dir,
     _reject_report_path_in_artifact(report, out_dir)
 
     rows = []
+    qa = QACollector()
     for p in results_paths:
         rows.extend(
             source_row_from_analytical(row)
-            for row in _read_records(p, AnalyticalResultRecord))
-    locations = _read_records(locations_path, MonitoringLocation)
+            for row in _read_records(p, AnalyticalResultRecord, qa=qa))
+    locations = _read_records(locations_path, MonitoringLocation, qa=qa)
     cfg = WqxExportConfig()
     if config_path:
         from autogis.core.common.config import load_config
         cfg = WqxExportConfig.from_dict(load_config(Path(config_path)))
 
-    qa = QACollector()
     result = map_to_wqx(rows, locations, cfg, qa)
 
     out = Path(out_dir)
@@ -4922,11 +4922,15 @@ def update_well_elevations_cmd(run_csv, observations_csv, site_id, wells_csv, gd
     if gdb:
         _guard("update-well-elevations")
 
-    runs = _read_records(run_csv, LevelLoopRun)
+    from autogis.core.common.qa import QACollector
+    read_qa = QACollector()   # no QA report here: print encoding warnings
+    runs = _read_records(run_csv, LevelLoopRun, qa=read_qa)
+    observations = _read_records(observations_csv, LevelLoopObservation, qa=read_qa)
+    for r in read_qa.records:
+        click.echo(f"Warning: {r.category}: {r.message}", err=True)
     if len(runs) != 1:
         raise click.UsageError(f"Expected exactly one LevelLoopRun row, got {len(runs)}.")
     run = runs[0]
-    observations = _read_records(observations_csv, LevelLoopObservation)
 
     well_ids: set[str] = set()
     if wells_csv:
@@ -5364,7 +5368,7 @@ def reconcile_event_cmd(site_path, event_path, analytes_path, site_id,
         legs["coc"] = rows
 
     if lab_results_csv:
-        records = _read_records(lab_results_csv, AnalyticalResultRecord)
+        records = _read_records(lab_results_csv, AnalyticalResultRecord, qa=qa)
         n_empty = sum(1 for r in records if not (r.SampleID or "").strip())
         if records and n_empty == len(records):
             # Every row yielded a blank SampleID -- read_records_csv fills an
@@ -5394,7 +5398,7 @@ def reconcile_event_cmd(site_path, event_path, analytes_path, site_id,
         legs["lab"] = [engine.SourceRow(sid, attrs) for sid, attrs in by_id.items()]
 
     if gdb_samples_csv:
-        records = _read_records(gdb_samples_csv, SampleRecord)
+        records = _read_records(gdb_samples_csv, SampleRecord, qa=qa)
         n_empty = sum(1 for r in records if not (r.SampleID or "").strip())
         if records and n_empty == len(records):
             raise click.ClickException(
