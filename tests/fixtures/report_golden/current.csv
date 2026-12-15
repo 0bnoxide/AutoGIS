@@ -1,0 +1,6 @@
+LocationID,AnalyteName,ResultNumeric,ExceedsScreeningLevel
+MW-1,Benzene,12.5,1
+MW-1,Toluene,,0
+MW-2,Benzene,6.0,1
+MW-2,Toluene,4.1,0
+MW-3,Benzene,1.0,0
