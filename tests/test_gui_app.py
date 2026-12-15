@@ -46,12 +46,16 @@ def _path_field(**kw):
 
 
 def _first_runnable(win):
-    """First headless, reachable form -- one the window runs without a
-    local_python (LOCAL/arcpy tools are now shown but Run-gated). Restores the
-    old 'first headless form' the run tests relied on before LOCAL tools were
-    listed."""
-    return next(f for f in win._forms.values()
-               if not f.unreachable_reason and not needs_arcpy_env(f.path))
+    """A headless, reachable form the run tests can fill and run without a
+    local_python (LOCAL/arcpy tools are shown but Run-gated).
+
+    Pinned to ``harvest`` by name, not picked by dict order: the form dict
+    follows CLI registration order, which moves as commands change modules
+    (ADR-0143), and ``_fill_required_fields`` only fills line edits, so a form
+    with a required choice field (``handoff --vertical-unit``) can't run."""
+    form = win._forms["harvest"]
+    assert not form.unreachable_reason and not needs_arcpy_env(form.path)
+    return form
 
 
 def _win_with_store(tmp_path, local_python=None):
@@ -905,7 +909,7 @@ def test_single_run_finishes_and_clears_run_state(qapp, monkeypatch):
         lambda step, job_dir, **kw: StepResult(
             Decision.CONTINUE, "ok", exit_code=0, stdout="hi"))
     win = MainWindow()
-    form = next(iter(win._forms.values()))
+    form = _first_runnable(win)
     _fill_required_fields(win, form)
     win._on_run()
     _pump_until(lambda: win._run_button.isEnabled())
