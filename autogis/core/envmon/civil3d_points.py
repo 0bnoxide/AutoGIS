@@ -30,16 +30,7 @@ class PNEZDPoint:
 
 
 def load_gwe_points_csv(path: Path, *, qa: Optional[QACollector] = None) -> list:
-    """Rows of a points CSV; a blank, non-numeric, nan or inf x/y is an InputError."""
-    rows = read_rows(path, required=("x", "y"), qa=qa)
-    for row in rows:
-        for c in ("x", "y"):
-            try:
-                parse_finite_float(row[c])
-            except InputError as exc:   # read_rows gives no line; name the point
-                raise InputError(f"point {row.get('location_id', '?')!r}: {exc.reason}",
-                                 path=path, column=c) from None
-    return rows
+    return read_rows(path, required=("x", "y"), qa=qa)
 
 
 def build_pnezd(points: list, *, crs: str, start_number: int = 1,
@@ -59,10 +50,19 @@ def build_pnezd(points: list, *, crs: str, start_number: int = 1,
             qa.add(SEV_WARNING, "missing_elevation",
                    f"Point {rec.get('location_id', '?')} has no usable elevation; skipped.")
             continue
+        # After the z check, so a row with no elevation is still only skipped.
+        xy = {}
+        for c in ("x", "y"):
+            try:
+                xy[c] = parse_finite_float(rec[c])
+            except InputError as exc:   # name the point: rows carry no line number
+                raise InputError(
+                    f"point {str(rec.get('location_id', '?')).strip()!r}: {exc.reason}",
+                    column=c) from None
         result.append(PNEZDPoint(
             point_number=number,
-            northing=parse_finite_float(rec["y"], column="y"),
-            easting=parse_finite_float(rec["x"], column="x"),
+            northing=xy["y"],
+            easting=xy["x"],
             elevation=elevation,
             description=rec.get("description") or rec.get("location_id", ""),
         ))

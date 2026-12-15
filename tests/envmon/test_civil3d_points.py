@@ -172,10 +172,11 @@ def test_build_pnezd_rejects_nan_xy_and_skips_nan_z(tmp_path):
     assert [p.description for p in pts] == ["MW-2"]
     assert any(r.category == "missing_elevation" for r in qa.records)
     path.write_text("location_id,x,y,z\nMW-1,inf,2,5\n", encoding="utf-8")
-    with pytest.raises(InputError, match=r"points\.csv, column 'x': point 'MW-1'"):
-        load_gwe_points_csv(path)
-    with pytest.raises(InputError, match="column 'x'"):
-        build_pnezd([{"x": "inf", "y": "2", "z": "5"}], crs="EPSG:2256", qa=QACollector())
+    with pytest.raises(InputError, match="column 'x': point 'MW-1'"):
+        build_pnezd(load_gwe_points_csv(path), crs="EPSG:2256", qa=QACollector())
+    # An unsurveyed well (no x, y or z) is skipped like any row without z.
+    path.write_text("location_id,x,y,z\nMW-PLANNED,,,\nMW-2,3,4,5\n", encoding="utf-8")
+    assert len(build_pnezd(load_gwe_points_csv(path), crs="EPSG:2256", qa=QACollector())) == 1
     path.write_bytes(b"location_id,x,y,z\nMW-\xb5,1,2,5\n")   # cp1252, not UTF-8
     qa = QACollector()
     load_gwe_points_csv(path, qa=qa)
