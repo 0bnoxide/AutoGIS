@@ -1734,6 +1734,26 @@ def test_workflow_panel_expands_with_steps_and_collapses_when_cleared(qapp):
         win.close()
 
 
+@pytest.mark.parametrize("attr", ["_results", "_workflow"])
+def test_panel_subclasses_paint_their_stylesheet_background(qapp, attr):
+    """A QWidget subclass skips its stylesheet background and border unless
+    WA_StyledBackground is set (#728): check a pixel just inside the border
+    is the #panel fill, not whatever is behind the panel."""
+    win = MainWindow()
+    _show_at(qapp, win)
+    try:
+        if attr == "_workflow":
+            _add_step(win, "envmon validate-rtk-survey")
+            qapp.processEvents()
+        panel = getattr(win, attr)
+        image = panel.grab().toImage()
+        # Below the 1px border, above the 4px top content margin, mid-width so
+        # the rounded corners don't matter.
+        assert image.pixelColor(image.width() // 2, 2).name() == "#061427"
+    finally:
+        win.close()
+
+
 def test_local_hint_is_next_to_run(qapp, tmp_path):
     win, _ = _win_with_store(tmp_path)  # no local_python
     _show_at(qapp, win)

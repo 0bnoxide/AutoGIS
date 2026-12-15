@@ -84,7 +84,7 @@ class _NullableFlagRadios(QWidget):
     on (True) and off (False). Replaces the old tri-state checkbox whose dash
     state was undiscoverable and whose blank box silently forced ``--no-<flag>``
     over the config file (#352). The "use config" option is pre-checked, so an
-    untouched form still overrides nothing; ``_raw_values`` reads
+    untouched form still overrides nothing; ``raw_values`` reads
     :meth:`value` -> None/True/False, exactly the flag contract ``build_argv``
     expects."""
 
@@ -268,7 +268,7 @@ class FormPanel(QWidget):
                 # silently forcing --no-<flag> over the config file (#352). A
                 # radio group names all three and shows the default; "use
                 # config" (None) is pre-checked so an untouched form overrides
-                # nothing. _raw_values reads the selected value back.
+                # nothing. raw_values reads the selected value back.
                 on_label, off_label = _NULLABLE_FLAG_LABELS.get(
                     field.name,
                     (f"Yes — enable {field.label}",
@@ -387,7 +387,7 @@ class FormPanel(QWidget):
             label_text = field.label + (
                 " *" if (field.required or field.xor_group) else "")
             if field.kind == "path":
-                # line edit stays the value widget (_raw_values reads it) and
+                # line edit stays the value widget (raw_values reads it) and
                 # stays editable -- Browse is a convenience over typing, which
                 # is the only option for the many click.Path() params that are
                 # file-or-dir ambiguous (see introspect.py).
@@ -494,6 +494,6 @@ class FormPanel(QWidget):
                 # ship a sentinel label or a comma-decimal render to the child
                 # process. Fail loudly instead.
                 raise TypeError(
-                    f"_raw_values has no rule for {type(widget).__name__} "
+                    f"raw_values has no rule for {type(widget).__name__} "
                     f"(field {name!r})")
         return values

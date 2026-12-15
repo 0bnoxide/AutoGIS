@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import sys
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -18,7 +19,6 @@ from PySide6.QtWidgets import (
 
 from ..workflow.executor import _SEV_ORDER, Decision, StepResult, _stderr_tail
 from .style import _SCROLLER_MIN_HEIGHT
-
 
 _DECISION_LABEL = {
     Decision.CONTINUE: "CONTINUE",
@@ -69,6 +69,9 @@ class ResultsPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("panel")
+        # A QWidget subclass paints its stylesheet background and border only
+        # with this set; a plain QWidget gets it for free (#728).
+        self.setAttribute(Qt.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 4, 5, 5)
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -43,6 +44,9 @@ class WorkflowPanel(QWidget):
         self.steps: list[Step] = []
         self.workflow_name = "gui-workflow"
         self.setObjectName("panel")
+        # A QWidget subclass paints its stylesheet background and border only
+        # with this set; a plain QWidget gets it for free (#728).
+        self.setAttribute(Qt.WA_StyledBackground, True)
         steps_layout = QVBoxLayout(self)
         steps_layout.setContentsMargins(5, 4, 5, 5)
         # Title and recipe loading stay visible when the panel is collapsed,
