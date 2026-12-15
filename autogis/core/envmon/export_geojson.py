@@ -34,7 +34,14 @@ def read_xy_rows(path: Path, *, qa: Optional[QACollector] = None):
         loc = row["location_id"].strip()
         if not loc:
             raise InputError("blank location_id", path=path, column="location_id")
-        xy = tuple(parse_finite_float(row[c], path=path, column=c) for c in ("x", "y"))
+        xy = []
+        for c in ("x", "y"):
+            try:
+                xy.append(parse_finite_float(row[c]))
+            except InputError as exc:   # read_rows gives no line; name the row by its id
+                raise InputError(f"location_id {loc!r}: {exc.reason}",
+                                 path=path, column=c) from None
+        xy = tuple(xy)
         out.append((row, loc, xy))
     return out
 

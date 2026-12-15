@@ -295,7 +295,7 @@ def test_export_geojson_bad_coords_csv_is_a_clean_error(tmp_path):
                           (huge_field, "unreadable CSV"),
                           (wrong_cols, "missing required column(s) location_id, x, y"),
                           (not_numeric, "'east' is not a number"),
-                          (short_row, "column 'x': blank value")]:
+                          (short_row, "location_id 'MW-1': blank value")]:
         out = tmp_path / "g.json"
         result = CliRunner().invoke(autogis, [
             "envmon", "export-geojson", "--results-csv", str(results),
@@ -327,7 +327,7 @@ def test_draft_plume_boundary_bad_csv_input_is_a_clean_error(tmp_path):
     shape = [wrong_cols, not_numeric, short_row]
     # S3: coordinate files go through tabular.read_rows; the CLI seam words the error.
     shape_msgs = ["missing required column(s) location_id, x, y",
-                  "'east' is not a number", "column 'x': blank value"]
+                  "'east' is not a number", "location_id 'MW-1': blank value"]
     cases = [(["--points", b], b, "Error:") for b in unreadable]
     cases += [(["--points", b], b, m) for b, m in
               zip([*shape, id_last], [*shape_msgs, "blank location_id"])]

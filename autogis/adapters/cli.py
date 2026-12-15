@@ -6837,7 +6837,7 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
 
     qa = QACollector()
     if points_csv:
-        points = load_exceedance_points_csv(Path(points_csv))
+        points = load_exceedance_points_csv(Path(points_csv), qa=qa)
     else:
         # Check --coords first so a read error below can only be --results.
         load_well_coords(Path(coords_csv))
@@ -7052,7 +7052,7 @@ def export_civil3d_cmd(points_csv, crs, out_dir, start_number, landxml, units,
                 "fall back to the drawing's coordinate system.")
 
     qa = QACollector()
-    records = load_gwe_points_csv(Path(points_csv))
+    records = load_gwe_points_csv(Path(points_csv), qa=qa)
     pts = build_pnezd(records, crs=crs, start_number=start_number, qa=qa)
     out = Path(out_dir)
     csv_path = write_pnezd_csv(pts, out / "points_pnezd.csv")

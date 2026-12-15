@@ -76,7 +76,9 @@ class DraftPlumeBoundaryResult:
 # Loaders
 # ---------------------------------------------------------------------------
 
-def load_exceedance_points_csv(path: Path) -> list[ExceedancePoint]:
+def load_exceedance_points_csv(
+    path: Path, *, qa: Optional[QACollector] = None,
+) -> list[ExceedancePoint]:
     """Load from a simple CSV with columns: location_id, x, y [, analyte, event_date].
 
     All rows are treated as exceedance points (caller is responsible for
@@ -86,7 +88,7 @@ def load_exceedance_points_csv(path: Path) -> list[ExceedancePoint]:
                 location_id=loc, x=x, y=y,
                 analyte=row.get("analyte", "").strip() or None,
                 event_date=row.get("event_date", "").strip() or None,
-            ) for row, loc, (x, y) in read_xy_rows(Path(path))]
+            ) for row, loc, (x, y) in read_xy_rows(Path(path), qa=qa)]
 
 
 def filter_results_to_exceedance_points(

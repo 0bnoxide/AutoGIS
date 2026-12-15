@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 from ..common.landxml import CgPoint, write_cgpoints
 from ..common.qa import QACollector, SEV_WARNING
@@ -28,8 +29,17 @@ class PNEZDPoint:
     description: str
 
 
-def load_gwe_points_csv(path: Path) -> list:
-    return read_rows(path, required=("x", "y"))
+def load_gwe_points_csv(path: Path, *, qa: Optional[QACollector] = None) -> list:
+    """Rows of a points CSV; a blank, non-numeric, nan or inf x/y is an InputError."""
+    rows = read_rows(path, required=("x", "y"), qa=qa)
+    for row in rows:
+        for c in ("x", "y"):
+            try:
+                parse_finite_float(row[c])
+            except InputError as exc:   # read_rows gives no line; name the point
+                raise InputError(f"point {row.get('location_id', '?')!r}: {exc.reason}",
+                                 path=path, column=c) from None
+    return rows
 
 
 def build_pnezd(points: list, *, crs: str, start_number: int = 1,
