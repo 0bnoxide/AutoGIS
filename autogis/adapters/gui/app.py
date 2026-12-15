@@ -15,369 +15,41 @@ workflow may include LOCAL steps too; the runner is handed the same
 ``forms`` -> ``runner`` -> ``executor``) through a real Qt event loop.
 
 Threading and run state live in ``run_controller.py``; the RESULTS & QA
-panel in ``results_panel.py`` (G4a).
+panel in ``results_panel.py`` (G4a); the command form in ``form_panel.py``,
+the WORKFLOW panel in ``workflow_panel.py`` and the stylesheet in
+``style.py`` (G4b).
 """
 from __future__ import annotations
 
 import sys
-from dataclasses import replace
-from pathlib import Path
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox,
-    QCompleter, QDateEdit, QDoubleSpinBox, QFileDialog, QFormLayout,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
-    QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter,
-    QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QComboBox, QCompleter, QHBoxLayout, QLabel,
+    QLineEdit, QMainWindow, QPushButton, QSizePolicy, QSplitter, QVBoxLayout,
+    QWidget,
 )
 
 from . import settings
 from .config_builder_dialog import ConfigBuilderDialog
-from ..workflow.executor import (
-    Decision, Step, StepResult, build_argv,
-    needs_arcpy_env,
-)
+from ..workflow.executor import Step, StepResult, needs_arcpy_env
 from ..workflow.forms import FormValidationError, build_step
+from .form_panel import FormPanel, _pick_path, _window_forms
 from .gw_model_approval_dialog import GWModelApprovalDialog
-from ..workflow.introspect import CommandForm, FormField, introspect_cli
-from .reachability import UNREACHABLE
-from .results_panel import _SCROLLER_MIN_HEIGHT, ResultsPanel
+from ..workflow.introspect import CommandForm
+from .results_panel import ResultsPanel
 from .run_controller import RunController
-from ..workflow.runner import RunState, Workflow
+from ..workflow.runner import RunState
+from .style import APP_STYLE
+from .workflow_panel import _LOCAL_PYTHON_REQUIRED, WorkflowPanel
 
 __all__ = ["MainWindow", "main"]
-
-# The form's scroll area keeps at least this much height in the splitter, so
-# dragging results up never hides the form entirely (G7).
-_FORM_MIN_HEIGHT = 80
-_STEP_LIST_MAX_HEIGHT = 140   # the workflow list scrolls past ~6 steps
-
-_LOCAL_PYTHON_REQUIRED = (
-    "LOCAL (arcpy) tool: set the arcgispro-py3 python.exe above to run it.")
-
-# Code-native echo of the README's neon cartography graphics: dark navy
-# surfaces, cyan/violet accents, and restrained glow-like borders. Keeping the
-# theme in QSS makes it scale with Qt and avoids shipping a second raster copy
-# of the 1.8 MB README banner just to decorate a resizable desktop window.
-_APP_STYLE = """
-QMainWindow, QDialog, QWidget#appRoot {
-    background-color: #000714;
-    color: #f7faff;
-}
-QWidget {
-    color: #f7faff;
-    font-family: "Segoe UI";
-    font-size: 10pt;
-}
-QWidget#brandHeader {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #061d38, stop:0.48 #071326, stop:1 #250b3b);
-    border: 1px solid #35cfff;
-    border-radius: 12px;
-}
-QLabel#brandTitle {
-    color: #ffffff;
-    font-size: 28px;
-    font-weight: 700;
-}
-QLabel#brandSubtitle {
-    color: #9eeaff;
-    font-size: 10px;
-    font-weight: 600;
-}
-QWidget#panel, QScrollArea#formPanel {
-    background-color: #061427;
-    border: 1px solid #164a6b;
-    border-radius: 9px;
-}
-QScrollArea#formPanel > QWidget > QWidget {
-    background-color: #061427;
-}
-QLabel#sectionTitle {
-    color: #35cfff;
-    font-size: 10px;
-    font-weight: 700;
-}
-QLabel#statusLabel {
-    color: #d9f6ff;
-    font-weight: 600;
-    padding: 3px 0;
-}
-QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit,
-QListWidget, QTextEdit, QTableWidget {
-    background-color: #020d1c;
-    color: #f7faff;
-    border: 1px solid #245575;
-    border-radius: 5px;
-    padding: 5px;
-    selection-background-color: #147da0;
-}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus,
-QDoubleSpinBox:focus, QDateEdit:focus, QListWidget:focus,
-QTextEdit:focus, QTableWidget:focus {
-    border: 1px solid #35cfff;
-}
-QComboBox::drop-down {
-    border: 0;
-    width: 22px;
-}
-QComboBox QAbstractItemView {
-    background-color: #061427;
-    color: #f7faff;
-    border: 1px solid #35cfff;
-    selection-background-color: #15375b;
-}
-QPushButton {
-    background-color: #102740;
-    color: #f7faff;
-    border: 1px solid #35658b;
-    border-radius: 6px;
-    padding: 6px 11px;
-    font-weight: 600;
-}
-QPushButton:hover {
-    background-color: #15375b;
-    border-color: #35cfff;
-}
-QPushButton:pressed {
-    background-color: #0a1b30;
-}
-QPushButton:disabled {
-    background-color: #091321;
-    color: #60768b;
-    border-color: #1b3043;
-}
-QPushButton#primaryButton {
-    background-color: #0b6584;
-    border-color: #35cfff;
-}
-QPushButton#primaryButton:hover {
-    background-color: #147fa2;
-}
-QPushButton[role="quick-action"] {
-    background-color: #251440;
-    border-color: #a968ff;
-}
-QPushButton[role="quick-action"]:hover {
-    background-color: #38205c;
-    border-color: #e957ff;
-}
-QPushButton#dangerButton {
-    background-color: #401827;
-    border-color: #b34b69;
-}
-QCheckBox {
-    spacing: 6px;
-}
-QRadioButton {
-    spacing: 6px;
-}
-/* An app-level stylesheet drops QRadioButton into styled-indicator mode where
-   the *checked* dot renders blank against this dark theme (the unchecked ring
-   still draws). Draw both states explicitly: a filled cyan disc = selected,
-   a hollow dark disc = not. */
-QRadioButton::indicator {
-    width: 14px;
-    height: 14px;
-    border-radius: 8px;
-    border: 1px solid #4a7ba0;
-    background-color: #0b1d33;
-}
-QRadioButton::indicator:hover {
-    border-color: #35cfff;
-}
-QRadioButton::indicator:checked {
-    border-color: #35cfff;
-    background-color: #35cfff;
-}
-QHeaderView::section {
-    background-color: #0d2742;
-    color: #9eeaff;
-    border: 0;
-    border-right: 1px solid #245575;
-    padding: 5px;
-    font-weight: 600;
-}
-QLabel#runHint {
-    color: #ffd27a;
-}
-QSplitter::handle {
-    background-color: #164a6b;
-    height: 2px;
-}
-QToolTip {
-    background-color: #061427;
-    color: #f7faff;
-    border: 1px solid #35cfff;
-    padding: 4px;
-}
-"""
-
-
-def _window_forms() -> list[CommandForm]:
-    """Every leaf command the window offers. Class-1 redirect-only LOCAL tools
-    are stamped ``unreachable_reason`` (``reachability.UNREACHABLE``) so they
-    render greyed; headless and class-2 (arcpy-executable) LOCAL tools carry no
-    reason -- the latter become runnable once a ``local_python`` is set."""
-    return introspect_cli(unreachable=UNREACHABLE)
-
-
-def _dialog_kind(field: FormField) -> str:
-    """Which QFileDialog a path field's Browse button opens: a folder-only
-    param always wants a directory picker; a bare-output path a save picker;
-    anything else (an existing input) an open picker. ``is_dir`` wins over
-    ``is_path_output`` because a directory is picked the same way whether it
-    is read or written."""
-    if field.is_dir:
-        return "dir"
-    return "save" if field.is_path_output else "open"
-
-
-def _pick_path(kind: str, parent, title: str, start: str) -> str:
-    """Open the native folder/save/open dialog for ``kind`` and return the
-    chosen path, or "" if cancelled. Thin QFileDialog glue -- the one piece
-    here a headless test can't drive (a modal native dialog); the ``kind``
-    decision it acts on is :func:`_dialog_kind`, which is unit-tested, and
-    the wiring around it (:meth:`MainWindow._browse`) is tested by stubbing
-    this function out."""
-    if kind == "dir":
-        return QFileDialog.getExistingDirectory(parent, title, start)
-    if kind == "save":
-        return QFileDialog.getSaveFileName(parent, title, start)[0]
-    return QFileDialog.getOpenFileName(parent, title, start)[0]
-
-
-_USE_CONFIG_LABEL = "Use my config file's setting (default)"
-# Per-field wording for the on/off states of a nullable Click flag
-# (``--x/--no-x`` with default=None). harvest ``--incremental`` is the only
-# such flag in the tree today; an unlisted nullable flag falls back to generic
-# wording keyed off its own label so the radio group still reads sensibly.
-_NULLABLE_FLAG_LABELS = {
-    "incremental": (
-        "Incremental — only harvest new or changed attachments",
-        "Full re-harvest — process every attachment",
-    ),
-}
-
-
-class _NullableFlagRadios(QWidget):
-    """Three mutually-exclusive radios for a nullable Click flag (``--x/--no-x``
-    with default=None), whose three states are "use the config file" (None),
-    on (True) and off (False). Replaces the old tri-state checkbox whose dash
-    state was undiscoverable and whose blank box silently forced ``--no-<flag>``
-    over the config file (#352). The "use config" option is pre-checked, so an
-    untouched form still overrides nothing; ``_raw_values`` reads
-    :meth:`value` -> None/True/False, exactly the flag contract ``build_argv``
-    expects."""
-
-    def __init__(self, options: list[tuple[str, object]]) -> None:
-        # ``options`` are (label, value) pairs, default first (pre-checked).
-        super().__init__()
-        self._values = [value for _label, value in options]
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self._group = QButtonGroup(self)  # exclusive by default
-        for index, (label, _value) in enumerate(options):
-            button = QRadioButton(label)
-            self._group.addButton(button, index)
-            if index == 0:
-                button.setChecked(True)
-            layout.addWidget(button)
-
-    def value(self) -> object:
-        index = self._group.checkedId()
-        return self._values[index] if index >= 0 else self._values[0]
-
-
-class _RepeatableRows(QWidget):
-    """One :class:`QFormLayout` row for a ``multiple=True`` field (#350): a
-    value row plus a ``+`` button; every row after the first gets its own
-    ``−`` to remove itself. ``values()``/``set_values()`` are the container's
-    list round-trip -- ``forms._normalize``/``executor.build_argv`` already
-    handle a list correctly, so this is the only piece #350 needed.
-
-    Rows use editable combos when Click provides suggestions and plain
-    ``QLineEdit`` otherwise. ``on_browse``, when given, adds a Browse… button
-    to every line-edit row (objectName
-    ``repeatable-browse``, distinct from the single-field ``field-browse`` the
-    browse-count tests target) -- used for the 5 repeatable path fields.
-    """
-
-    def __init__(self, on_browse=None, choices=(), *, editable=True, parent=None):
-        super().__init__(parent)
-        self._on_browse = on_browse  # Callable[[QLineEdit], None] | None
-        self._choices = tuple(choices)
-        self._editable = editable
-        self._rows: list[tuple[QWidget, QWidget]] = []
-        self._layout = QVBoxLayout(self)
-        self._layout.setContentsMargins(0, 0, 0, 0)
-        add_btn = QPushButton("+")
-        add_btn.setObjectName("repeatable-add")
-        add_btn.clicked.connect(lambda: self._add_row())
-        self._layout.addWidget(add_btn)
-        self._add_row()  # baseline: one row, no remove button yet
-
-    def _add_row(self, text: str = "") -> None:
-        row = QWidget()
-        row_layout = QHBoxLayout(row)
-        row_layout.setContentsMargins(0, 0, 0, 0)
-        if self._choices:
-            value: QWidget = QComboBox()
-            value.addItem("")
-            value.addItems(self._choices)
-            value.setEditable(self._editable)
-            if self._editable:
-                value.setInsertPolicy(QComboBox.NoInsert)
-            value.setCurrentText(text)
-        else:
-            value = QLineEdit(text)
-        row_layout.addWidget(value)
-        if self._on_browse is not None:
-            browse = QPushButton("Browse…")
-            browse.setObjectName("repeatable-browse")
-            browse.clicked.connect(lambda _=False, le=value: self._on_browse(le))
-            row_layout.addWidget(browse)
-        if self._rows:  # every row after the first can remove itself
-            minus = QPushButton("−")
-            minus.setObjectName("repeatable-remove")
-            minus.clicked.connect(lambda _=False, r=row: self._remove_row(r))
-            row_layout.addWidget(minus)
-        self._layout.insertWidget(self._layout.count() - 1, row)  # before "+"
-        self._rows.append((row, value))
-
-    def _remove_row(self, row: QWidget) -> None:
-        self._rows = [(r, le) for r, le in self._rows if r is not row]
-        self._layout.removeWidget(row)
-        # removeWidget only unmanages it from the layout -- it stays a child
-        # of this container (and findable via findChildren) until reparented.
-        row.setParent(None)
-        row.deleteLater()
-
-    def values(self) -> list[str]:
-        """Non-empty row values, in row order -- a blank middle row is
-        skipped entirely, never emitted as an empty-string argument."""
-        def text(widget):
-            return (widget.currentText() if isinstance(widget, QComboBox)
-                    else widget.text()).strip()
-
-        return [text(widget) for _, widget in self._rows if text(widget)]
-
-    def set_values(self, values: list[str]) -> None:
-        """Replace every row with one per item in ``values`` (at least one
-        blank row if ``values`` is empty), matching the container's own
-        just-built layout."""
-        for row, _ in list(self._rows):
-            self._remove_row(row)
-        for v in (values or [""]):
-            self._add_row(v)
-
 
 class MainWindow(QMainWindow):
     def __init__(self, settings_store=None):
         super().__init__()
         self.setWindowTitle("AutoGIS - Geospatial Automation for ArcGIS")
-        self.setStyleSheet(_APP_STYLE)
+        self.setStyleSheet(APP_STYLE)
         self._settings = settings_store  # None -> real per-user QSettings
         self._local_python = settings.get_local_python(settings_store)
         # Only offer commands that can actually run here: class-1 redirect-only
@@ -390,13 +62,9 @@ class MainWindow(QMainWindow):
             if not f.unreachable_reason
             and f.label != "envmon approve-gw-model"
         }
-        self._field_widgets: dict[str, QWidget] = {}
-        self._field_browse_buttons: dict[str, QPushButton] = {}
         self._run = RunController(self)
         self._run.step_finished.connect(self._on_result)
         self._run.step_failed.connect(self._on_failure)
-        self._steps: list[Step] = []
-        self._workflow_name = "gui-workflow"
         self._run_is_workflow = False  # True during Run workflow; marks list rows
 
         central = QWidget()
@@ -491,28 +159,14 @@ class MainWindow(QMainWindow):
         # splitter, form first. The form gets the room; the workflow panel
         # collapses to one row while it has no steps, and the user can drag
         # the form/results boundary.
-        form_area = QWidget()
-        form_area_layout = QVBoxLayout(form_area)
-        form_area_layout.setContentsMargins(0, 0, 0, 0)
-        form_area_layout.setSpacing(5)
-
-        self._help_label = QLabel()
-        self._help_label.setWordWrap(True)
-        form_area_layout.addWidget(self._help_label)
-
-        self._form_layout = QFormLayout()
-        form_container = QWidget()
-        form_container.setLayout(self._form_layout)
-        # Without a scroll area the layout minimum pins the window at ~874x871
-        # for a 15-field command, pushing Run and the output pane off a 768p
-        # screen with no way to shrink (#357).
-        form_scroll = QScrollArea()
-        form_scroll.setObjectName("formPanel")
-        form_scroll.setWidgetResizable(True)
-        form_scroll.setWidget(form_container)
-        form_scroll.setMinimumHeight(_FORM_MIN_HEIGHT)
-        form_area_layout.addWidget(form_scroll, 1)
-        self._form_scroll = form_scroll
+        form_area = FormPanel()
+        self._form = form_area
+        form_area_layout = form_area.layout()
+        self._help_label = form_area.help_label
+        self._form_layout = form_area.form_layout
+        self._form_scroll = form_area.form_scroll
+        self._field_widgets = form_area.field_widgets
+        self._field_browse_buttons = form_area.field_browse_buttons
 
         # Run, its block reason (e.g. the LOCAL-python hint) and Cancel/Resume
         # sit together, so the reason Run is greyed is next to it rather than
@@ -554,61 +208,26 @@ class MainWindow(QMainWindow):
         add_row.addStretch()
         form_area_layout.addLayout(add_row)
 
-        steps_container = QWidget()
-        steps_container.setObjectName("panel")
-        steps_layout = QVBoxLayout(steps_container)
-        steps_layout.setContentsMargins(5, 4, 5, 5)
-        # Title and recipe loading stay visible when the panel is collapsed,
-        # so an empty workflow costs one row and a recipe can still be opened.
-        header_row = QHBoxLayout()
-        steps_title = QLabel("WORKFLOW")
-        steps_title.setObjectName("sectionTitle")
-        header_row.addWidget(steps_title)
-        self._steps_empty_label = QLabel("no steps")
-        self._steps_empty_label.setObjectName("statusLabel")
-        header_row.addWidget(self._steps_empty_label)
-        header_row.addStretch()
-        self._load_button = QPushButton("Load recipe…")
-        self._load_button.clicked.connect(self._on_load_recipe)
-        self._save_button = QPushButton("Save recipe…")
-        self._save_button.clicked.connect(self._on_save_recipe)
-        header_row.addWidget(self._load_button)
-        header_row.addWidget(self._save_button)
-        steps_layout.addLayout(header_row)
-
-        self._steps_body = QWidget()
-        body_layout = QVBoxLayout(self._steps_body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        self._step_list = QListWidget()
-        self._step_list.setMaximumHeight(_STEP_LIST_MAX_HEIGHT)
-        self._step_list.setMinimumHeight(_SCROLLER_MIN_HEIGHT)
-        body_layout.addWidget(self._step_list)
-        wf_row = QHBoxLayout()
-        self._remove_button = QPushButton("Remove")
-        self._remove_button.clicked.connect(self._on_remove_step)
-        self._up_button = QPushButton("↑")
-        self._up_button.clicked.connect(lambda: self._move_step(-1))
-        self._down_button = QPushButton("↓")
-        self._down_button.clicked.connect(lambda: self._move_step(1))
-        self._run_wf_button = QPushButton("Run workflow")
-        self._run_wf_button.setObjectName("primaryButton")
-        self._run_wf_button.clicked.connect(self._on_run_workflow)
-        self._clear_button = QPushButton("Clear")
-        self._clear_button.clicked.connect(self._on_clear_steps)
-        for _b in (self._remove_button, self._up_button, self._down_button,
-                   self._run_wf_button, self._clear_button):
-            wf_row.addWidget(_b)
-        wf_row.addStretch()
-        body_layout.addLayout(wf_row)
-        steps_layout.addWidget(self._steps_body)
-        self._steps_container = steps_container
-        # -----------------------------------------------------------------
-
         results_container = ResultsPanel()
         self._results = results_container
         self._status = results_container.status
         self._qa_table = results_container.qa_table
         self._output = results_container.output
+
+        steps_container = WorkflowPanel(
+            is_busy=lambda: self._runner is not None,
+            set_status=self._status.setText,
+            local_python=lambda: self._local_python,
+            on_run=self._on_run_workflow)
+        self._workflow = steps_container
+        self._steps = steps_container.steps   # the same list, edited in place
+        self._step_list = steps_container.step_list
+        self._steps_body = steps_container.body
+        self._steps_container = steps_container
+        self._load_button = steps_container.load_button
+        self._save_button = steps_container.save_button
+        self._run_wf_button = steps_container.run_button
+        # -----------------------------------------------------------------
 
         # Form and results compete for the same vertical space -- a splitter
         # lets the user reclaim it instead of a static allocation (#173). The
@@ -632,7 +251,7 @@ class MainWindow(QMainWindow):
 
         if self._command_box.count():
             self._rebuild_form(self._command_box.currentText())
-        self._refresh_step_controls()   # no steps yet -> step buttons disabled
+        self._workflow.refresh()   # no steps yet -> step buttons disabled
 
     def _current_form(self) -> CommandForm | None:
         return self._forms.get(self._command_box.currentText())
@@ -684,7 +303,7 @@ class MainWindow(QMainWindow):
         self._local_python = text or None
         settings.set_local_python(self._local_python, self._settings)
         self._sync_run_availability(clear_status=True)
-        self._refresh_step_controls()
+        self._workflow.refresh()
 
     def _run_blocked_reason(self) -> str | None:
         """Why the current command can't run here, or ``None`` if it can. A
@@ -714,6 +333,10 @@ class MainWindow(QMainWindow):
     def _job_root(self):
         return self._run.job_root
 
+    @property
+    def _workflow_name(self) -> str:
+        return self._workflow.workflow_name
+
     def _sync_run_availability(self, *, clear_status: bool) -> None:
         """Enable Run only when the current command is runnable and no step is
         in flight, and show why not in the hint beside Run (G7).
@@ -738,284 +361,11 @@ class MainWindow(QMainWindow):
             self._status.setText("")
 
     def _rebuild_form(self, label: str) -> None:
-        while self._form_layout.rowCount():
-            self._form_layout.removeRow(0)
-        self._field_widgets.clear()
-        self._field_browse_buttons.clear()
-        form = self._forms.get(label)
-        if form is None:
-            self._help_label.clear()
-            self._sync_run_availability(clear_status=True)
-            return
-        self._help_label.setText(form.help_text or "")
-        for field in form.fields:
-            # Must precede every kind-specific branch below (#350): a
-            # repeatable path/choice field would otherwise be captured by
-            # the path/choice branch and rendered as a single-value widget.
-            if field.repeatable:
-                on_browse = ((lambda le, f=field: self._browse(f, le))
-                            if field.kind == "path" else None)
-                choices = field.choices if field.kind == "choice" else ()
-                widget = _RepeatableRows(
-                    on_browse=on_browse,
-                    choices=choices,
-                    editable=not field.strict,
-                )
-                if field.help_text:
-                    widget.setToolTip(field.help_text)
-                label_text = field.label + (
-                    " *" if (field.required or field.xor_group) else "")
-                self._form_layout.addRow(label_text, widget)
-                self._field_widgets[field.name] = widget
-                continue
-            if field.nargs > 1:
-                # Must precede the int/float branch (#351): --bbox etc. are
-                # kind=="float" but a QDoubleSpinBox can only hold ONE
-                # number, so an nargs>1 field stays a plain QLineEdit --
-                # the user types the N values space-separated (forms.py
-                # splits and count-checks them).
-                widget: QWidget = QLineEdit()
-                widget.setPlaceholderText(
-                    f"{field.nargs} space-separated values")
-            elif field.kind == "flag" and field.default is None:
-                # A nullable flag (Click `--x/--no-x` with default=None) carries
-                # three meanings, not two: on, off, and "leave whatever the
-                # config file says alone". A tri-state checkbox cycled through
-                # these with no words -- the "leave config alone" dash was
-                # undiscoverable, and a blank box looked like "off" while
-                # silently forcing --no-<flag> over the config file (#352). A
-                # radio group names all three and shows the default; "use
-                # config" (None) is pre-checked so an untouched form overrides
-                # nothing. _raw_values reads the selected value back.
-                on_label, off_label = _NULLABLE_FLAG_LABELS.get(
-                    field.name,
-                    (f"Yes — enable {field.label}",
-                     f"No — disable {field.label}"))
-                widget = _NullableFlagRadios([
-                    (_USE_CONFIG_LABEL, None),
-                    (on_label, True),
-                    (off_label, False),
-                ])
-            elif field.kind == "flag":
-                widget = QCheckBox()
-                widget.setChecked(bool(field.default))
-            elif field.kind == "choice":
-                widget = QComboBox()
-                # A leading blank item: an untouched combo box otherwise
-                # always sits on item 0, silently running the command with
-                # a value that can differ from Click's own default (or, for
-                # an optional field with no default, forcing a choice the
-                # command would otherwise treat as unset) -- blank maps to
-                # omitted via forms.py's own empty-string handling.
-                widget.addItem("")
-                widget.addItems(field.choices or ())
-                if field.default is not None:
-                    widget.setCurrentText(str(field.default))
-                if not field.strict:
-                    # SuggestedChoice: pick from the list or type a value the
-                    # CLI hasn't seen yet -- NoInsert keeps typed text from
-                    # permanently growing the dropdown's own item list.
-                    widget.setEditable(True)
-                    widget.setInsertPolicy(QComboBox.NoInsert)
-            elif field.kind == "multichoice":
-                # CommaList: a checkable list, one widget in one form row.
-                # Height is fixed (not scaled to item count) so the 11-item
-                # MESSINESS vocabulary can't dominate the form -- shorter
-                # lists (e.g. 4-tier) just leave blank space below their
-                # items; QListWidget scrolls internally past the cap.
-                widget = QListWidget()
-                widget.setMaximumHeight(120)
-                for choice in field.choices or ():
-                    item = QListWidgetItem(choice)
-                    item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-                    item.setCheckState(Qt.Unchecked)
-                    widget.addItem(item)
-            elif (field.kind in ("int", "float")
-                  and (field.minimum is None or field.maximum is None)):
-                # A Qt spin box requires a finite range. Inventing one (the
-                # original implementation used +/-1,000,000) silently clamps
-                # valid open-ended values such as state-plane coordinates.
-                # Keep these fields textual; Click remains the validator.
-                widget = QLineEdit()
-                if field.default is not None:
-                    widget.setText(str(field.default))
-                if field.help_text:
-                    widget.setPlaceholderText(field.help_text)
-            elif field.kind in ("int", "float"):
-                widget = QSpinBox() if field.kind == "int" else QDoubleSpinBox()
-                # A comma-decimal locale renders e.g. "0,800", which Click's
-                # FLOAT parser in the child process rejects with a usage
-                # error the user has no way to connect back to this field.
-                widget.setLocale(QLocale.c())
-                if isinstance(widget, QDoubleSpinBox):
-                    # Qt's default (2) truncates a real tolerance like 0.001;
-                    # 6 covers that and finer geospatial/ratio values without
-                    # per-field tuning.
-                    widget.setDecimals(6)
-                low, high = field.minimum, field.maximum
-                if field.default is None:
-                    # A spin box always holds a number, but blank->omitted is
-                    # the contract (forms._normalize). Qt's own answer: put a
-                    # sentinel one step below the floor and label it -- this
-                    # applies even to a required field with no default (e.g.
-                    # a coordinate argument): the sentinel round-trips to ""
-                    # -> None, and build_step's own required check catches it
-                    # with a clear "is required" message before any process
-                    # launches, so the softer label costs nothing real.
-                    widget.setRange(low - 1, high)
-                    widget.setSpecialValueText("(use default)")
-                    widget.setValue(low - 1)
-                else:
-                    widget.setRange(low, high)
-                    widget.setValue(field.default)
-            elif field.kind == "date" and field.allow_time:
-                # datetime.fromisoformat accepts more than a date-only picker
-                # can represent (time, seconds, offsets). Keep that full CLI
-                # contract reachable rather than silently truncating to a day.
-                widget = QLineEdit()
-                if field.help_text:
-                    widget.setPlaceholderText(field.help_text)
-            elif field.kind == "date":
-                widget = QDateEdit()
-                widget.setCalendarPopup(True)
-                widget.setDisplayFormat("yyyy-MM-dd")
-                widget.setLocale(QLocale.c())
-                # All current IsoDate options (verified via introspect_cli())
-                # have default=None -- unlike int/float, there's no "has a
-                # real default" case to branch on, so building one here would
-                # be untestable dead code. Park the value at minimumDate() and
-                # label it: round-trips to "" -> omitted by forms._normalize.
-                widget.setSpecialValueText("(none)")
-                widget.setDate(widget.minimumDate())
-            else:
-                widget = QLineEdit()
-                if field.default is not None:
-                    widget.setText(str(field.default))
-                if field.help_text:
-                    widget.setPlaceholderText(field.help_text)
-            # Help reaches the screen for EVERY kind, not just line edits: the
-            # flag/choice branches never set it, and setPlaceholderText above is
-            # a no-op whenever a default was already written into the field (#356).
-            if field.help_text:
-                widget.setToolTip(field.help_text)
-            # xor_group fields aren't individually `required` (Click sees them
-            # as optional; the CLI body enforces "choose exactly one"), but
-            # from the user's perspective they're just as required -- reuse
-            # the same marker rather than leaving them looking optional.
-            label_text = field.label + (
-                " *" if (field.required or field.xor_group) else "")
-            if field.kind == "path":
-                # line edit stays the value widget (_raw_values reads it) and
-                # stays editable -- Browse is a convenience over typing, which
-                # is the only option for the many click.Path() params that are
-                # file-or-dir ambiguous (see introspect.py).
-                browse = QPushButton("Browse…")
-                browse.setObjectName("field-browse")  # distinct from the
-                # single local_python Browse button in the settings row
-                browse.clicked.connect(
-                    lambda _=False, f=field, le=widget: self._browse(f, le))
-                row = QHBoxLayout()
-                row.addWidget(widget)
-                row.addWidget(browse)
-                self._form_layout.addRow(label_text, row)
-                self._field_browse_buttons[field.name] = browse
-            else:
-                self._form_layout.addRow(label_text, widget)
-            self._field_widgets[field.name] = widget
-        self._wire_xor_groups(form)
+        self._form.rebuild(self._forms.get(label))
         self._sync_run_availability(clear_status=True)
 
-    def _wire_xor_groups(self, form: CommandForm) -> None:
-        """Grey out an xor sibling once its pair is filled (reuses the shape
-        of ``config_builder_dialog._sync_xor``): fill one side and the other
-        control disables but keeps its typed text; clear it and both re-enable
-        (owner decision, spec Sec 4.1a). Driven off each widget's own
-        ``textChanged`` -- never ``labelForField()``, which returns None for
-        a path row (wrapped in its own Browse-button ``QHBoxLayout``, not
-        added to the form layout directly)."""
-        # ponytail: envmon reconcile-locations' --gdb unconditionally HALTs
-        # ("use the .pyt toolbox" -- cli/qa.py's reconcile_locations_cmd), so
-        # greying its --wells-csv sibling would steer the user into that
-        # dead end. Leave this one pair as it is today.
-        if form.label == "envmon reconcile-locations":
-            return
-        groups: dict[str, list[FormField]] = {}
-        for field in form.fields:
-            if field.xor_group:
-                groups.setdefault(field.xor_group, []).append(field)
-        for members in groups.values():
-            widgets = [self._field_widgets[f.name] for f in members]
-            browse_buttons = [
-                self._field_browse_buttons.get(f.name) for f in members
-            ]
-            # Every live xor pair today (besides the reconcile-locations
-            # exception above) is two plain path QLineEdits -- verified via
-            # introspect_cli() before writing this. A repeatable/choice/flag
-            # xor member would need its own signal wired here; skip rather
-            # than guess at one with no real case to test against yet.
-            if not all(isinstance(w, QLineEdit) for w in widgets):
-                continue
-
-            def _sync(_text: str = "", widgets=widgets,
-                      browse_buttons=browse_buttons) -> None:
-                filled = [bool(w.text().strip()) for w in widgets]
-                for i, (w, browse) in enumerate(zip(widgets, browse_buttons)):
-                    other_filled = any(f for j, f in enumerate(filled) if j != i)
-                    enabled = not other_filled
-                    w.setEnabled(enabled)
-                    if browse is not None:
-                        browse.setEnabled(enabled)
-
-            for w in widgets:
-                w.textChanged.connect(_sync)
-
-    def _browse(self, field: FormField, line: QLineEdit) -> None:
-        """Open the right file/folder dialog for ``field`` and, if the user
-        picks something, drop it into ``line``. The field stays editable, so
-        a cancelled dialog (empty return) leaves whatever was typed."""
-        path = _pick_path(_dialog_kind(field), self,
-                          f"Select {field.label}", line.text())
-        if path:
-            line.setText(path)
-
     def _raw_values(self) -> dict[str, object]:
-        values: dict[str, object] = {}
-        for name, widget in self._field_widgets.items():
-            if isinstance(widget, _NullableFlagRadios):
-                values[name] = widget.value()  # None / True / False
-            elif isinstance(widget, QCheckBox):
-                # Every form-field flag is now two-state -- the sole nullable
-                # flag renders as _NullableFlagRadios above -- so a checkbox is
-                # always a plain bool.
-                values[name] = widget.isChecked()
-            elif isinstance(widget, QComboBox):
-                values[name] = widget.currentText()
-            elif isinstance(widget, QListWidget):
-                # CommaList round-trip: checked items, list order, joined --
-                # matches exactly what the CLI's CommaList type parses back.
-                checked = [widget.item(i).text() for i in range(widget.count())
-                          if widget.item(i).checkState() == Qt.Checked]
-                values[name] = ",".join(checked)
-            elif isinstance(widget, (QSpinBox, QDoubleSpinBox)):
-                # The sentinel means "unset" -> "" -> omitted by _normalize.
-                values[name] = ("" if widget.text() == widget.specialValueText()
-                                else widget.value())
-            elif isinstance(widget, QDateEdit):
-                values[name] = ("" if widget.text() == widget.specialValueText()
-                                else widget.date().toString("yyyy-MM-dd"))
-            elif isinstance(widget, QLineEdit):
-                values[name] = widget.text()
-            elif isinstance(widget, _RepeatableRows):
-                values[name] = widget.values()
-            else:
-                # QSpinBox/QDoubleSpinBox/QDateEdit all inherit .text(), so an
-                # unhandled widget class falling through here would silently
-                # ship a sentinel label or a comma-decimal render to the child
-                # process. Fail loudly instead.
-                raise TypeError(
-                    f"_raw_values has no rule for {type(widget).__name__} "
-                    f"(field {name!r})")
-        return values
+        return self._form.raw_values()
 
     def _on_run(self) -> None:
         if self._runner is not None:
@@ -1060,130 +410,15 @@ class MainWindow(QMainWindow):
     def _set_authoring_enabled(self, enabled: bool) -> None:
         """Toggle every control that authors or starts a run. Disabled for the
         duration of a run (including while PAUSED); re-enabled by _finish_run.
-        Step-list buttons defer to _refresh_step_controls so they only light up
+        Step-list buttons defer to WorkflowPanel.refresh so they only light up
         when there are actually steps to act on."""
         self._run_button.setEnabled(enabled)
         self._add_button.setEnabled(enabled)
         self._command_box.setEnabled(enabled)
         if enabled:
-            self._refresh_step_controls()
+            self._workflow.refresh()
         else:
-            for b in (self._run_wf_button, self._clear_button,
-                      self._load_button, self._save_button,
-                      self._remove_button, self._up_button,
-                      self._down_button):
-                b.setEnabled(False)
-
-    def _refresh_step_controls(self) -> None:
-        """Enable the step-list buttons only when idle and steps exist, and
-        collapse the workflow panel to its header row while it has no steps
-        (G7) so the form and results get the room."""
-        has_steps = bool(self._steps)
-        self._steps_body.setVisible(has_steps)
-        self._steps_empty_label.setVisible(not has_steps)
-        active = has_steps and self._runner is None
-        wf_reason = self._workflow_blocked_reason() if has_steps else None
-        self._run_wf_button.setEnabled(active and wf_reason is None)
-        # A greyed Run workflow says why on hover, as Run does beside it.
-        self._run_wf_button.setToolTip(wf_reason or "")
-        self._clear_button.setEnabled(active)
-        self._save_button.setEnabled(active)
-        self._load_button.setEnabled(self._runner is None)
-        for b in (self._remove_button, self._up_button, self._down_button):
-            b.setEnabled(active)
-
-    def _workflow_blocked_reason(self) -> str | None:
-        for step in self._steps:
-            if step.command:
-                reason = UNREACHABLE.get(" ".join(step.command))
-                if reason:
-                    return reason
-        if not self._local_python and any(
-                step.command and needs_arcpy_env(step.command)
-                for step in self._steps):
-            return _LOCAL_PYTHON_REQUIRED
-        return None
-
-    def _on_load_recipe(self) -> None:
-        """Replace the current step list with a validated workflow recipe."""
-        if self._runner is not None:
-            return
-        path, _ = QFileDialog.getOpenFileName(
-            self, "Load workflow recipe", "",
-            "Workflow recipe (*.yaml *.yml *.json)")
-        if not path:
-            return
-        from autogis.adapters.recipe_workflow import recipe_to_workflow
-        from autogis.core.common.workflow_recipe import load_recipe
-        try:
-            workflow = recipe_to_workflow(load_recipe(Path(path)))
-            forms_by_path = {form.path: form for form in _window_forms()}
-            steps: list[Step] = []
-            for step in workflow.steps:
-                if step.command:
-                    build_argv(step.command, step.values,
-                               fail_on=step.fail_on)
-                    if " ".join(step.command) not in UNREACHABLE:
-                        # Keep the normalized values, don't just validate and
-                        # drop them (#398): forms._normalize is where an
-                        # nargs>1 value written as one YAML string ("W S E N")
-                        # is split into its tuple, so discarding the result
-                        # left a loaded step diverging from the identical step
-                        # built through the GUI form.
-                        normalized = build_step(
-                            forms_by_path[step.command], step.values,
-                            fail_on=step.fail_on,
-                            pause_on_warning=step.pause_on_warning)
-                        step = replace(step, values=normalized.values)
-                steps.append(step)
-        except Exception as exc:  # noqa: BLE001 - surface parse/map error in-UI
-            self._status.setText(f"Load failed: {exc}")
-            return
-        self._workflow_name = workflow.name
-        self._steps[:] = steps
-        self._step_list.clear()
-        for step in self._steps:
-            self._step_list.addItem(self._step_row_text(step))
-        self._refresh_step_controls()
-        loaded = f"Loaded recipe: {workflow.name} ({len(workflow.steps)} steps)"
-        reason = self._workflow_blocked_reason()
-        self._status.setText(f"{loaded} — {reason}" if reason else loaded)
-
-    def _on_save_recipe(self) -> None:
-        """Serialize the built or loaded workflow to a reusable recipe YAML."""
-        if self._runner is not None or not self._steps:
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Save workflow recipe", "", "YAML recipe (*.yaml *.yml)")
-        if not path:
-            return
-        from autogis.adapters.recipe_workflow import workflow_to_recipe
-        from autogis.core.common.workflow_recipe import save_recipe
-        try:
-            recipe = workflow_to_recipe(
-                Workflow(self._workflow_name, tuple(self._steps)))
-            save_recipe(recipe, Path(path))
-        except Exception as exc:  # noqa: BLE001 - surface any save error in-UI
-            self._status.setText(f"Save failed: {exc}")
-            return
-        self._status.setText(f"Saved recipe: {path}")
-
-    def _step_summary(self, form_label: str, values: dict, pause: bool) -> str:
-        """One-line row label: command + first non-empty text arg + pause tag."""
-        hint = next((str(v) for v in values.values()
-                     if isinstance(v, str) and v.strip()), "")
-        hint = f" ({hint})" if hint else ""
-        return f"{form_label}{hint}{'  [pause-on-warn]' if pause else ''}"
-
-    def _step_row_text(self, step: Step) -> str:
-        """Render command and review-checkpoint recipe steps in the list."""
-        if step.command is None:
-            return (
-                f"Review checkpoint ({step.message})"
-                if step.message else "Review checkpoint"
-            )
-        return self._step_summary(
-            " ".join(step.command), step.values, step.pause_on_warning)
+            self._workflow.disable_all()
 
     def _on_add_step(self) -> None:
         if self._runner is not None:
@@ -1199,50 +434,17 @@ class MainWindow(QMainWindow):
         except FormValidationError as exc:
             self._status.setText(f"Fix before adding: {exc}")
             return
-        if not self._steps:
-            self._workflow_name = "gui-workflow"
-        self._steps.append(step)
-        self._step_list.addItem(self._step_row_text(step))
-        self._refresh_step_controls()
-
-    def _on_remove_step(self) -> None:
-        i = self._step_list.currentRow()
-        if self._runner is not None or i < 0:
-            return
-        del self._steps[i]
-        self._step_list.takeItem(i)
-        if not self._steps:
-            self._workflow_name = "gui-workflow"
-        self._refresh_step_controls()
-
-    def _move_step(self, delta: int) -> None:
-        i = self._step_list.currentRow()
-        j = i + delta
-        if self._runner is not None or i < 0 or not (0 <= j < len(self._steps)):
-            return
-        self._steps[i], self._steps[j] = self._steps[j], self._steps[i]
-        self._step_list.insertItem(j, self._step_list.takeItem(i))
-        self._step_list.setCurrentRow(j)
-
-    def _on_clear_steps(self) -> None:
-        if self._runner is not None:
-            return
-        self._steps.clear()
-        self._workflow_name = "gui-workflow"
-        self._step_list.clear()
-        self._refresh_step_controls()
+        self._workflow.add_step(step)
 
     def _on_run_workflow(self) -> None:
         if self._runner is not None or not self._steps:
             return
-        reason = self._workflow_blocked_reason()
+        reason = self._workflow.blocked_reason()
         if reason:
             self._status.setText(reason)
             return
         self._run_is_workflow = True
-        for i in range(self._step_list.count()):   # clear any prior-run glyphs
-            item = self._step_list.item(i)
-            item.setText(item.text().lstrip("✓⏸✗ "))
+        self._workflow.clear_marks()
         self._start_run(
             tuple(self._steps), self._workflow_name)  # sets Cancel/Resume
 
@@ -1317,11 +519,8 @@ class MainWindow(QMainWindow):
         """Show one step's result, and mark its row in a workflow's step list.
         ``index`` is the 0-based position of the step that just ran."""
         self._results.show_result(result, cancelled=cancelled)
-        if self._run_is_workflow and index < self._step_list.count():
-            glyph = {Decision.CONTINUE: "✓", Decision.HALT: "✗",
-                     Decision.PAUSE_FOR_REVIEW: "⏸"}[result.decision]
-            item = self._step_list.item(index)
-            item.setText(f"{glyph} {item.text().lstrip('✓⏸✗ ')}")
+        if self._run_is_workflow:
+            self._workflow.mark(index, result.decision)
 
     def _terminal_message(self, state: RunState, index: int,
                           result: StepResult) -> str:

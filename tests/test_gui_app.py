@@ -29,10 +29,13 @@ from PySide6.QtWidgets import (
 )
 
 import autogis.adapters.gui.app as app_mod
+import autogis.adapters.gui.form_panel as form_mod
 import autogis.adapters.gui.results_panel as results_mod
 import autogis.adapters.gui.runner as runner_mod
 from autogis.adapters.gui import settings as settings_mod
-from autogis.adapters.gui.app import MainWindow, _dialog_kind, _window_forms
+from autogis.adapters.gui.app import MainWindow
+from autogis.adapters.gui.form_panel import _dialog_kind, _window_forms
+from autogis.adapters.gui.reachability import UNREACHABLE
 from autogis.adapters.gui.executor import (
     Decision, Step, StepResult, build_argv, needs_arcpy_env,
 )
@@ -95,22 +98,22 @@ def test_browse_uses_dialog_kind_and_populates_field(qapp, monkeypatch):
         seen["start"] = start
         return "C:/picked/path"
 
-    monkeypatch.setattr(app_mod, "_pick_path", fake_pick)
+    monkeypatch.setattr(form_mod, "_pick_path", fake_pick)
     win = MainWindow()
     line = QLineEdit()
     line.setText("prev")
-    win._browse(_path_field(is_dir=True), line)
+    win._form.browse(_path_field(is_dir=True), line)
     assert seen["kind"] == "dir"          # decided by _dialog_kind
     assert seen["start"] == "prev"        # seeds the dialog from current text
     assert line.text() == "C:/picked/path"
 
 
 def test_browse_cancel_leaves_field_untouched(qapp, monkeypatch):
-    monkeypatch.setattr(app_mod, "_pick_path", lambda *a, **k: "")
+    monkeypatch.setattr(form_mod, "_pick_path", lambda *a, **k: "")
     win = MainWindow()
     line = QLineEdit()
     line.setText("orig")
-    win._browse(_path_field(is_path_output=True), line)
+    win._form.browse(_path_field(is_path_output=True), line)
     assert line.text() == "orig"          # cancelled dialog must not clear it
 
 
@@ -127,7 +130,7 @@ def test_path_fields_render_a_browse_button_each(qapp):
 def test_each_browse_button_fills_its_own_field(qapp, monkeypatch):
     # echo the dialog title (which embeds the field label) back as the picked
     # path, so each field's text reveals which field its button targeted
-    monkeypatch.setattr(app_mod, "_pick_path",
+    monkeypatch.setattr(form_mod, "_pick_path",
                        lambda kind, parent, title, start: title)
     win = MainWindow()
     form = win._forms["envmon reconcile-locations"]
@@ -1026,7 +1029,7 @@ def test_save_recipe_writes_valid_reloadable_recipe(qapp, tmp_path, monkeypatch)
     out = tmp_path / "wf.yaml"
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         staticmethod(lambda *a, **k: (str(out), "")))
-    win._on_save_recipe()
+    win._workflow.save_recipe()
 
     assert out.exists()
     data = load_recipe(out)                       # written file validates
@@ -1059,7 +1062,7 @@ def test_load_recipe_restores_named_workflow_and_save_round_trips(
         staticmethod(lambda *a, **k: (str(source), "")))
 
     win = MainWindow()
-    win._on_load_recipe()
+    win._workflow.load_recipe()
 
     assert win._workflow_name == recipe["name"]
     assert tuple(win._steps) == recipe_to_workflow(recipe).steps
@@ -1072,7 +1075,7 @@ def test_load_recipe_restores_named_workflow_and_save_round_trips(
     monkeypatch.setattr(
         QFileDialog, "getSaveFileName",
         staticmethod(lambda *a, **k: (str(saved), "")))
-    win._on_save_recipe()
+    win._workflow.save_recipe()
     assert load_recipe(saved) == recipe
 
 
@@ -1101,7 +1104,7 @@ def test_load_recipe_normalizes_nargs_value_written_as_one_string(
         staticmethod(lambda *a, **k: (str(source), "")))
 
     win, _ = _win_with_store(tmp_path)
-    win._on_load_recipe()
+    win._workflow.load_recipe()
 
     assert win._steps[0].values["bbox"] == ("-105", "39", "-104", "40")
 
@@ -1128,7 +1131,7 @@ def test_load_recipe_rejects_string_flag_value(qapp, tmp_path, monkeypatch):
         staticmethod(lambda *a, **k: (str(source), "")))
 
     win, _ = _win_with_store(tmp_path)
-    win._on_load_recipe()
+    win._workflow.load_recipe()
 
     assert "Load failed" in win._status.text()
     assert "landxml must be true or false" in win._status.text()
@@ -1156,7 +1159,7 @@ def test_shipped_phase5_recipes_reopen_in_gui(
         staticmethod(lambda *a, **k: (str(path), "")))
 
     win, _ = _win_with_store(tmp_path)
-    win._on_load_recipe()
+    win._workflow.load_recipe()
 
     assert win._workflow_name == expected["name"]
     assert len(win._steps) == len(expected["steps"])
@@ -1181,11 +1184,11 @@ def test_redirect_only_workflow_stays_blocked_with_local_python(
         tmp_path, local_python="C:/pro/python.exe")
     win._steps[:] = [Step(command=("envmon", "import-gdb"))]
 
-    win._refresh_step_controls()
+    win._workflow.refresh()
     assert not win._run_wf_button.isEnabled()
 
     win._on_run_workflow()
-    assert win._status.text() == app_mod.UNREACHABLE["envmon import-gdb"]
+    assert win._status.text() == UNREACHABLE["envmon import-gdb"]
     assert win._runner is None
 
 
@@ -1234,7 +1237,7 @@ def test_load_recipe_failure_preserves_current_workflow(
     monkeypatch.setattr(
         QFileDialog, "getOpenFileName",
         staticmethod(lambda *a, **k: (str(bad), "")))
-    win._on_load_recipe()
+    win._workflow.load_recipe()
 
     assert win._steps == before_steps
     assert win._step_list.item(0).text() == before_text
@@ -1267,7 +1270,7 @@ def test_save_recipe_noop_when_dialog_cancelled(qapp, tmp_path, monkeypatch):
     win._on_add_step()
     monkeypatch.setattr(QFileDialog, "getSaveFileName",
                         staticmethod(lambda *a, **k: ("", "")))   # cancelled
-    win._on_save_recipe()
+    win._workflow.save_recipe()
     assert list(tmp_path.iterdir()) == []         # nothing written
 
 
@@ -1308,11 +1311,11 @@ def test_move_and_remove_reorder_steps_and_list_in_lockstep(qapp):
     assert len(win._steps) == 2
     top_before = win._steps[0]
     win._step_list.setCurrentRow(0)
-    win._move_step(1)                       # swap rows 0 and 1
+    win._workflow.move(1)                       # swap rows 0 and 1
     assert win._step_list.currentRow() == 1
     assert win._steps[1] is top_before      # the step object moved down
     win._step_list.setCurrentRow(0)
-    win._on_remove_step()
+    win._workflow.remove_selected()
     assert len(win._steps) == 1 and win._step_list.count() == 1
     assert win._steps[0] is top_before      # the other one was removed
 
@@ -1321,7 +1324,7 @@ def test_clear_empties_steps_and_disables_run_workflow(qapp):
     win = MainWindow()
     _add_step(win, "envmon validate-rtk-survey")
     assert win._run_wf_button.isEnabled()
-    win._on_clear_steps()
+    win._workflow.clear()
     assert win._steps == [] and win._step_list.count() == 0
     assert not win._run_wf_button.isEnabled()
 
@@ -1723,10 +1726,36 @@ def test_workflow_panel_expands_with_steps_and_collapses_when_cleared(qapp):
         assert win._steps_body.isVisible()
         assert win._run_wf_button.isVisible()
         assert win._steps_container.height() > 60
-        win._on_clear_steps()
+        win._workflow.clear()
         qapp.processEvents()
         assert not win._steps_body.isVisible()
         assert win._steps_container.height() < 60
+    finally:
+        win.close()
+
+
+@pytest.mark.parametrize("attr", ["_results", "_workflow"])
+def test_panel_subclasses_paint_their_stylesheet_background(qapp, attr):
+    """The panels are QWidget subclasses (G4a, G4b); check the QWidget#panel
+    stylesheet fill still paints on them (#728)."""
+    win = MainWindow()
+    _show_at(qapp, win)
+    try:
+        if attr == "_workflow":
+            _add_step(win, "envmon validate-rtk-survey")
+            qapp.processEvents()
+        panel = getattr(win, attr)
+        image = panel.grab().toImage()
+        # Below the 1px border, above the 4px top content margin, mid-width so
+        # the rounded corners don't matter.
+        assert image.pixelColor(image.width() // 2, 2).name() == "#061427"
+        # Control: off the #panel rule the same pixel is not that colour, so
+        # the check above really reads the panel's own fill.
+        panel.setObjectName("notPanel")
+        panel.style().unpolish(panel)
+        panel.style().polish(panel)
+        image = panel.grab().toImage()
+        assert image.pixelColor(image.width() // 2, 2).name() != "#061427"
     finally:
         win.close()
 
