@@ -37,8 +37,8 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
     QCompleter, QDateEdit, QDoubleSpinBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
-    QPushButton, QRadioButton, QScrollArea, QSpinBox, QSplitter, QTableWidget,
-    QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+    QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter,
+    QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from . import settings
@@ -54,6 +54,14 @@ from .reachability import UNREACHABLE
 from ..workflow.runner import RunState, Workflow, WorkflowRunner
 
 __all__ = ["MainWindow", "main"]
+
+# The form's scroll area keeps at least this much height in the splitter, so
+# dragging results up never hides the form entirely (G7).
+_FORM_MIN_HEIGHT = 80
+_STEP_LIST_MAX_HEIGHT = 140   # the workflow list scrolls past ~6 steps
+# Scrolling panes (step list, output) may shrink this far, so the window's
+# minimum stays inside a 768p laptop's client area with steps listed (#357).
+_SCROLLER_MIN_HEIGHT = 48
 
 _LOCAL_PYTHON_REQUIRED = (
     "LOCAL (arcpy) tool: set the arcgispro-py3 python.exe above to run it.")
@@ -200,6 +208,9 @@ QHeaderView::section {
     border-right: 1px solid #245575;
     padding: 5px;
     font-weight: 600;
+}
+QLabel#runHint {
+    color: #ffd27a;
 }
 QSplitter::handle {
     background-color: #164a6b;
@@ -547,9 +558,18 @@ class MainWindow(QMainWindow):
         outer.addWidget(QLabel("Command:"))
         outer.addWidget(self._command_box)
 
+        # G7: the form, the workflow panel and the results share one vertical
+        # splitter, form first. The form gets the room; the workflow panel
+        # collapses to one row while it has no steps, and the user can drag
+        # the form/results boundary.
+        form_area = QWidget()
+        form_area_layout = QVBoxLayout(form_area)
+        form_area_layout.setContentsMargins(0, 0, 0, 0)
+        form_area_layout.setSpacing(5)
+
         self._help_label = QLabel()
         self._help_label.setWordWrap(True)
-        outer.addWidget(self._help_label)
+        form_area_layout.addWidget(self._help_label)
 
         self._form_layout = QFormLayout()
         form_container = QWidget()
@@ -561,14 +581,37 @@ class MainWindow(QMainWindow):
         form_scroll.setObjectName("formPanel")
         form_scroll.setWidgetResizable(True)
         form_scroll.setWidget(form_container)
-        outer.addWidget(form_scroll)
+        form_scroll.setMinimumHeight(_FORM_MIN_HEIGHT)
+        form_area_layout.addWidget(form_scroll, 1)
+        self._form_scroll = form_scroll
 
+        # Run, its block reason (e.g. the LOCAL-python hint) and Cancel/Resume
+        # sit together, so the reason Run is greyed is next to it rather than
+        # in the results pane. Cancel/Resume apply to a single Run too (#205).
         row = QHBoxLayout()
         self._run_button = QPushButton("Run")
         self._run_button.setObjectName("primaryButton")
         self._run_button.clicked.connect(self._on_run)
         row.addWidget(self._run_button)
-        outer.addLayout(row)
+        self._run_hint = QLabel("")
+        self._run_hint.setObjectName("runHint")
+        # One line that never sets the window's minimum size (#357): a wrapped
+        # label would add lines of height at the minimum width. The full text
+        # is also the tooltip, in case a narrow window clips it.
+        self._run_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        row.addWidget(self._run_hint, 1)
+        self._cancel_button = QPushButton("Cancel")
+        self._cancel_button.setObjectName("dangerButton")
+        self._cancel_button.clicked.connect(self._on_cancel)
+        self._resume_button = QPushButton("Resume")
+        self._resume_button.setObjectName("primaryButton")
+        self._resume_button.clicked.connect(self._on_resume)
+        # Nothing to cancel or resume until a run starts (_start_run).
+        self._cancel_button.setEnabled(False)
+        self._resume_button.setEnabled(False)
+        row.addWidget(self._cancel_button)
+        row.addWidget(self._resume_button)
+        form_area_layout.addLayout(row)
 
         # --- workflow builder (v1, ADR-0063) -----------------------------
         # The same command + form above configures each step; Add appends it
@@ -579,18 +622,38 @@ class MainWindow(QMainWindow):
         self._pause_on_warning = QCheckBox("pause on warning")
         add_row.addWidget(self._add_button)
         add_row.addWidget(self._pause_on_warning)
-        outer.addLayout(add_row)
+        add_row.addStretch()
+        form_area_layout.addLayout(add_row)
 
         steps_container = QWidget()
         steps_container.setObjectName("panel")
         steps_layout = QVBoxLayout(steps_container)
         steps_layout.setContentsMargins(5, 4, 5, 5)
+        # Title and recipe loading stay visible when the panel is collapsed,
+        # so an empty workflow costs one row and a recipe can still be opened.
+        header_row = QHBoxLayout()
         steps_title = QLabel("WORKFLOW")
         steps_title.setObjectName("sectionTitle")
-        steps_layout.addWidget(steps_title)
-        self._step_list = QListWidget()
-        steps_layout.addWidget(self._step_list)
+        header_row.addWidget(steps_title)
+        self._steps_empty_label = QLabel("no steps")
+        self._steps_empty_label.setObjectName("statusLabel")
+        header_row.addWidget(self._steps_empty_label)
+        header_row.addStretch()
+        self._load_button = QPushButton("Load recipe…")
+        self._load_button.clicked.connect(self._on_load_recipe)
+        self._save_button = QPushButton("Save recipe…")
+        self._save_button.clicked.connect(self._on_save_recipe)
+        header_row.addWidget(self._load_button)
+        header_row.addWidget(self._save_button)
+        steps_layout.addLayout(header_row)
 
+        self._steps_body = QWidget()
+        body_layout = QVBoxLayout(self._steps_body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        self._step_list = QListWidget()
+        self._step_list.setMaximumHeight(_STEP_LIST_MAX_HEIGHT)
+        self._step_list.setMinimumHeight(_SCROLLER_MIN_HEIGHT)
+        body_layout.addWidget(self._step_list)
         wf_row = QHBoxLayout()
         self._remove_button = QPushButton("Remove")
         self._remove_button.clicked.connect(self._on_remove_step)
@@ -603,26 +666,13 @@ class MainWindow(QMainWindow):
         self._run_wf_button.clicked.connect(self._on_run_workflow)
         self._clear_button = QPushButton("Clear")
         self._clear_button.clicked.connect(self._on_clear_steps)
-        self._load_button = QPushButton("Load recipe…")
-        self._load_button.clicked.connect(self._on_load_recipe)
-        self._save_button = QPushButton("Save recipe…")
-        self._save_button.clicked.connect(self._on_save_recipe)
-        self._cancel_button = QPushButton("Cancel")
-        self._cancel_button.setObjectName("dangerButton")
-        self._cancel_button.clicked.connect(self._on_cancel)
-        self._resume_button = QPushButton("Resume")
-        self._resume_button.setObjectName("primaryButton")
-        self._resume_button.clicked.connect(self._on_resume)
         for _b in (self._remove_button, self._up_button, self._down_button,
-                   self._run_wf_button, self._clear_button,
-                   self._cancel_button, self._resume_button):
+                   self._run_wf_button, self._clear_button):
             wf_row.addWidget(_b)
-        steps_layout.addLayout(wf_row)
-        recipe_row = QHBoxLayout()
-        recipe_row.addWidget(self._load_button)
-        recipe_row.addWidget(self._save_button)
-        recipe_row.addStretch()
-        steps_layout.addLayout(recipe_row)
+        wf_row.addStretch()
+        body_layout.addLayout(wf_row)
+        steps_layout.addWidget(self._steps_body)
+        self._steps_container = steps_container
         # -----------------------------------------------------------------
 
         results_container = QWidget()
@@ -653,18 +703,28 @@ class MainWindow(QMainWindow):
         # by the <pre> wrapper the colorizer emits.
         self._output = QTextEdit()
         self._output.setReadOnly(True)
+        self._output.setMinimumHeight(_SCROLLER_MIN_HEIGHT)
         results_layout.addWidget(self._output)
 
-        # Steps (often empty for a single Run) and the output/QA area below
-        # compete for the same fixed vertical space -- a splitter lets the
-        # user reclaim it instead of a static, often-wasted allocation (#173).
+        # Form and results compete for the same vertical space -- a splitter
+        # lets the user reclaim it instead of a static allocation (#173). The
+        # form is first and grows most. The workflow panel heads the lower pane
+        # and is only as tall as its contents, so it costs one row when empty.
+        lower = QWidget()
+        lower_layout = QVBoxLayout(lower)
+        lower_layout.setContentsMargins(0, 0, 0, 0)
+        lower_layout.setSpacing(5)
+        lower_layout.addWidget(steps_container, 0)
+        lower_layout.addWidget(results_container, 1)
         splitter = QSplitter(Qt.Vertical)
-        splitter.addWidget(steps_container)
-        splitter.addWidget(results_container)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([120, 400])
-        outer.addWidget(splitter)
+        splitter.setChildrenCollapsible(False)
+        splitter.addWidget(form_area)
+        splitter.addWidget(lower)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 2)
+        splitter.setSizes([420, 300])
+        self._splitter = splitter
+        outer.addWidget(splitter, 1)
 
         if self._command_box.count():
             self._rebuild_form(self._command_box.currentText())
@@ -719,7 +779,7 @@ class MainWindow(QMainWindow):
         text = self._local_python_edit.text().strip()
         self._local_python = text or None
         settings.set_local_python(self._local_python, self._settings)
-        self._sync_run_availability(show_reason=True)
+        self._sync_run_availability(clear_status=True)
         self._refresh_step_controls()
 
     def _run_blocked_reason(self) -> str | None:
@@ -736,11 +796,12 @@ class MainWindow(QMainWindow):
             return _LOCAL_PYTHON_REQUIRED
         return None
 
-    def _sync_run_availability(self, *, show_reason: bool) -> None:
+    def _sync_run_availability(self, *, clear_status: bool) -> None:
         """Enable Run only when the current command is runnable and no step is
-        in flight. ``show_reason`` surfaces the block reason in the status
-        label (on a command switch or a local_python edit) -- kept False after
-        a just-finished run so its decision text stays visible."""
+        in flight, and show why not in the hint beside Run (G7).
+        ``clear_status`` empties the results status (on a command switch or a
+        local_python edit) -- kept False after a just-finished run so its
+        decision text stays visible."""
         # "running" must count a live runner, not just a live worker: a PAUSED
         # workflow (introduced by ADR-0063) has _worker None while _runner is
         # still active, and the local_python row stays editable during a run --
@@ -751,8 +812,12 @@ class MainWindow(QMainWindow):
             self._worker is not None and self._worker.isRunning())
         reason = self._run_blocked_reason()
         self._run_button.setEnabled(reason is None and not running)
-        if show_reason and not running:
-            self._status.setText(reason or "")
+        # The reason sits next to Run (G7); the results status is cleared on a
+        # command switch so an old run's decision text doesn't linger there.
+        self._run_hint.setText(reason or "")
+        self._run_hint.setToolTip(reason or "")
+        if clear_status and not running:
+            self._status.setText("")
 
     def _rebuild_form(self, label: str) -> None:
         while self._form_layout.rowCount():
@@ -762,7 +827,7 @@ class MainWindow(QMainWindow):
         form = self._forms.get(label)
         if form is None:
             self._help_label.clear()
-            self._sync_run_availability(show_reason=True)
+            self._sync_run_availability(clear_status=True)
             return
         self._help_label.setText(form.help_text or "")
         for field in form.fields:
@@ -940,7 +1005,7 @@ class MainWindow(QMainWindow):
                 self._form_layout.addRow(label_text, widget)
             self._field_widgets[field.name] = widget
         self._wire_xor_groups(form)
-        self._sync_run_availability(show_reason=True)
+        self._sync_run_availability(clear_status=True)
 
     def _wire_xor_groups(self, form: CommandForm) -> None:
         """Grey out an xor sibling once its pair is filled (reuses the shape
@@ -1103,10 +1168,17 @@ class MainWindow(QMainWindow):
                 b.setEnabled(False)
 
     def _refresh_step_controls(self) -> None:
-        """Enable the step-list buttons only when idle and steps exist."""
-        active = bool(self._steps) and self._runner is None
-        self._run_wf_button.setEnabled(
-            active and self._workflow_blocked_reason() is None)
+        """Enable the step-list buttons only when idle and steps exist, and
+        collapse the workflow panel to its header row while it has no steps
+        (G7) so the form and results get the room."""
+        has_steps = bool(self._steps)
+        self._steps_body.setVisible(has_steps)
+        self._steps_empty_label.setVisible(not has_steps)
+        active = has_steps and self._runner is None
+        wf_reason = self._workflow_blocked_reason() if has_steps else None
+        self._run_wf_button.setEnabled(active and wf_reason is None)
+        # A greyed Run workflow says why on hover, as Run does beside it.
+        self._run_wf_button.setToolTip(wf_reason or "")
         self._clear_button.setEnabled(active)
         self._save_button.setEnabled(active)
         self._load_button.setEnabled(self._runner is None)
@@ -1323,9 +1395,9 @@ class MainWindow(QMainWindow):
         self._set_authoring_enabled(True)
         # _set_authoring_enabled re-enables Run unconditionally; re-gate it for
         # the current command (a LOCAL tool with no local_python, or an
-        # unreachable one, must stay blocked). show_reason=False so it doesn't
+        # unreachable one, must stay blocked). clear_status=False so it doesn't
         # clobber the terminal status just set by the caller.
-        self._sync_run_availability(show_reason=False)
+        self._sync_run_availability(clear_status=False)
         self._cancel_button.setEnabled(False)
         self._resume_button.setEnabled(False)
         if self._job_root is not None:
