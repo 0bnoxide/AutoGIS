@@ -177,6 +177,46 @@ def test_cad_package_refuses_layers_in_another_crs(cad):
     arcpy.conversion.ExportCAD.assert_not_called()
 
 
+def test_cad_package_refuses_an_associated_projection_file(monkeypatch, cad):
+    from autogis.core.envmon import cad_layer_map
+    monkeypatch.setattr(cad_layer_map, "find_prj_conflicts",
+                        lambda out: [out.with_suffix(".prj")])
+    arcpy = _cad_arcpy({"a.shp": 2256, "b.shp": 2256})
+    messages = _messages()
+    toolbox_core.run_build_cad_package(arcpy, cad, messages)
+    assert "out.prj" in _texts(messages.addErrorMessage)[0]
+    arcpy.conversion.ExportCAD.assert_not_called()
+
+
+def test_cad_package_exports_staged_layers_with_the_crs_pinned(
+        monkeypatch, cad, tmp_path):
+    from contextlib import contextmanager
+
+    from autogis.core.envmon import cad_layer_map
+    monkeypatch.setattr(cad_layer_map, "find_prj_conflicts", lambda out: [])
+    monkeypatch.setattr(cad_layer_map, "write_projection_note", Mock())
+    monkeypatch.setattr(cad_layer_map, "write_mapping_report",
+                        Mock(return_value=tmp_path / "mapping_report.csv"))
+
+    @contextmanager
+    def staged(arcpy_module, paths, mappings):
+        yield ["s0", "s1"]
+    monkeypatch.setattr(toolbox_core, "staged_cad_layers", staged)
+    arcpy = _cad_arcpy({"a.shp": 2256, "b.shp": 2256})
+    env = Mock()
+    env.return_value.__enter__ = Mock()
+    env.return_value.__exit__ = Mock(return_value=False)
+    arcpy.EnvManager = env
+    arcpy.SpatialReference = lambda code: f"SR{code}"
+    messages = _messages()
+    toolbox_core.run_build_cad_package(arcpy, cad, messages)
+    messages.addErrorMessage.assert_not_called()
+    assert env.call_args.kwargs == {"outputCoordinateSystem": "SR2256"}
+    arcpy.conversion.ExportCAD.assert_called_once_with(
+        ["s0", "s1"], "DWG_R2018", str(tmp_path / "out.dwg"))
+    assert _texts(messages.addMessage)[0].startswith("Exported 2 layer(s)")
+
+
 # ------------------------------------------------- TransformLandXMLSurface
 def test_transform_landxml_reports_a_core_error_and_stops(monkeypatch, tmp_path):
     from autogis.core.envmon import landxml_transform
@@ -194,6 +234,34 @@ def test_transform_landxml_reports_a_core_error_and_stops(monkeypatch, tmp_path)
     assert _texts(messages.addErrorMessage) == [
         "source CRS does not match the file"]
     messages.addMessage.assert_not_called()
+
+
+def test_transform_landxml_reports_the_surface_and_operation(
+        monkeypatch, tmp_path):
+    from autogis.core.envmon import landxml_transform
+    result = SimpleNamespace(
+        surface_name="EG", point_count=3, face_count=1,
+        source_crs="EPSG:2256", source_unit="ft", target_crs="EPSG:6514",
+        target_unit="m", source_z_unit=None, z_scale=0.3048,
+        z_scale_mode="unit", operation_authority="EPSG",
+        operation_code="1234", operation_accuracy=0.5,
+        operation_name="NAD83 to NAD83(2011)", output_path=tmp_path / "o.xml")
+    transform = Mock(return_value=result)
+    monkeypatch.setattr(landxml_transform, "transform_landxml_surface",
+                        transform)
+    messages = _messages()
+    toolbox_core.run_transform_landxml(_params(
+        input_xml=tmp_path / "in.xml", output_file=tmp_path / "out.xml",
+        source_crs="EPSG:2256", target_crs="EPSG:6514", source_unit=None,
+        target_unit=None, source_z_unit=None, geographic_transformation=None,
+        z_scale="0.3048", surface_name=None, output_surface_name=None,
+        override_source_metadata=False, overwrite=True), messages)
+    assert transform.call_args.kwargs["z_scale"] == 0.3048
+    assert transform.call_args.kwargs["overwrite"] is True
+    texts = _texts(messages.addMessage)
+    assert "Z unspecified -> m x 0.3048 (unit)" in texts[0]
+    assert texts[1] == ("Coordinate operation: NAD83 to NAD83(2011) "
+                        "[EPSG:1234]; accuracy 0.5 m")
 
 
 # ------------------------------------------------------ DownloadOpenTopoDEM
@@ -233,3 +301,76 @@ def test_opentopo_writes_and_adds_to_map_without_reprojecting(
     arcpy.management.ProjectRaster.assert_not_called()
     active_map.addDataFromPath.assert_called_once_with(str(out))
     assert _texts(messages.addMessage)[-1] == f"Added {out} to map 'Map'."
+
+
+def test_opentopo_reports_a_download_error(monkeypatch, tmp_path):
+    from autogis.core.envmon import opentopo
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("OpenTopography returned 401")
+    monkeypatch.setattr(opentopo, "download_dem", boom)
+    arcpy = SimpleNamespace(mp=SimpleNamespace(ArcGISProject=Mock()))
+    messages = _messages()
+    toolbox_core.run_download_opentopo_dem(
+        arcpy, _params(aoi_source="Manual bbox", out_raster=tmp_path / "d.tif",
+                       dataset="COP30", api_key="k"),
+        messages, lambda source, p: (0, 0, 1, 1))
+    assert _texts(messages.addErrorMessage) == ["OpenTopography returned 401"]
+    arcpy.mp.ArcGISProject.assert_not_called()
+
+
+def test_opentopo_reprojects_converts_and_zooms(monkeypatch, tmp_path):
+    from autogis.core.envmon import opentopo
+    out = tmp_path / "d.tif"
+    result = SimpleNamespace(qa=QACollector(), bytes_written=10, out_path=out)
+    monkeypatch.setattr(opentopo, "download_dem", Mock(return_value=result))
+    converted = tmp_path / "d_ft.tif"
+    convert = Mock(return_value=converted)
+    monkeypatch.setattr(toolbox_core, "convert_raster_elevation_units", convert)
+    map_sr = SimpleNamespace(factoryCode=2256, name="NAD83 MT")
+    active_map = SimpleNamespace(name="Map", spatialReference=map_sr,
+                                 addDataFromPath=Mock(return_value="layer"))
+    view = SimpleNamespace(camera=SimpleNamespace(setExtent=Mock()),
+                           getLayerExtent=Mock(return_value="ext"))
+    project = SimpleNamespace(activeMap=active_map, activeView=view)
+    arcpy = SimpleNamespace(
+        mp=SimpleNamespace(ArcGISProject=Mock(return_value=project)),
+        management=SimpleNamespace(ProjectRaster=Mock()))
+    params = _params(aoi_source="Manual bbox", out_raster=out,
+                     dataset="COP30", api_key=None, reproject=True,
+                     convert_elevation=True, elevation_conversion=None,
+                     add_to_map=True)
+    messages = _messages()
+    toolbox_core.run_download_opentopo_dem(
+        arcpy, params, messages, lambda source, p: (0, 0, 1, 1))
+    projected = tmp_path / "d_epsg2256.tif"
+    arcpy.management.ProjectRaster.assert_called_once_with(
+        str(out), str(projected), map_sr, "BILINEAR")
+    convert.assert_called_once_with(
+        arcpy, projected, "Meters to international feet")
+    active_map.addDataFromPath.assert_called_once_with(str(converted))
+    view.camera.setExtent.assert_called_once_with("ext")
+    assert messages.addWarningMessage.call_count == 1
+    assert _texts(messages.addMessage)[-1].endswith("and zoomed to it.")
+
+
+def test_opentopo_reports_a_bad_elevation_conversion(monkeypatch, tmp_path):
+    from autogis.core.envmon import opentopo
+    out = tmp_path / "d.tif"
+    result = SimpleNamespace(qa=QACollector(), bytes_written=10, out_path=out)
+    monkeypatch.setattr(opentopo, "download_dem", Mock(return_value=result))
+
+    def bad(*args):
+        raise ValueError("unknown conversion")
+    monkeypatch.setattr(toolbox_core, "convert_raster_elevation_units", bad)
+    active_map = SimpleNamespace(addDataFromPath=Mock())
+    arcpy = SimpleNamespace(mp=SimpleNamespace(ArcGISProject=Mock(
+        return_value=SimpleNamespace(activeMap=active_map, activeView=None))))
+    messages = _messages()
+    toolbox_core.run_download_opentopo_dem(arcpy, _params(
+        aoi_source="Manual bbox", out_raster=out, dataset="COP30",
+        api_key=None, reproject=False, convert_elevation=True,
+        elevation_conversion="Feet to meters", add_to_map=True),
+        messages, lambda source, p: (0, 0, 1, 1))
+    assert _texts(messages.addErrorMessage) == ["unknown conversion"]
+    active_map.addDataFromPath.assert_not_called()
