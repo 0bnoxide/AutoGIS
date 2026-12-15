@@ -292,7 +292,7 @@ def test_optional_finite_float(value, expected):
 
 def test_read_rows_reports_first_physical_line_of_each_row(tmp_path):
     p = tmp_path / "l.csv"
-    p.write_text('a,b\n1,2\n\n"x\ny",3\n4,5\n', encoding="utf-8")
+    p.write_bytes(b'a,b\n1,2\n\n"x\ny",3\n4,5\n')   # bytes: no \r\n on Windows
     lines = []
     rows = read_rows(p, lines=lines)
     assert [r["a"] for r in rows] == ["1", "x\ny", "4"]
