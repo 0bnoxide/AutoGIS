@@ -304,3 +304,40 @@ def test_unsupported_extension_rejected(tmp_path):
     assert result is None
     assert any(r.category == "publish_source_unsupported" for r in qa.records)
     gis.content.add.assert_not_called()
+
+
+# --- CLI wrapper (agol publish-layer), patched where it reads its names (ADR-0143) ---
+
+def _run_publish_cli(monkeypatch, tmp_path, result_value, *extra):
+    from click.testing import CliRunner
+
+    import autogis.core.agol.publish as publish_mod
+    from autogis.adapters import cli
+    seen = {}
+
+    def fake_publish(gis, cfg, source, qa):
+        seen.update(gis=gis, cfg=cfg, source=source)
+        qa.add("INFO", "publish", "fake publish ran")
+        return result_value
+
+    monkeypatch.setattr(cli.agol_tools, "agol_from_profile", lambda profile: "GIS")
+    monkeypatch.setattr(publish_mod, "publish_or_overwrite_layer", fake_publish)
+    src = tmp_path / "data.geojson"
+    src.write_text("{}", encoding="utf-8")
+    result = CliRunner().invoke(cli.autogis, [
+        "agol", "publish-layer", "--title", "Wells", "--source", str(src), *extra])
+    return result, seen
+
+
+def test_cli_publish_layer_builds_config(monkeypatch, tmp_path):
+    result, seen = _run_publish_cli(monkeypatch, tmp_path, object(),
+                                    "--tags", "a, b", "--no-overwrite")
+    assert result.exit_code == 0, result.output
+    assert "fake publish ran" in result.output
+    assert seen["gis"] == "GIS"
+    assert seen["cfg"].tags == ["a", "b"] and seen["cfg"].overwrite is False
+
+
+def test_cli_publish_layer_failure_exits_1(monkeypatch, tmp_path):
+    result, _ = _run_publish_cli(monkeypatch, tmp_path, None)
+    assert result.exit_code == 1

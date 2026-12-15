@@ -128,3 +128,32 @@ def test_deleted_dependent_item_emits_warning_not_silent_drop():
     assert records == []
     assert any(r.category == "dependent_item_missing" for r in qa.records)
     assert any(r.severity == "WARNING" for r in qa.records)
+
+
+# --- CLI wrapper (agol audit-dependencies), patched where it reads its names (ADR-0143) ---
+
+def _run_cli(monkeypatch, gis, *args):
+    from click.testing import CliRunner
+
+    from autogis.adapters import cli
+    monkeypatch.setattr(cli.agol_tools, "agol_from_profile", lambda profile: gis)
+    return CliRunner().invoke(cli.autogis, ["agol", "audit-dependencies", *args])
+
+
+def test_cli_writes_csv_file(monkeypatch, tmp_path):
+    map_item = _MockItem("MAP1", "Web Map A", item_type="Web Map")
+    gis = _gis(_MockItem("SVC1", "Service A", deps=[map_item]), map_item)
+    out = tmp_path / "deps.csv"
+    result = _run_cli(monkeypatch, gis, "--item-id", "SVC1", "--output", str(out))
+    assert result.exit_code == 0, result.output
+    assert "Wrote 1 dependency record(s)" in result.output
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith("source_item_id,")
+    assert "MAP1" in lines[1]
+
+
+def test_cli_prints_json(monkeypatch):
+    gis = _gis(_MockItem("SVC1", "Service A"))
+    result = _run_cli(monkeypatch, gis, "--item-id", "SVC1", "--format", "json")
+    assert result.exit_code == 0, result.output
+    assert result.output.rstrip().splitlines()[-1] == "[]"  # after the QA lines
