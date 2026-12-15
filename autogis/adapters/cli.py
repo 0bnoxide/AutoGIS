@@ -1,4 +1,5 @@
 import contextlib
+import csv
 import dataclasses
 import errno
 import json
@@ -7,15 +8,18 @@ import os
 import stat
 import sys
 import uuid
+import zipfile
 from datetime import datetime as _dt
 from pathlib import Path
 
 import click
+import yaml
+from openpyxl.utils.exceptions import InvalidFileException
 
 from autogis.core.common.config import yaml_load
 from autogis.adapters.guard import require_runtime, RuntimeUnavailable
 from autogis.adapters.param_types import CommaList, IsoDate, SuggestedChoice
-from autogis.core.common.config import HarvestConfig, load_config
+from autogis.core.common.config import ConfigError, HarvestConfig, load_config
 from autogis.core.common.config_validation import KNOWN_MATRICES
 from autogis.core.common.units import UNIT_REGISTRY
 from autogis.core.envmon.import_rtk_survey import _EXTRA_COLUMN_VOCAB
@@ -234,6 +238,33 @@ def _classify_exit(exc):
     return "error"
 
 
+# One error seam (S1, ADR-0141): an unhandled bad-input error from any leaf
+# command becomes a clean one-line ClickException instead of a traceback.
+# Only input/IO error types -- programming errors (TypeError, KeyError, ...)
+# keep their traceback so real defects stay visible. AUTOGIS_DEBUG=1 re-raises
+# the original for the full traceback.
+_INPUT_ERRORS = (OSError, UnicodeDecodeError, csv.Error, yaml.YAMLError,
+                 json.JSONDecodeError, ConfigError,
+                 zipfile.BadZipFile, InvalidFileException)  # not-an-xlsx workbook
+
+
+def _is_input_error(exc) -> bool:
+    """True for an input error, or a domain error raised ``from`` one
+    (RunHistoryError, CustodyError: "Cannot read ... at <path>")."""
+    if (not isinstance(exc, Exception)
+            or isinstance(exc, (click.ClickException, click.exceptions.Exit,
+                                click.Abort))):
+        return False  # click's own exits already render cleanly
+    if getattr(exc, "errno", None) == errno.EPIPE:
+        return False  # click.main exits quietly on a closed stdout pipe
+    return isinstance(exc, _INPUT_ERRORS) or isinstance(exc.__cause__, _INPUT_ERRORS)
+
+
+def _input_error_message(exc) -> str:
+    """One-line message for a mapped input error (YAML marks span lines)."""
+    return " ".join(str(exc).split()) or type(exc).__name__
+
+
 class RecordingCommand(click.Command):
     """Leaf command that best-effort writes a RunRecord for every run."""
 
@@ -265,6 +296,10 @@ class RecordingCommand(click.Command):
             rv = super().invoke(ctx)
         except BaseException as exc:
             self._record(ctx, started, exc)
+            if _is_input_error(exc) and os.environ.get("AUTOGIS_DEBUG") != "1":
+                raise click.ClickException(
+                    f"{_input_error_message(exc)} "
+                    "(set AUTOGIS_DEBUG=1 for the traceback)") from exc
             raise
         self._record(ctx, started, None)
         return rv
