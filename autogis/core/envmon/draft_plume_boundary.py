@@ -121,10 +121,10 @@ def filter_results_to_exceedance_points(
         for row in canonical_result_rows(list(csv.DictReader(fh)), qa):
             if str(row.get("ExceedsScreeningLevel", "0")).strip() != "1":
                 continue
-            a = row.get("AnalyteCanonicalName", "").strip()
+            a = (row.get("AnalyteCanonicalName") or "").strip()
             if analyte is not None and a != analyte:
                 continue
-            loc = row.get("LocationID", "").strip()
+            loc = (row.get("LocationID") or "").strip()  # short row -> None
             if loc in seen:
                 continue
             if loc not in coords:

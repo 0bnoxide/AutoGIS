@@ -306,7 +306,6 @@ def test_export_geojson_bad_coords_csv_is_a_clean_error(tmp_path):
         assert not out.exists()
 
 
-
 def test_draft_plume_boundary_bad_csv_input_is_a_clean_error(tmp_path):
     """#683: --points/--results/--coords were read without the #573 guard."""
     results = tmp_path / "results.csv"
@@ -342,6 +341,18 @@ def test_draft_plume_boundary_bad_csv_input_is_a_clean_error(tmp_path):
                                                       SystemExit), args
         assert expected in result.output and str(bad) in result.output
         assert not out.exists()
+    # A short --results row leaves LocationID/AnalyteCanonicalName as None.
+    for name, text in [("short_r1.csv", "ExceedsScreeningLevel,LocationID\n1\n"),
+                       ("short_r2.csv", "LocationID,ExceedsScreeningLevel,"
+                                        "AnalyteCanonicalName\nMW-1,1\n")]:
+        short_results = tmp_path / name
+        short_results.write_text(text, encoding="utf-8")
+        result = CliRunner().invoke(autogis, [
+            "envmon", "draft-plume-boundary", "--results", str(short_results),
+            "--coords", str(coords)])
+        assert result.exception is None or isinstance(result.exception,
+                                                      SystemExit), result.output
+
 
 # #677: file outputs declared as plain click.Path() let a directory through to
 # the writer, which crashed with a raw IsADirectoryError traceback.
