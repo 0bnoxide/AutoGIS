@@ -162,6 +162,7 @@ Each ADR follows this structure:
 | [141](0141-cli-input-error-seam.md) | One CLI error seam for bad-input errors | Accepted | 2026-12-15 |
 | [142](0142-workflow-engine-package.md) | The workflow engine lives in `autogis.adapters.workflow` | Accepted | 2026-12-15 |
 | [143](0143-cli-package.md) | The CLI is the package `autogis.adapters.cli` | Accepted | 2026-12-15 |
+| [144](0144-gui-window-split.md) | The GUI window is split into a results panel and a run controller | Accepted | 2026-12-15 |
 
 ## File naming
 

@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 import autogis.adapters.gui.app as app_mod
+import autogis.adapters.gui.results_panel as results_mod
 import autogis.adapters.gui.runner as runner_mod
 from autogis.adapters.gui import settings as settings_mod
 from autogis.adapters.gui.app import MainWindow, _dialog_kind, _window_forms
@@ -218,8 +219,8 @@ def test_semantic_colors_meet_aa_on_dark_output_surface():
             (0.2126, 0.7152, 0.0722), channels))
 
     background = luminance("#020d1c")
-    colors = set(app_mod._SEV_COLOR.values())
-    colors.update(color for color, _ in app_mod._LINE_COLORS)
+    colors = set(results_mod._SEV_COLOR.values())
+    colors.update(color for color, _ in results_mod._LINE_COLORS)
     for color in colors:
         foreground = luminance(color)
         ratio = (max(foreground, background) + 0.05) / (
@@ -450,7 +451,7 @@ def test_report_copy_error_surfaced_in_output(qapp, monkeypatch):
 # --- output-pane colorization (#205 comment) --------------------------------
 
 def test_colorize_output_colors_lines_by_keyword():
-    from autogis.adapters.gui.app import _colorize_output
+    from autogis.adapters.gui.results_panel import _colorize_output
     out = _colorize_output(
         "Decision: HALT\n"
         "[WARNING] vrms: high\n"
@@ -464,7 +465,7 @@ def test_colorize_output_colors_lines_by_keyword():
 
 def test_colorize_output_wraps_long_lines():
     # G8: long error lines wrap instead of running off the right edge.
-    from autogis.adapters.gui.app import _colorize_output
+    from autogis.adapters.gui.results_panel import _colorize_output
     assert _colorize_output("x").startswith('<pre style="white-space: pre-wrap">')
 
 
@@ -518,7 +519,7 @@ def test_non_halt_stderr_is_never_hidden(qapp, monkeypatch):
 
 
 def test_colorize_output_escapes_html():
-    from autogis.adapters.gui.app import _colorize_output
+    from autogis.adapters.gui.results_panel import _colorize_output
     out = _colorize_output("weird <tag> & stuff")
     assert "&lt;tag&gt;" in out and "&amp;" in out
     assert "<tag>" not in out                      # raw markup can't slip through
