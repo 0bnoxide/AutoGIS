@@ -454,6 +454,46 @@ def test_colorize_output_colors_lines_by_keyword():
     assert '#73d17c">Status: PASS' in out         # green for CONTINUE/PASS
 
 
+def test_colorize_output_wraps_long_lines():
+    # G8: long error lines wrap instead of running off the right edge.
+    from autogis.adapters.gui.app import _colorize_output
+    assert _colorize_output("x").startswith('<pre style="white-space: pre-wrap">')
+
+
+def test_short_stderr_is_shown_once(qapp, monkeypatch):
+    # G8: decide() quotes a short stderr in the reason, so the stderr block
+    # must not print the same bad-input error a second time.
+    err = "Error: coords.csv: bad number 'x' in row 3"
+    monkeypatch.setattr(
+        runner_mod, "run_step",
+        lambda step, job_dir, **kw: StepResult(
+            Decision.HALT, f"Stopped with an error (exit 1): {err}",
+            exit_code=1, stderr=err + "\n"))
+    win = MainWindow()
+    _fill_required_fields(win, _first_runnable(win))
+    win._on_run()
+    _pump_until(lambda: win._run_button.isEnabled())
+    out = win._output.toPlainText()
+    assert out.count(err) == 1
+    assert "-- stderr --" not in out
+
+
+def test_long_stderr_still_shown_in_full(qapp, monkeypatch):
+    # A traceback is longer than the reason's 3-line tail: keep the full block.
+    tb = "Traceback (most recent call last):\n  a\n  b\n  c\nKeyError: 'k'\n"
+    monkeypatch.setattr(
+        runner_mod, "run_step",
+        lambda step, job_dir, **kw: StepResult(
+            Decision.HALT, "Crashed (exit 1): b | c | KeyError: 'k'",
+            exit_code=1, stderr=tb))
+    win = MainWindow()
+    _fill_required_fields(win, _first_runnable(win))
+    win._on_run()
+    _pump_until(lambda: win._run_button.isEnabled())
+    out = win._output.toPlainText()
+    assert "-- stderr --" in out and "Traceback (most recent call last)" in out
+
+
 def test_colorize_output_escapes_html():
     from autogis.adapters.gui.app import _colorize_output
     out = _colorize_output("weird <tag> & stuff")
@@ -927,6 +967,9 @@ def test_single_run_cancel_while_running_shows_cancelled(qapp, monkeypatch):
     release.set()
     _pump_until(lambda: win._runner is None)
     assert "Cancelled" in win._status.text()
+    # G8: the finished step's CONTINUE must not read as the run's outcome.
+    assert "CONTINUE" not in win._output.toPlainText()
+    assert "Cancelled" in win._output.toPlainText()
 
 
 # --- workflow builder: authoring (Task 2, ADR-0063) --------------------------
