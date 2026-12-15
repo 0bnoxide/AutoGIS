@@ -94,8 +94,9 @@ domain moves in S7b-e can be pure moves.
   before `harvest`, so the top-level order in Decision 3 no longer holds
   and `introspect_cli` lists `handoff` first. Nothing user-visible depends
   on it: the GUI picker sorts, and the click tree and `--help` output are
-  unchanged once sorted. Tests pick commands by name or shape, never by
-  position in that list.
+  unchanged once sorted. A test that needs one particular command picks it
+  by name; a shape filter that several commands pass is fine only when any
+  match proves the same thing.
 
 ## Alternatives considered
 

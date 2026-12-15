@@ -177,7 +177,7 @@ def test_agol_promote_self_logs_exactly_one_record(tmp_path, monkeypatch):
         "dev-item": MagicMock(layers=[src_layer], tables=[]),
         "qa-item": MagicMock(layers=[dst_layer], tables=[]),
     }[iid]
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile",
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile",
                         lambda profile: gis)
 
     with patch("autogis.core.agol.promote.fetch_layer_schema",

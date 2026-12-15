@@ -224,7 +224,7 @@ def _fake_pulls(features, all_gids, **kw):
 
 @pytest.fixture()
 def live_fakes(monkeypatch):
-    monkeypatch.setattr(cli, "agol_from_profile", lambda profile=None: object())
+    monkeypatch.setattr(cli.field, "agol_from_profile", lambda profile=None: object())
     # The command guards on find_spec("arcgis") before anything else. These
     # tests stub every network seam, so they must run in the arcgis-free CI
     # env too -- without this, they only pass on machines that happen to have
@@ -247,7 +247,7 @@ def test_cli_missing_arcgis_fails_before_network_with_install_hint(monkeypatch):
         importlib.util, "find_spec",
         lambda name, *a: None if name == "arcgis" else real(name, *a))
     called = []
-    monkeypatch.setattr(cli, "agol_from_profile",
+    monkeypatch.setattr(cli.field, "agol_from_profile",
                         lambda profile=None: called.append(1))
     result = _invoke(["--item-id", "I", "--out", "unused"])
     assert result.exit_code != 0

@@ -67,7 +67,7 @@ CMDS = ["publish-dashboard", "update-webmap", "create-views"]
 def test_bad_report_fails_before_hosted_write(tmp_path, monkeypatch, cmd, make):
     """#661: a bad --report used to surface only after the hosted change."""
     import os
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", _no_auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", _no_auth)
     args, _ = _setup(tmp_path, monkeypatch, cmd)
     blocker = tmp_path / "blocker.txt"
     blocker.write_text("x", encoding="utf-8")
@@ -89,7 +89,7 @@ def test_bad_report_fails_before_hosted_write(tmp_path, monkeypatch, cmd, make):
 @pytest.mark.parametrize("cmd", CMDS)
 def test_report_matching_input_is_refused(tmp_path, monkeypatch, cmd):
     """#662 class: the report must not overwrite the command's own input."""
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", _no_auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", _no_auth)
     args, src = _setup(tmp_path, monkeypatch, cmd)
     before = src.read_text(encoding="utf-8")
     res = _run(cmd, args, src)
@@ -100,7 +100,7 @@ def test_report_matching_input_is_refused(tmp_path, monkeypatch, cmd):
 @pytest.mark.parametrize("cmd", CMDS)
 def test_empty_report_is_refused(tmp_path, monkeypatch, cmd):
     """--report "" used to skip the report silently after the hosted change."""
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", _no_auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", _no_auth)
     args, _ = _setup(tmp_path, monkeypatch, cmd)
     res = _run(cmd, args, "")
     assert res.exit_code == 2 and "--report must not be empty" in res.output, res.output
@@ -108,7 +108,7 @@ def test_empty_report_is_refused(tmp_path, monkeypatch, cmd):
 
 @pytest.mark.parametrize("cmd", CMDS)
 def test_good_report_still_written(tmp_path, monkeypatch, cmd):
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", lambda *a, **k: object())
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", lambda *a, **k: object())
     args, _ = _setup(tmp_path, monkeypatch, cmd)
     report = tmp_path / "new" / "rd.md"
     res = _run(cmd, args, report)
@@ -118,7 +118,7 @@ def test_good_report_still_written(tmp_path, monkeypatch, cmd):
 
 @pytest.mark.parametrize("cmd", CMDS)
 def test_no_report_unchanged(tmp_path, monkeypatch, cmd):
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", lambda *a, **k: object())
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", lambda *a, **k: object())
     args, _ = _setup(tmp_path, monkeypatch, cmd)
     res = CliRunner().invoke(autogis, ["agol", cmd, *args])
     assert res.exit_code == 0, res.output
@@ -151,7 +151,7 @@ def _make_broken_junction(tmp_path):
 @pytest.mark.parametrize("cmd", CMDS)
 @pytest.mark.parametrize("where", ["is_report", "is_ancestor"])
 def test_broken_junction_report_fails_before_hosted_write(tmp_path, monkeypatch, cmd, where):
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", _no_auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", _no_auth)
     args, _ = _setup(tmp_path, monkeypatch, cmd)
     junction = _make_broken_junction(tmp_path)
     report = junction if where == "is_report" else junction / "sub" / "rd.md"
@@ -165,7 +165,7 @@ def test_broken_junction_report_fails_before_hosted_write(tmp_path, monkeypatch,
 @pytest.mark.parametrize("name", ["rd?.md", "rd|x.md", "rd*.md", "rd<.md", 'rd".md',
                                   "rd:x.md", "bad?dir/rd.md"])
 def test_windows_invalid_name_fails_before_hosted_write(tmp_path, monkeypatch, cmd, name):
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", _no_auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", _no_auth)
     args, _ = _setup(tmp_path, monkeypatch, cmd)
     res = _run(cmd, args, str(tmp_path) + "\\" + name.replace("/", "\\"))
     assert res.exit_code == 1 and "cannot write" in res.output, res.output
@@ -266,7 +266,7 @@ def test_unmapped_drive_fails_before_hosted_write(tmp_path, monkeypatch, cmd):
                  if not os.path.exists(f"{d}:\\")), None)
     if free is None:
         pytest.skip("no unmapped drive letter")
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", _no_auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", _no_auth)
     args, _ = _setup(tmp_path, monkeypatch, cmd)
     res = _run(cmd, args, f"{free}:\\out\\rd.md")
     assert res.exit_code == 1 and "cannot write" in res.output, res.output

@@ -207,7 +207,7 @@ def test_cli_rejects_an_empty_mart_dir_before_authenticating(tmp_path, monkeypat
     def _no_auth(*a, **kw):
         raise AssertionError("must fail closed before authenticating")
 
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", _no_auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", _no_auth)
     mart_dir = tmp_path / "mart"
     mart_dir.mkdir()
     layer_map = tmp_path / "layers.yaml"
@@ -287,7 +287,7 @@ def test_cli_unwritable_report_is_clean_error(tmp_path, monkeypatch):
     from autogis.adapters.cli import autogis
     import autogis.core.agol.dashboard_refresh as dr
 
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", lambda *a, **k: object())
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", lambda *a, **k: object())
     monkeypatch.setattr(dr, "refresh_dashboard_data", lambda *a, **k: dr.RefreshResult())
     mart = tmp_path / "mart"
     mart.mkdir()
@@ -310,7 +310,7 @@ def _refresh_cli(tmp_path, monkeypatch, report, auth=_no_auth):
     from click.testing import CliRunner
     from autogis.adapters.cli import autogis
 
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", auth)
     mart = tmp_path / "mart"
     mart.mkdir()
     (mart / "Dash_SiteStatus.json").write_text("[]", encoding="utf-8")
@@ -392,7 +392,7 @@ def test_cli_malformed_mart_json_is_clean_error(tmp_path, monkeypatch, body):
     def _no_auth(*a, **kw):
         raise AssertionError("must fail before authenticating")
 
-    monkeypatch.setattr("autogis.adapters.cli.agol_from_profile", _no_auth)
+    monkeypatch.setattr("autogis.adapters.cli.agol_tools.agol_from_profile", _no_auth)
     mart = tmp_path / "mart"
     mart.mkdir()
     (mart / "Dash_X.json").write_bytes(body)

@@ -282,7 +282,7 @@ def test_route_rejects_ambiguous_duplicate_before_partial_insert(
 
     outcomes = []
     order = []
-    monkeypatch.setattr(cli_mod, "_guard", lambda tool: None)
+    monkeypatch.setattr(cli_mod.field, "_guard", lambda tool: None)
     monkeypatch.setattr(
         sessions, "arcpy_env",
         lambda: SimpleNamespace(
@@ -339,7 +339,7 @@ def test_route_late_insert_error_finalizes_blocked(tmp_path, monkeypatch):
             pass
 
     outcomes = []
-    monkeypatch.setattr(cli_mod, "_guard", lambda tool: None)
+    monkeypatch.setattr(cli_mod.field, "_guard", lambda tool: None)
     monkeypatch.setattr(
         sessions, "arcpy_env",
         lambda: SimpleNamespace(

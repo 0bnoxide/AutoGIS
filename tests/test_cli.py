@@ -88,7 +88,7 @@ def test_run_loads_config_and_calls_harvest(tmp_path, monkeypatch):
         return RunSummary(downloaded=1, skipped=0, failed=0)
 
     monkeypatch.setattr(
-        "autogis.adapters.cli.agol_from_profile",
+        "autogis.adapters.cli.field.agol_from_profile",
         lambda profile=None, **kw: f"GIS({profile})"
     )
 
@@ -108,7 +108,7 @@ def test_run_applies_cli_overrides(tmp_path, monkeypatch):
         return RunSummary()
 
     monkeypatch.setattr(
-        "autogis.adapters.cli.agol_from_profile",
+        "autogis.adapters.cli.field.agol_from_profile",
         lambda profile=None, **kw: None
     )
 
@@ -129,7 +129,7 @@ def test_run_none_overrides_ignored(tmp_path, monkeypatch):
         return RunSummary()
 
     monkeypatch.setattr(
-        "autogis.adapters.cli.agol_from_profile",
+        "autogis.adapters.cli.field.agol_from_profile",
         lambda profile=None, **kw: None
     )
 
@@ -143,7 +143,7 @@ def test_run_echo_output(tmp_path, monkeypatch, capsys):
     config_path = _write_config(tmp_path)
 
     monkeypatch.setattr(
-        "autogis.adapters.cli.agol_from_profile",
+        "autogis.adapters.cli.field.agol_from_profile",
         lambda profile=None, **kw: None
     )
 
