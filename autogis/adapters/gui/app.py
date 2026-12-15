@@ -37,7 +37,8 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
     QCompleter, QDateEdit, QDoubleSpinBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
-    QPushButton, QRadioButton, QScrollArea, QSpinBox, QSplitter, QTableWidget,
+    QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter,
+    QTableWidget,
     QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
 )
 
@@ -57,7 +58,7 @@ __all__ = ["MainWindow", "main"]
 
 # The form's scroll area keeps at least this much height in the splitter, so
 # dragging results up never hides the form entirely (G7).
-_FORM_MIN_HEIGHT = 120
+_FORM_MIN_HEIGHT = 80
 _STEP_LIST_MAX_HEIGHT = 140   # the workflow list scrolls past ~6 steps
 
 _LOCAL_PYTHON_REQUIRED = (
@@ -592,7 +593,10 @@ class MainWindow(QMainWindow):
         row.addWidget(self._run_button)
         self._run_hint = QLabel("")
         self._run_hint.setObjectName("runHint")
-        self._run_hint.setWordWrap(True)
+        # One line that never sets the window's minimum size (#357): a wrapped
+        # label would add lines of height at the minimum width. The full text
+        # is also the tooltip, in case a narrow window clips it.
+        self._run_hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         row.addWidget(self._run_hint, 1)
         self._cancel_button = QPushButton("Cancel")
         self._cancel_button.setObjectName("dangerButton")
@@ -676,7 +680,6 @@ class MainWindow(QMainWindow):
 
         self._status = QLabel("")
         self._status.setObjectName("statusLabel")
-        self._status.setWordWrap(True)
         results_layout.addWidget(self._status)
 
         # Structured QA view: the executor already parses the injected
@@ -804,6 +807,7 @@ class MainWindow(QMainWindow):
         # The reason sits next to Run (G7); the results status is cleared on a
         # command switch so an old run's decision text doesn't linger there.
         self._run_hint.setText(reason or "")
+        self._run_hint.setToolTip(reason or "")
         if show_reason and not running:
             self._status.setText("")
 
