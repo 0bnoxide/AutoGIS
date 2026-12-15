@@ -1,8 +1,9 @@
 """Logging utilities shared by all autogis modules.
 
 Logs go to stderr and (optionally) a file. When running inside ArcGIS Pro,
-messages are mirrored to the geoprocessing message window. arcpy is imported
-lazily inside ``_ArcpyHandler.emit`` (in a try/except) so this module imports
+messages are mirrored to the geoprocessing message window. arcpy is reached
+lazily inside ``_ArcpyHandler.emit`` through ``runtime.sessions.arcpy_env``
+(ADR-0040, in a try/except) so this module imports
 cleanly with no arcpy present (deltas C1 — the 9th arcpy-edge module, lazy/safe).
 """
 from __future__ import annotations
@@ -20,8 +21,8 @@ class _ArcpyHandler(logging.Handler):
     """Mirror log records to the ArcGIS geoprocessing messages when available."""
 
     def emit(self, record: logging.LogRecord) -> None:  # pragma: no cover - arcpy only
-        from ...runtime.sessions import arcpy_env as _arcpy
         try:
+            from ...runtime.sessions import arcpy_env as _arcpy
             arcpy = _arcpy()
         except ImportError:
             return
