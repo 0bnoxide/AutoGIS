@@ -1660,17 +1660,35 @@ def test_form_gets_the_room_on_a_laptop_screen(qapp, height):
         win.close()
 
 
+def _min_heights(win):
+    """Each part's minimum height, for a readable failure message."""
+    parts = {
+        "window": win, "splitter": win._splitter,
+        "form pane": win._splitter.widget(0), "lower pane": win._splitter.widget(1),
+        "help": win._help_label, "form scroll": win._form_scroll,
+        "workflow": win._steps_container, "step list": win._step_list,
+        "output": win._output, "command box": win._command_box,
+    }
+    return {k: max(w.minimumSizeHint().height(), w.minimumHeight())
+            for k, w in parts.items()}
+
+
+# A 1366x768 laptop leaves about 697 px of client area after the taskbar and
+# title bar; the minimum must fit it with room to spare.
+_LAPTOP_MIN_LIMIT = 690
+
+
 def test_window_minimum_fits_a_768p_laptop_with_steps(qapp):
-    """#357 with the workflow panel open: the minimum must still fit the
-    ~697 px client area of a 1366x768 screen."""
+    """#357 with the workflow panel open as well as collapsed."""
     win = MainWindow()
     win._command_box.setCurrentText("envmon build-conc-surface")
-    assert win.minimumSizeHint().height() < 650
+    qapp.processEvents()
+    assert win.minimumSizeHint().height() < _LAPTOP_MIN_LIMIT, _min_heights(win)
     _add_step(win, "envmon validate-rtk-survey")
     _add_step(win, "envmon validate-rtk-survey")
     win._command_box.setCurrentText("envmon build-conc-surface")
     qapp.processEvents()
-    assert win.minimumSizeHint().height() < 650
+    assert win.minimumSizeHint().height() < _LAPTOP_MIN_LIMIT, _min_heights(win)
 
 
 def test_cancel_and_resume_are_disabled_until_a_run_starts(qapp):

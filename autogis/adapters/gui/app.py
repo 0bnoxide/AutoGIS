@@ -59,6 +59,9 @@ __all__ = ["MainWindow", "main"]
 # dragging results up never hides the form entirely (G7).
 _FORM_MIN_HEIGHT = 80
 _STEP_LIST_MAX_HEIGHT = 140   # the workflow list scrolls past ~6 steps
+# Scrolling panes (step list, output) may shrink this far, so the window's
+# minimum stays inside a 768p laptop's client area with steps listed (#357).
+_SCROLLER_MIN_HEIGHT = 48
 
 _LOCAL_PYTHON_REQUIRED = (
     "LOCAL (arcpy) tool: set the arcgispro-py3 python.exe above to run it.")
@@ -649,6 +652,7 @@ class MainWindow(QMainWindow):
         body_layout.setContentsMargins(0, 0, 0, 0)
         self._step_list = QListWidget()
         self._step_list.setMaximumHeight(_STEP_LIST_MAX_HEIGHT)
+        self._step_list.setMinimumHeight(_SCROLLER_MIN_HEIGHT)
         body_layout.addWidget(self._step_list)
         wf_row = QHBoxLayout()
         self._remove_button = QPushButton("Remove")
@@ -699,6 +703,7 @@ class MainWindow(QMainWindow):
         # by the <pre> wrapper the colorizer emits.
         self._output = QTextEdit()
         self._output.setReadOnly(True)
+        self._output.setMinimumHeight(_SCROLLER_MIN_HEIGHT)
         results_layout.addWidget(self._output)
 
         # Form and results compete for the same vertical space -- a splitter
