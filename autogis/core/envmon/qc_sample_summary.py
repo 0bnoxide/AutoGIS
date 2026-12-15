@@ -11,6 +11,7 @@ from openpyxl.styles import Font, PatternFill
 from ..common.config import ND_QUALIFIERS
 from .report_input import normalize_report_rows
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
+from ..common.tabular import optional_finite_float
 from .sample_id import QC_SUFFIXES as _SUFFIX_MAP
 
 QC_TYPES = (
@@ -60,13 +61,6 @@ def _infer_qc_type(sample_id: str, declared_type: str) -> str:
     return "primary"
 
 
-def _parse_float(v: str) -> Optional[float]:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
 def compute_rpd(val1: float, val2: float) -> Optional[float]:
     """Relative percent difference, or None when the pair mean is zero.
 
@@ -94,7 +88,7 @@ def classify_qc_rows(
         if qc_type == "primary":
             continue
         qual = r.get("ResultQualifier", "").upper().strip()
-        val = None if qual in ND_QUALIFIERS else _parse_float(r.get("ResultValue", ""))
+        val = None if qual in ND_QUALIFIERS else optional_finite_float(r.get("ResultValue", ""))
         records.append(QCRecord(
             sample_id=sid, qc_type=qc_type,
             location_id=r.get("LocationID", ""),

@@ -1143,16 +1143,12 @@ def gw_level_summary_cmd(elevations_csv, output, event_date, toc_csv,
     _render_qa(qa, report, fail_on)
 
 
-def _read_csv_rows(path) -> list:
-    """Read a CSV input as DictReader rows. ``click.Path(exists=True)``
-    admits a directory, and a non-UTF-8 file is a usage mistake -- report
-    both as a ClickException, not a raw traceback (#573)."""
-    import csv
-    try:
-        with open(path, newline="", encoding="utf-8-sig") as fh:
-            return list(csv.DictReader(fh))
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:
-        raise click.ClickException(f"cannot read {path}: {exc}")
+def _read_csv_rows(path, qa=None) -> list:
+    """Read a CSV input as ``{column: text}`` rows through ``tabular.read_rows``;
+    a bad file (a directory, ragged rows, a repeated header) reaches the error
+    seam as one clean line (#573)."""
+    from autogis.core.common.tabular import read_rows
+    return read_rows(path, qa=qa)
 
 
 def _read_records(path, record_class) -> list:
@@ -1203,12 +1199,14 @@ def build_gwe_event_cmd(water_levels, event_date, out_path, exclude, perched,
     from autogis.core.envmon.build_gwe_event import (
         build_gwe_event, write_gwe_event)
 
-    rows = _read_csv_rows(water_levels)
+    from autogis.core.common.qa import QACollector
+    qa = QACollector()
+    rows = _read_csv_rows(water_levels, qa=qa)
     result = build_gwe_event(
         rows, event_date=event_date,
         exclude_locations=_read_id_list(exclude),
         perched_locations=_read_id_list(perched),
-        anomaly_stdev=anomaly_stdev)
+        anomaly_stdev=anomaly_stdev, qa=qa)
     out = write_gwe_event(result, Path(out_path))
     click.echo(f"Written: {out}  ({result.contour_points} contour points, "
                f"{result.excluded} excluded, {result.anomalous} anomalous)")
@@ -5783,12 +5781,12 @@ def build_max_result_dataset_cmd(results_path, sl_path, analytes, wells,
     from autogis.core.common.qa import QACollector
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
 
-    rows = _read_csv_rows(results_path)
+    qa = QACollector()
+    rows = _read_csv_rows(results_path, qa=qa)
     try:
         sl = load_flat_screening_levels(Path(sl_path)) if sl_path else None
     except ConfigError as exc:
         raise click.ClickException(str(exc))
-    qa = QACollector()
     try:
         records = build_max_result_dataset(
             rows, screening_levels=sl,
@@ -5814,9 +5812,9 @@ def generate_qc_summary_cmd(results_path, out, report):
         classify_qc_rows, write_qc_summary_workbook, QCSummaryResult)
     from autogis.core.common.qa import QACollector
 
-    rows = _read_csv_rows(results_path)
-    records = classify_qc_rows(rows)
     qa = QACollector()
+    rows = _read_csv_rows(results_path, qa=qa)
+    records = classify_qc_rows(rows)
     blank_types = frozenset({"method_blank", "field_blank", "trip_blank"})
     blank_dets = sum(1 for r in records
                      if r.qc_type in blank_types and r.result_value is not None)
@@ -6155,7 +6153,8 @@ def build_report_appendix_cmd(results_path, sl_path, group_map_path, site_id,
     from autogis.core.common.qa import QACollector
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
 
-    rows = _read_csv_rows(results_path)
+    qa = QACollector()
+    rows = _read_csv_rows(results_path, qa=qa)
     try:
         sl = load_flat_screening_levels(Path(sl_path)) if sl_path else None
     except ConfigError as exc:
@@ -6163,7 +6162,6 @@ def build_report_appendix_cmd(results_path, sl_path, group_map_path, site_id,
     group_map = (_read_yaml(group_map_path)
                  if group_map_path else None)
     dates = [d.strip() for d in event_dates.split(",")] if event_dates else None
-    qa = QACollector()
     specs = build_appendix_sheet_specs(rows, screening_levels=sl,
                                        group_map=group_map)
     result = write_appendix_workbook(rows, specs, Path(out), site_id=site_id,
@@ -6217,13 +6215,13 @@ def build_exceedance_event_cmd(results_path, sl_path, rule, event_date,
     from autogis.core.common.qa import QACollector
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
 
-    rows = _read_csv_rows(results_path)
+    qa = QACollector()
+    rows = _read_csv_rows(results_path, qa=qa)
     try:
         sl = load_flat_screening_levels(Path(sl_path))
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     date_range = (date_from, date_to) if (date_from and date_to) else None
-    qa = QACollector()
     try:
         records = build_exceedance_event(
             rows, sl, rule=rule, event_date=event_date,

@@ -21,6 +21,7 @@ from typing import Dict, List, Optional, Tuple
 from ..common.config import ND_QUALIFIERS
 from .report_input import normalize_report_rows, validate_iso_date
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
+from ..common.tabular import optional_finite_float
 
 # Lower-bound-inclusive tiers: lo <= ratio < hi. Exceedance starts at ratio 1.0,
 # consistent with has_exceedance (ratio >= 1.0).
@@ -56,18 +57,11 @@ class ExceedanceEventRecord:
     selection_reason: str
 
 
-def _parse_num(v) -> Optional[float]:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
 def _is_nondetect(row: dict) -> bool:
     qual = str(row.get("ResultQualifier", "")).upper().strip()
     if qual in ND_QUALIFIERS:
         return True
-    return _parse_num(row.get("ResultValue", "")) is None
+    return optional_finite_float(row.get("ResultValue", "")) is None
 
 
 def classify_exceedance_tier(ratio: Optional[float]) -> str:
@@ -83,7 +77,7 @@ def classify_exceedance_tier(ratio: Optional[float]) -> str:
 def _ratio(row: dict, sl: Optional[float]) -> Optional[float]:
     if sl in (None, 0) or _is_nondetect(row):
         return None
-    val = _parse_num(row.get("ResultValue", ""))
+    val = optional_finite_float(row.get("ResultValue", ""))
     return (val / sl) if val is not None else None
 
 
@@ -145,7 +139,7 @@ def build_exceedance_event(
                       "date_range_latest": "latest within date range"}[rule]
 
         ratio = _ratio(chosen, screening)
-        val = _parse_num(chosen.get("ResultValue", ""))
+        val = optional_finite_float(chosen.get("ResultValue", ""))
         detected = not _is_nondetect(chosen)
         records.append(ExceedanceEventRecord(
             location_id=loc, sample_id=chosen.get("SampleID", ""),

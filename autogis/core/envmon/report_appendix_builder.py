@@ -23,6 +23,7 @@ from ..common.config import ND_QUALIFIERS
 from .report_input import normalize_report_rows
 from ..common.logging import get_logger
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
+from ..common.tabular import optional_finite_float
 
 LOG = get_logger(__name__)
 
@@ -51,18 +52,11 @@ class AppendixBuildResult:
     qa: QACollector
 
 
-def _parse_num(v) -> Optional[float]:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
 def _is_nondetect(row: dict) -> bool:
     qual = str(row.get("ResultQualifier", "")).upper().strip()
     if qual in ND_QUALIFIERS:
         return True
-    return _parse_num(row.get("ResultValue", "")) is None
+    return optional_finite_float(row.get("ResultValue", "")) is None
 
 
 def build_appendix_sheet_specs(
@@ -109,7 +103,7 @@ def _cell_text(row: Optional[dict], nd_qualifier: str) -> Union[str, float]:
         return "--"
     if _is_nondetect(row):
         return nd_qualifier
-    val = _parse_num(row.get("ResultValue", ""))
+    val = optional_finite_float(row.get("ResultValue", ""))
     return val if val is not None else nd_qualifier
 
 
@@ -170,7 +164,7 @@ def write_appendix_workbook(
                 cell.value = _cell_text(src, nd_qualifier)
                 if src is None or _is_nondetect(src):
                     continue
-                val = _parse_num(src.get("ResultValue", ""))
+                val = optional_finite_float(src.get("ResultValue", ""))
                 if sl is not None and val is not None and val > sl:
                     cell.fill = RED_FILL
                 else:
@@ -185,7 +179,7 @@ def write_appendix_workbook(
             n = len(present)
             det = [p for p in present if not _is_nondetect(p)]
             detects.append(f"{len(det)}/{n}" if n else "--")
-            det_vals = [_parse_num(p.get("ResultValue", "")) for p in det]
+            det_vals = [optional_finite_float(p.get("ResultValue", "")) for p in det]
             det_vals = [v for v in det_vals if v is not None]
             maxes.append(max(det_vals) if det_vals else nd_qualifier)
         ws.append(detects)

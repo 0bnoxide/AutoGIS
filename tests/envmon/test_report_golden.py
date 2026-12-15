@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 import sqlite3
 from pathlib import Path
 
@@ -85,8 +85,32 @@ def test_report_outputs_match_golden(tmp_path):
     # Today's date (workbook "Generated:" cells) and log timestamps vary by run.
     text = re.sub(r"\n *\"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ [^\n]*", "",
                   json.dumps(got, indent=1, sort_keys=True))
-    got = json.loads(text.replace(date.today().isoformat(), "<today>"))
+    for today in {date.today(), datetime.now(timezone.utc).date()}:
+        text = text.replace(today.isoformat(), "<today>")
+    got = json.loads(text)
     if os.environ.get("AUTOGIS_REGEN_GOLDEN"):
         EXPECTED.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n",
                             encoding="utf-8")
     assert got == json.loads(EXPECTED.read_text(encoding="utf-8"))
+
+
+def test_nan_and_inf_are_not_results(tmp_path):
+    """One float rule: a nan/inf cell reads like ND or '<0.5', never as a value."""
+    text = (FIX / "results.csv").read_text(encoding="utf-8")
+    text = text.replace("MW-2-Q2,2026-06-15,Benzene,3.25", "MW-2-Q2,2026-06-15,Benzene,nan")
+    text = text.replace("MW-3,MW-3-Q2,2026-06-15,Toluene,-1.5", "MW-3,MW-3-Q2,2026-06-15,Toluene,inf")
+    text = text.replace(",40.2,-105.3\n", ",nan,-105.3\n")
+    res = tmp_path / "results.csv"
+    res.write_text(text, encoding="utf-8")
+    fix_res = str(FIX / "results.csv")
+    for out, args in _commands(tmp_path):
+        args = [str(res) if a == fix_res else a for a in args]
+        if out == "env.gpkg":
+            args[args.index(str(FIX / "wells.csv"))] = str(res)
+        result = CliRunner().invoke(autogis, ["envmon", *args, "--out", str(tmp_path / out)])
+        assert not isinstance(result.exception, Exception) or isinstance(
+            result.exception, SystemExit), (args[0], result.output)
+        snap = json.dumps(_snapshot(tmp_path / out)).lower()
+        # the raw-text cells (gpkg results table, reg-table text) echo the input
+        snap = snap.replace('"nan"', "").replace('"inf"', "")
+        assert "nan" not in snap and "inf" not in snap, (out, snap)

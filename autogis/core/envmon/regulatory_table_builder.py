@@ -13,6 +13,7 @@ from openpyxl.styles import Font, Alignment, PatternFill
 from ..common.config import ND_QUALIFIERS
 from .report_input import normalize_report_rows
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
+from ..common.tabular import optional_finite_float
 
 _FILL_EXCEED = PatternFill(fill_type="solid", fgColor="FF9999")
 _FILL_HEADER = PatternFill(fill_type="solid", fgColor="D9E1F2")
@@ -127,20 +128,18 @@ def write_regulatory_workbook(
                     val_str = r.get("ResultValue", "")
                     if qual in ND_QUALIFIERS:
                         cell.value = nd_text
+                    elif (val := optional_finite_float(val_str)) is None:
+                        cell.value = val_str
                     else:
-                        try:
-                            val = float(val_str)
-                            mcl = sl.get(analyte)
-                            if mcl is None:
-                                mcl = spec.screening_levels.get(analyte)
-                            if mcl is not None and val > mcl:
-                                cell.value = f"{val}{exceed_marker}"
-                                cell.fill = _FILL_EXCEED
-                                total_exceedances += 1
-                            else:
-                                cell.value = val
-                        except (TypeError, ValueError):
-                            cell.value = val_str
+                        mcl = sl.get(analyte)
+                        if mcl is None:
+                            mcl = spec.screening_levels.get(analyte)
+                        if mcl is not None and val > mcl:
+                            cell.value = f"{val}{exceed_marker}"
+                            cell.fill = _FILL_EXCEED
+                            total_exceedances += 1
+                        else:
+                            cell.value = val
 
     # Footnotes sheet
     fn_ws = wb.create_sheet("Footnotes")

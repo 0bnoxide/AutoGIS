@@ -46,13 +46,18 @@ def _bad_inputs(tmp_path):
 def test_unreadable_csv_input_is_a_clean_error(tmp_path, argv):
     huge_field = tmp_path / "huge.csv"  # csv.Error past the 131072-char limit (#678)
     huge_field.write_text('a\n"' + "x" * 200_000 + '"\n', encoding="utf-8")
-    for bad in (*_bad_inputs(tmp_path), huge_field):
+    a_dir, latin1 = _bad_inputs(tmp_path)
+    for bad in (a_dir, huge_field):
         result = CliRunner().invoke(
             autogis, argv + [str(bad), "--out", str(tmp_path / "o.out")])
         assert result.exit_code == 1, result.output
         assert result.exception is None or isinstance(result.exception,
                                                       SystemExit)
-        assert "cannot read" in result.output and str(bad) in result.output
+        assert result.output.startswith("Error: ") and str(bad) in result.output
+    # A non-UTF-8 export is read as Windows-1252 and says so (tabular.read_rows).
+    result = CliRunner().invoke(
+        autogis, argv + [str(latin1), "--out", str(tmp_path / "o.out")])
+    assert "input_encoding" in result.output, result.output
 
 
 def test_generate_qc_summary_rejects_a_directory_out(tmp_path):

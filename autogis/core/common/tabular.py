@@ -5,6 +5,8 @@ way a hand-written ``csv.DictReader`` loop goes wrong (BOM, a non-UTF-8 export,
 ragged rows, a missing column, a repeated header, a repeated key) into one
 ``InputError`` that names the file, line and column. ``parse_finite_float`` is
 the matching number rule: nan/inf and blanks are errors, not values.
+``optional_finite_float`` is the same rule for a cell that may hold no number
+(a result value such as ``ND`` or ``<0.5``): None instead of an error.
 
 Defaults follow ADR-0139 / ADR-0084: a repeated key with identical rows is kept
 once (WARNING when a ``QACollector`` is given); with different rows it is an
@@ -72,6 +74,14 @@ def parse_finite_float(value, *, path=None, row: Optional[int] = None,
         raise InputError(f"{value!r} is not a finite number",
                          path=path, row=row, column=column)
     return x
+
+
+def optional_finite_float(value) -> Optional[float]:
+    """``parse_finite_float(value)``, or None where that raises (blank, text, nan, inf)."""
+    try:
+        return parse_finite_float(value)
+    except InputError:
+        return None
 
 
 def _line_at(data: bytes, i: int) -> int:
