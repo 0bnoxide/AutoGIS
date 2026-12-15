@@ -487,3 +487,32 @@ def test_draft_plume_boundary_creates_missing_out_folder(tmp_path):
     assert result.exit_code != 0
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert "--out" in result.output
+
+
+@pytest.mark.parametrize("argv", [
+    ["build-max-result-dataset", "--results", "{f}", "--out", "{o}.csv"],
+    ["generate-qc-summary", "--results", "{f}", "--out", "{o}.xlsx"],
+    ["build-compliance-table", "--results", "{f}", "--out", "{o}.xlsx"],
+    ["generate-reg-tables", "--results", "{f}", "--out", "{o}.xlsx"],
+    ["build-report-appendix", "--results", "{f}", "--out", "{o}.xlsx"],
+    ["generate-trend-charts", "--history-csv", "{f}", "--out", "{o}.xlsx"],
+    ["export-geopackage", "--wells", "{f}", "--results", "{f}", "--out", "{o}.gpkg"],
+    ["generate-event-changelog", "--prior-csv", "{f}", "--current-csv", "{f}",
+     "--out", "{o}.csv"],
+    ["validate-field-completeness", "--plan", "{f}", "--results", "{f}", "--out", "{o}.csv"],
+    ["export-lab-request", "--plan", "{f}", "--analyte-groups", "{y}", "--out", "{o}.xlsx"],
+    ["export-comparison-excel", "--comparison-csv", "{f}", "--output", "{o}.xlsx"],
+])
+def test_windows_1252_report_input_is_read_with_a_warning(tmp_path, argv):
+    """S4: every report command reads a cp1252 export and says so (input_encoding)."""
+    f = tmp_path / "cp1252.csv"
+    f.write_bytes("LocationID,SampleID,SampleDate,AnalyteName,ResultValue,"
+                  "ReportedUnits\nMW-1,MW-1-Q1,2026-03-15,Benzene,8,µg/L\n"
+                  .encode("cp1252"))
+    y = tmp_path / "groups.yaml"
+    y.write_text("VOCs: [Benzene]\n", encoding="utf-8")
+    args = [a.format(f=f, o=tmp_path / "out", y=y) for a in argv]
+    result = CliRunner().invoke(autogis, ["envmon", *args])
+    assert not isinstance(result.exception, Exception) or isinstance(
+        result.exception, SystemExit), result.output
+    assert "input_encoding" in result.output, result.output

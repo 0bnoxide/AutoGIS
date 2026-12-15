@@ -79,7 +79,7 @@ def test_report_outputs_match_golden(tmp_path):
         assert result.exit_code in (0, 1) and not isinstance(
             result.exception, Exception) or isinstance(result.exception, SystemExit), \
             (args[0], result.output)
-        got[out] = {"exit": result.exit_code, "stdout": result.output.replace(str(tmp_path), "<tmp>").splitlines(),
+        got[out] = {"exit": result.exit_code, "stdout": result.output.replace(str(tmp_path), "<tmp>").replace("\\", "/").splitlines(),
                     "file": _snapshot(tmp_path / out)}
     got["changelog.xlsx"] = {"file": _snapshot(tmp_path / "changelog.xlsx")}
     # Today's date (workbook "Generated:" cells) and log timestamps vary by run.

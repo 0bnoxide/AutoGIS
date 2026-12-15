@@ -46,7 +46,7 @@ class TrendSeries:
     units: str = ""
 
 
-def load_history_csv(path: Path) -> list[TrendSeries]:
+def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
     """Read history CSV; group by (LocationID, AnalyteName); skip ND rows; sort by date.
 
     Rows are skipped when ResultValue is empty, 'ND', 'NONE', 'N/A', or
@@ -56,7 +56,7 @@ def load_history_csv(path: Path) -> list[TrendSeries]:
     path = Path(path)
     groups: dict[tuple[str, str], TrendSeries] = {}
 
-    for row in normalize_report_rows(read_rows(path)):
+    for row in normalize_report_rows(read_rows(path, qa=qa)):
         loc = row.get("LocationID", "").strip()
         analyte = row.get("AnalyteName", "").strip()
         sample_date = row.get("SampleDate", "").strip()
