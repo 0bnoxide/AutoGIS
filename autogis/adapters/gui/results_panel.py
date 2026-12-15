@@ -5,7 +5,6 @@ from __future__ import annotations
 import html
 import sys
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -69,9 +68,6 @@ class ResultsPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("panel")
-        # A QWidget subclass paints its stylesheet background and border only
-        # with this set; a plain QWidget gets it for free (#728).
-        self.setAttribute(Qt.WA_StyledBackground, True)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(5, 4, 5, 5)
 

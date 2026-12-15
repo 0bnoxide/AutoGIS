@@ -1736,9 +1736,8 @@ def test_workflow_panel_expands_with_steps_and_collapses_when_cleared(qapp):
 
 @pytest.mark.parametrize("attr", ["_results", "_workflow"])
 def test_panel_subclasses_paint_their_stylesheet_background(qapp, attr):
-    """A QWidget subclass skips its stylesheet background and border unless
-    WA_StyledBackground is set (#728): check a pixel just inside the border
-    is the #panel fill, not whatever is behind the panel."""
+    """The panels are QWidget subclasses (G4a, G4b); check the QWidget#panel
+    stylesheet fill still paints on them (#728)."""
     win = MainWindow()
     _show_at(qapp, win)
     try:
@@ -1750,6 +1749,13 @@ def test_panel_subclasses_paint_their_stylesheet_background(qapp, attr):
         # Below the 1px border, above the 4px top content margin, mid-width so
         # the rounded corners don't matter.
         assert image.pixelColor(image.width() // 2, 2).name() == "#061427"
+        # Control: off the #panel rule the same pixel is not that colour, so
+        # the check above really reads the panel's own fill.
+        panel.setObjectName("notPanel")
+        panel.style().unpolish(panel)
+        panel.style().polish(panel)
+        image = panel.grab().toImage()
+        assert image.pixelColor(image.width() // 2, 2).name() != "#061427"
     finally:
         win.close()
 
