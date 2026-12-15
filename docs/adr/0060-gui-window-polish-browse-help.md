@@ -72,9 +72,10 @@ greyed appeared in the results pane, away from the button.
   buttons; clearing hides them. The results take the rest of the lower pane.
 - Run's block reason (the LOCAL-python hint, an unreachable tool, "No command
   selected.") is a label beside Run. Cancel and Resume moved to the same row,
-  since they apply to a single Run as well as a workflow (#205). The results
-  status no longer repeats the block reason; it is cleared on a command switch
-  as before.
+  since they apply to a single Run as well as a workflow (#205); both start
+  disabled until a run begins. The results status no longer shows the block
+  reason: a command switch or a local-python edit clears it instead. A greyed
+  Run workflow gives its reason as a tooltip.
 - Offscreen tests check the 1366x768 layout. Look and feel on Windows is
   still checked by hand (#697).
 

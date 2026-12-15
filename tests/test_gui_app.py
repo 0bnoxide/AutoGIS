@@ -1636,23 +1636,47 @@ def _bottom_in_window(win, widget):
     return widget.mapTo(win, widget.rect().bottomLeft()).y()
 
 
-def test_form_gets_the_room_on_a_1366x768_screen(qapp):
+# 768: the plan's target size; 700: what a 1366x768 laptop leaves after the
+# taskbar and title bar.
+@pytest.mark.parametrize("height", [768, 700])
+def test_form_gets_the_room_on_a_laptop_screen(qapp, height):
     """G7: with no workflow steps the form is the largest pane, Run and its
     hint are on screen, and results keep a usable share."""
     win = MainWindow()
     win._command_box.setCurrentText("envmon build-conc-surface")  # 15 fields
-    _show_at(qapp, win)
+    _show_at(qapp, win, 1366, height)
     try:
+        assert win.height() == height          # the layout fits; Qt didn't grow it
         assert not win._steps_body.isVisible()        # workflow collapsed
         assert win._steps_container.height() < 60     # one header row
         form_h, lower_h = win._splitter.sizes()
         assert form_h > lower_h
+        assert win._form_scroll.viewport().height() >= 150
         assert win._output.height() >= 100
-        assert win._run_button.isVisible()
-        assert _bottom_in_window(win, win._run_button) < win.height()
-        assert _bottom_in_window(win, win._output) <= win.height()
+        for w in (win._run_button, win._run_hint, win._output):
+            assert w.isVisible()
+            assert _bottom_in_window(win, w) <= height
     finally:
         win.close()
+
+
+def test_window_minimum_fits_a_768p_laptop_with_steps(qapp):
+    """#357 with the workflow panel open: the minimum must still fit the
+    ~697 px client area of a 1366x768 screen."""
+    win = MainWindow()
+    win._command_box.setCurrentText("envmon build-conc-surface")
+    assert win.minimumSizeHint().height() < 650
+    _add_step(win, "envmon validate-rtk-survey")
+    _add_step(win, "envmon validate-rtk-survey")
+    win._command_box.setCurrentText("envmon build-conc-surface")
+    qapp.processEvents()
+    assert win.minimumSizeHint().height() < 650
+
+
+def test_cancel_and_resume_are_disabled_until_a_run_starts(qapp):
+    win = MainWindow()
+    assert not win._cancel_button.isEnabled()
+    assert not win._resume_button.isEnabled()
 
 
 def test_form_comes_before_results_in_one_splitter(qapp):
@@ -1688,9 +1712,14 @@ def test_local_hint_is_next_to_run(qapp, tmp_path):
     try:
         win._command_box.setCurrentText("envmon validate-db")  # class-2 LOCAL
         qapp.processEvents()
-        assert win._run_hint.isVisible()
         assert "arcgispro-py3" in win._run_hint.text()
-        assert win._run_hint.parentWidget() is win._run_button.parentWidget()
+        assert "arcgispro-py3" in win._run_hint.toolTip()
+        # Same row: the hint's vertical span overlaps Run's.
+        run_top = win._run_button.mapTo(win, win._run_button.rect().topLeft()).y()
+        hint_top = win._run_hint.mapTo(win, win._run_hint.rect().topLeft()).y()
+        assert abs(run_top - hint_top) < win._run_button.height()
+        assert (win._run_hint.mapTo(win, win._run_hint.rect().topLeft()).x()
+                > win._run_button.mapTo(win, win._run_button.rect().topRight()).x())
         win._command_box.setCurrentText(_first_runnable(win).label)
         assert win._run_hint.text() == ""
     finally:

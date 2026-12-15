@@ -603,6 +603,9 @@ class MainWindow(QMainWindow):
         self._resume_button = QPushButton("Resume")
         self._resume_button.setObjectName("primaryButton")
         self._resume_button.clicked.connect(self._on_resume)
+        # Nothing to cancel or resume until a run starts (_start_run).
+        self._cancel_button.setEnabled(False)
+        self._resume_button.setEnabled(False)
         row.addWidget(self._cancel_button)
         row.addWidget(self._resume_button)
         form_area_layout.addLayout(row)
@@ -771,7 +774,7 @@ class MainWindow(QMainWindow):
         text = self._local_python_edit.text().strip()
         self._local_python = text or None
         settings.set_local_python(self._local_python, self._settings)
-        self._sync_run_availability(show_reason=True)
+        self._sync_run_availability(clear_status=True)
         self._refresh_step_controls()
 
     def _run_blocked_reason(self) -> str | None:
@@ -788,11 +791,12 @@ class MainWindow(QMainWindow):
             return _LOCAL_PYTHON_REQUIRED
         return None
 
-    def _sync_run_availability(self, *, show_reason: bool) -> None:
+    def _sync_run_availability(self, *, clear_status: bool) -> None:
         """Enable Run only when the current command is runnable and no step is
-        in flight. ``show_reason`` surfaces the block reason in the status
-        label (on a command switch or a local_python edit) -- kept False after
-        a just-finished run so its decision text stays visible."""
+        in flight, and show why not in the hint beside Run (G7).
+        ``clear_status`` empties the results status (on a command switch or a
+        local_python edit) -- kept False after a just-finished run so its
+        decision text stays visible."""
         # "running" must count a live runner, not just a live worker: a PAUSED
         # workflow (introduced by ADR-0063) has _worker None while _runner is
         # still active, and the local_python row stays editable during a run --
@@ -807,7 +811,7 @@ class MainWindow(QMainWindow):
         # command switch so an old run's decision text doesn't linger there.
         self._run_hint.setText(reason or "")
         self._run_hint.setToolTip(reason or "")
-        if show_reason and not running:
+        if clear_status and not running:
             self._status.setText("")
 
     def _rebuild_form(self, label: str) -> None:
@@ -818,7 +822,7 @@ class MainWindow(QMainWindow):
         form = self._forms.get(label)
         if form is None:
             self._help_label.clear()
-            self._sync_run_availability(show_reason=True)
+            self._sync_run_availability(clear_status=True)
             return
         self._help_label.setText(form.help_text or "")
         for field in form.fields:
@@ -996,7 +1000,7 @@ class MainWindow(QMainWindow):
                 self._form_layout.addRow(label_text, widget)
             self._field_widgets[field.name] = widget
         self._wire_xor_groups(form)
-        self._sync_run_availability(show_reason=True)
+        self._sync_run_availability(clear_status=True)
 
     def _wire_xor_groups(self, form: CommandForm) -> None:
         """Grey out an xor sibling once its pair is filled (reuses the shape
@@ -1166,8 +1170,10 @@ class MainWindow(QMainWindow):
         self._steps_body.setVisible(has_steps)
         self._steps_empty_label.setVisible(not has_steps)
         active = has_steps and self._runner is None
-        self._run_wf_button.setEnabled(
-            active and self._workflow_blocked_reason() is None)
+        wf_reason = self._workflow_blocked_reason() if has_steps else None
+        self._run_wf_button.setEnabled(active and wf_reason is None)
+        # A greyed Run workflow says why on hover, as Run does beside it.
+        self._run_wf_button.setToolTip(wf_reason or "")
         self._clear_button.setEnabled(active)
         self._save_button.setEnabled(active)
         self._load_button.setEnabled(self._runner is None)
@@ -1384,9 +1390,9 @@ class MainWindow(QMainWindow):
         self._set_authoring_enabled(True)
         # _set_authoring_enabled re-enables Run unconditionally; re-gate it for
         # the current command (a LOCAL tool with no local_python, or an
-        # unreachable one, must stay blocked). show_reason=False so it doesn't
+        # unreachable one, must stay blocked). clear_status=False so it doesn't
         # clobber the terminal status just set by the caller.
-        self._sync_run_availability(show_reason=False)
+        self._sync_run_availability(clear_status=False)
         self._cancel_button.setEnabled(False)
         self._resume_button.setEnabled(False)
         if self._job_root is not None:
