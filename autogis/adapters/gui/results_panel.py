@@ -17,10 +17,8 @@ from PySide6.QtWidgets import (
 )
 
 from ..workflow.executor import _SEV_ORDER, Decision, StepResult, _stderr_tail
+from .style import _SCROLLER_MIN_HEIGHT
 
-# Scrolling panes (step list, output) may shrink this far, so the window's
-# minimum stays inside a 768p laptop's client area with steps listed (#357).
-_SCROLLER_MIN_HEIGHT = 48
 
 _DECISION_LABEL = {
     Decision.CONTINUE: "CONTINUE",
