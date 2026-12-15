@@ -1016,7 +1016,7 @@ class MainWindow(QMainWindow):
         a path row (wrapped in its own Browse-button ``QHBoxLayout``, not
         added to the form layout directly)."""
         # ponytail: envmon reconcile-locations' --gdb unconditionally HALTs
-        # ("use the .pyt toolbox" -- cli.py's reconcile_locations_cmd), so
+        # ("use the .pyt toolbox" -- cli/qa.py's reconcile_locations_cmd), so
         # greying its --wells-csv sibling would steer the user into that
         # dead end. Leave this one pair as it is today.
         if form.label == "envmon reconcile-locations":

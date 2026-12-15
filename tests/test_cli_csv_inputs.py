@@ -227,7 +227,7 @@ def test_import_edd_unwraps_shipped_yaml(tmp_path, monkeypatch):
     import autogis.core.envmon.edd_importer as ei
     import autogis.core.envmon.edd_profile as ep
     seen = {}
-    monkeypatch.setattr(cli_mod, "_guard", lambda name: None)
+    monkeypatch.setattr(cli_mod.intake, "_guard", lambda name: None)
     monkeypatch.setattr(ep.LabEDDProfile, "load", classmethod(lambda cls, p: None))
     monkeypatch.setattr(ei, "run_edd_import", lambda **kw: seen.update(kw) or "B1")
     edd = tmp_path / "e.csv"
@@ -268,12 +268,12 @@ def test_direct_yaml_load_malformed_is_clean_error(tmp_path, body):
 def test_validate_db_bad_analyte_dictionary_is_clean_error(tmp_path, monkeypatch):
     """#639: a malformed --analytes escaped validate-db as a ConfigError traceback."""
     import autogis.adapters.cli as cli_mod
-    monkeypatch.setattr(cli_mod, "_guard", lambda name: None)
+    monkeypatch.setattr(cli_mod.qa, "_guard", lambda name: None)  # validate-db lives in qa
     bad = tmp_path / "a.yaml"
     bad.write_text("analytes: [1]\n", encoding="utf-8")
     r = CliRunner().invoke(autogis, ["envmon", "validate-db", str(tmp_path / "x.gdb"),
                                      "--analytes", str(bad)])
-    assert r.exit_code == 1 and "Error:" in r.output, r.output
+    assert r.exit_code == 1 and "must be a mapping" in r.output, r.output
     assert not r.exception or isinstance(r.exception, SystemExit)
 
 

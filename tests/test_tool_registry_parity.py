@@ -32,10 +32,10 @@ import click
 
 import autogis
 from autogis.adapters import cli
-from tests.cli_source import cli_source
 from autogis.adapters.gui.reachability import UNREACHABLE
 from autogis.runtime.capabilities import (
     _REGISTRY_SEED, RUNTIME_CLASSES, TOOLS, Runtime)
+from tests.cli_source import cli_source
 
 PYT_PATH = Path(autogis.__file__).parent / "adapters" / "toolbox.pyt"
 ROADMAP_PATH = Path(__file__).resolve().parents[1] / "docs" / \

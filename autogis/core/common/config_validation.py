@@ -25,7 +25,7 @@ KNOWN_SHEET_DATA_TYPES = {
 # Informational site keys: not load-blocking (ADR-0135), but still reported
 # here so `validate-config` stays the arcpy-free place an operator learns a
 # site config is incomplete. `coordinate_system` is the load-bearing case --
-# it IS consumed (adapters/cli.py build-fieldmaps), and its absence otherwise
+# it IS consumed (adapters/cli build-fieldmaps), and its absence otherwise
 # only surfaces as an `unknown_crs` warning inside provision_fieldmaps_layers,
 # which is an arcpy-only LOCAL path a headless operator never reaches.
 SITE_RECOMMENDED = ["project_number", "address", "city", "state",

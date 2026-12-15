@@ -361,8 +361,10 @@ def test_selecting_command_rebuilds_form(qapp):
 
 def test_xor_group_field_gets_required_marker(qapp):
     win = MainWindow()
+    # Any form with a flag in an xor pair; don't depend on which command
+    # introspect_cli() happens to register first.
     form = next(f for f in win._forms.values()
-               if any(fld.xor_group for fld in f.fields))
+               if any(fld.xor_group and fld.kind == "flag" for fld in f.fields))
     win._command_box.setCurrentText(form.label)
     # pick the checkbox side of the xor pair -- its widget is added directly
     # (not wrapped in a Browse-button row), so labelForField resolves it.

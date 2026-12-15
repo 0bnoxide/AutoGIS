@@ -1,7 +1,7 @@
 """Click-command -> form-field introspection for the unified GUI adapter.
 
 Walks the ``autogis`` Click command tree (root group in
-``autogis/adapters/cli.py``) and produces, for every leaf command, a
+the ``autogis/adapters/cli`` package) and produces, for every leaf command, a
 :class:`CommandForm` holding plain-data :class:`FormField` descriptors a GUI
 can render a form from. Depends on ``click`` only — no GUI toolkit, no arcpy
 (ADR-0052; the toolkit arrives in a later task per ADR-0050).

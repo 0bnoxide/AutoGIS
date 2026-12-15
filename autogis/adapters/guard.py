@@ -8,7 +8,7 @@ exception: per ADR-0006, several of tools 2-8 (``import-gdb``,
 actually execute via the CLI, even with arcpy present -- the ``.pyt`` is their
 primary UI by design, not a headless-only fallback. The redirect is *per
 command*, not uniform across 2-8: ``validate-db``, for instance, guards and
-then executes directly in the CLI (``cli.py``'s ``validate_db_cmd``). See the
+then executes directly in the CLI (``cli/qa.py``'s ``validate_db_cmd``). See the
 README's Runtime Matrix for the per-command breakdown.
 ``require_runtime(name)`` is the single gate: it consults the capability
 registry (``runtime.capabilities.requires_arcpy``) and, for a LOCAL tool with

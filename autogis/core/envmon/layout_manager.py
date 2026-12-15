@@ -280,7 +280,7 @@ def load_layout_text_yaml(path: Path) -> Dict[str, str]:
         # accepted forms; a wrong *character* escaped as a raw ParserError
         # traceback out of `envmon update-layout-text` (#474). One file, one
         # class of mistake, one kind of answer -- the trust-boundary
-        # convention _load_json_option sets in cli.py.
+        # convention _load_json_option sets in cli/_shared.py.
         raise ValueError(
             f"Could not parse values YAML {path}: {exc}") from None
     if isinstance(raw, list):
