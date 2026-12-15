@@ -42,10 +42,11 @@ def test_python_dash_m_runs_the_cli():
     assert "build-conc-surface" in out.stdout
 
 
-def test_top_level_commands_keep_their_order():
-    # introspect_cli() lists forms in registration order (the GUI picker
-    # sorts them itself).
-    assert list(cli.autogis.commands) == ["harvest", "handoff", "envmon", "agol"]
+def test_top_level_commands_are_unchanged():
+    # Registration order follows the domain modules' import order (handoff
+    # now registers from cartography.py before harvest). --help and the GUI
+    # picker sort, so only the set matters (ADR-0143 amendment).
+    assert sorted(cli.autogis.commands) == ["agol", "envmon", "handoff", "harvest"]
 
 
 def test_moved_groups_still_record_runs():

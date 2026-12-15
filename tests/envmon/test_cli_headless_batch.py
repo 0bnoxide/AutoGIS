@@ -877,7 +877,7 @@ def test_build_dashboard_data_mart_passes_export_dir(tmp_path, monkeypatch):
             tables_updated=["Dash_SiteStatus"],
             row_counts={"Dash_SiteStatus": 1})
 
-    monkeypatch.setattr("autogis.adapters.cli._guard", lambda _name: None)
+    monkeypatch.setattr("autogis.adapters.cli.analysis._guard", lambda _name: None)
     monkeypatch.setattr(
         "autogis.core.envmon.dashboard_data_mart.build_dashboard_data_mart",
         fake_builder)

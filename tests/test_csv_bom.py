@@ -3,7 +3,7 @@ import re
 from pathlib import Path
 
 import autogis
-from autogis.adapters.cli import _read_csv_rows, _read_id_list
+from autogis.adapters.cli._shared import _read_csv_rows, _read_id_list
 from autogis.core.envmon.batch_workbook_importer import read_manifest_csv
 from autogis.core.envmon.import_boring_logs import parse_boring_locations_csv
 
