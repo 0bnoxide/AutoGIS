@@ -97,6 +97,13 @@ domain moves in S7b-e can be pure moves.
   unchanged once sorted. A test that needs one particular command picks it
   by name; a shape filter that several commands pass is fine only when any
   match proves the same thing.
+- From S7e all eight domain modules exist and `__init__.py` holds no
+  commands. It imports the domain modules (which registers their commands),
+  attaches `envmon` and `agol` to `autogis`, and keeps the names callers use
+  from the package path: `harvest_cmd` and `run` (the `autogis-harvest`
+  console script names `autogis.adapters.cli:harvest_cmd`), `main`, the
+  groups, a few `_shared` helpers, and `os`, `uuid` and `Path`, which tests
+  reach through the package to patch the shared objects.
 
 ## Alternatives considered
 

@@ -341,3 +341,4 @@ def test_cli_publish_layer_builds_config(monkeypatch, tmp_path):
 def test_cli_publish_layer_failure_exits_1(monkeypatch, tmp_path):
     result, _ = _run_publish_cli(monkeypatch, tmp_path, None)
     assert result.exit_code == 1
+    assert "fake publish ran" in result.output  # the fake, not a real failure
