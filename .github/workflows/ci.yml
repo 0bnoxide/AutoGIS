@@ -49,8 +49,9 @@ jobs:
     # (C:\ path fixtures, PowerShell + Windows-path coordination logic) and the
     # suite is demonstrably green there — ubuntu would be an unverified OS change.
     # arcpy/arcgis stay uninstalled: core/ and adapters/ import without them by
-    # invariant, and those extras are Pro-conda-only anyway. gui + real-file
-    # tests self-skip (pytest.importorskip("PySide6"), skipif not path.exists()).
+    # invariant, and those extras are Pro-conda-only anyway. The gui extra IS
+    # installed (G1) so the PySide6 widget tests run headless on Qt's offscreen
+    # platform; real-file tests still self-skip (skipif not path.exists()).
     runs-on: windows-2022
     # Bound the job well under GitHub's 360-min ceiling. Without this a hung
     # step ran to that ceiling on PR #464 and reported a *passing* suite as
@@ -65,9 +66,9 @@ jobs:
         with:
           python-version: "3.11"   # matches ArcGIS Pro 3.6 bundled Python
           cache: pip
-      - name: Install (arcpy-free dev and MSL raster extras)
-        # Run the real raster tests rather than silently skipping the optional backend.
-        run: python -m pip install -e ".[dev,msl]" pytest-xdist
+      - name: Install (arcpy-free dev, MSL raster and GUI extras)
+        # Run the real raster and PySide6 tests rather than silently skipping the optional backends.
+        run: python -m pip install -e ".[dev,msl,gui]" pytest-xdist
       - name: Installed wheel smoke (base dependencies)
         timeout-minutes: 8
         run: python -I tests/smoke_wheel_install.py
@@ -75,6 +76,7 @@ jobs:
         env:
           # repo-root on the path so gui-executor subprocess tests import autogis
           PYTHONPATH: ${{ github.workspace }}
+          QT_QPA_PLATFORM: offscreen   # headless Qt for the GUI tests
         run: python -m pytest -q -n auto --durations=20 --cov=autogis --cov-report=xml
       # The one script that has a self-check gets it run (#465 item 4). Git
       # Bash ships on windows-2022; shell: bash resolves it explicitly.
@@ -116,9 +118,10 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-      - name: Install (arcpy-free dev and MSL raster extras)
-        run: python -m pip install -e ".[dev,msl]" pytest-xdist
+      - name: Install (arcpy-free dev, MSL raster and GUI extras)
+        run: python -m pip install -e ".[dev,msl,gui]" pytest-xdist
       - name: Run test suite
         env:
           PYTHONPATH: ${{ github.workspace }}
+          QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q -n auto --durations=20
