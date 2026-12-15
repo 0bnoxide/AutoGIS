@@ -83,7 +83,12 @@ domain moves in S7b-e can be pure moves.
   effect of registering its commands, in place of the moved code.
 - `tests/test_cli_package.py` checks that every command in a domain module
   has that module's registry domain and that domain modules import only
-  `_shared` from the package.
+  `_shared` from the package; once a domain's module exists, every
+  command of that domain must live in it.
+- Importing a submodule binds it as a package attribute (`cli.intake`,
+  `cli.qa`) whatever name the import uses. So inside `__init__.py` a
+  command body that reads a bare global `qa` gets the module; command
+  bodies bind their `QACollector` as a local `qa`, which shadows it.
 - Commands register in a different order than before (domain module by
   domain module). Nothing user-visible depends on it: the GUI picker sorts,
   and the click tree and `--help` output are unchanged once sorted.

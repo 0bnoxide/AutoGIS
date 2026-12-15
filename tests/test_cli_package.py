@@ -93,7 +93,10 @@ def _registered_commands():
 
 
 def test_each_command_lives_in_its_registry_domain_module():
+    # Once a domain's module exists, every command of that domain lives in
+    # it: none is left behind in __init__ and none sits in another domain.
     from autogis.runtime.capabilities import TOOL_REGISTRY
+    from tests.cli_source import CLI_DIR
 
     domain = {t.command: t.domain for t in TOOL_REGISTRY}
     domain.update({"harvest": "field", "handoff": "cartography"})
@@ -101,16 +104,19 @@ def test_each_command_lives_in_its_registry_domain_module():
     wrong = []
     for key, module in _registered_commands():
         sub = module[len(prefix):] if module.startswith(prefix) else module
-        if sub in DOMAIN_MODULES.values():
-            expected = DOMAIN_MODULES[domain[key]]
+        expected = DOMAIN_MODULES.get(domain.get(key))
+        if expected is None:
+            wrong.append((key, sub, "no TOOL_REGISTRY domain"))
+        elif (CLI_DIR / f"{expected}.py").exists() or sub in DOMAIN_MODULES.values():
             if sub != expected:
                 wrong.append((key, sub, expected))
-    assert not wrong, f"commands in the wrong domain module: {wrong}"
+    assert not wrong, f"commands outside their domain module: {wrong}"
 
 
 def test_domain_modules_import_only_shared_from_the_package():
     # A domain module that imported __init__ or a sibling would bring back
     # the import cycle and the cross-domain coupling the split removes.
+    allowed = "autogis.adapters.cli._shared"
     for path in sorted(Path(cli.__file__).parent.glob("*.py")):
         if path.stem not in DOMAIN_MODULES.values():
             continue
@@ -119,4 +125,8 @@ def test_domain_modules_import_only_shared_from_the_package():
                 mod = node.module or ""
                 assert node.level == 0, path.name
                 if mod.startswith("autogis.adapters.cli"):
-                    assert mod == "autogis.adapters.cli._shared", (path.name, mod)
+                    assert mod == allowed, (path.name, mod)
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith("autogis.adapters.cli"):
+                        assert alias.name == allowed, (path.name, alias.name)

@@ -2,7 +2,7 @@
 LOCAL tools that only redirect to the .pyt (never execute via the CLI even
 with arcpy present), so the window can grey them out instead of offering a
 button that always HALTs. Drift guard: every label must be a real command,
-and every redirect-only body in cli.py must have an entry."""
+and every redirect-only body in the CLI package must have an entry."""
 
 import ast
 
@@ -54,7 +54,7 @@ def _command_labels(tree: ast.Module) -> list[tuple[str, ast.FunctionDef]]:
 
 
 def _unconditional_pyt_redirects(tree: ast.Module | None = None) -> dict[str, int]:
-    """Command label -> line, for every cli.py body that *always* redirects.
+    """Command label -> line, for every CLI command body that *always* redirects.
 
     A class-1 body guards, then raises "use the .pyt" with nothing gating the
     raise. A raise nested under an `if` is a hybrid leg (reconcile-locations'
@@ -70,7 +70,7 @@ def _unconditional_pyt_redirects(tree: ast.Module | None = None) -> dict[str, in
         # ponytail: any `return` counts as a headless leg; a dead return
         # after an unconditional raise -- or a return inside a nested def
         # (ast.walk descends into them) -- would false-pass. No such shape
-        # exists in cli.py, revisit if one appears.
+        # exists in the CLI package, revisit if one appears.
         if any(isinstance(s, ast.Return) for s in ast.walk(node)):
             continue
         gated = {id(r) for branch in ast.walk(node)
@@ -90,13 +90,13 @@ def test_every_redirect_only_command_is_marked_unreachable():
     # so the GUI offered buttons that always HALT. The sibling tests below are
     # hardcoded allowlists -- they pin what is already known and stay green when
     # a *new* redirect-only command is added, which is exactly how that shipped.
-    # This one derives the set from cli.py instead, so the next one fails here.
+    # This one derives the set from the CLI package instead, so the next one fails here.
     missing = {label: line for label, line in _unconditional_pyt_redirects().items()
                if label not in UNREACHABLE}
     assert not missing, (
-        "cli.py bodies redirect to the .pyt unconditionally but have no "
+        "CLI command bodies redirect to the .pyt unconditionally but have no "
         f"reachability.UNREACHABLE entry, so the GUI would offer an "
-        f"always-HALT button: {missing} (label -> cli.py line)")
+        f"always-HALT button: {missing} (label -> CLI source line)")
 
 
 def test_redirect_detector_separates_conditional_and_docstring_mentions():
@@ -109,7 +109,7 @@ def test_redirect_detector_separates_conditional_and_docstring_mentions():
 
 
 def test_detector_handles_nested_groups_and_early_return_hybrids():
-    # Pins the two shapes cli.py doesn't have yet (codex P2s on PR #404): a
+    # Pins the two shapes the CLI doesn't have yet (codex P2s on PR #404): a
     # redirect-only leaf under a nested group must derive the GUI label
     # ("envmon coc x", not "coc_group x"), and an early-return hybrid
     # (`if dry_run: ...; return` then a top-level redirect) must not be

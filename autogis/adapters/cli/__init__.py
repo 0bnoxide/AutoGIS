@@ -3,7 +3,8 @@
 
 Shared plumbing lives in :mod:`autogis.adapters.cli._shared`. Commands
 live in one module per tool-registry domain (``intake``, ``qa``, ...);
-this module holds the ones slices S7c-e have not moved yet (ADR-0143). ``python -m autogis.adapters.cli`` runs :mod:`.__main__`."""
+this module holds the ones slices S7c-e have not moved yet (ADR-0143).
+``python -m autogis.adapters.cli`` runs :mod:`.__main__`."""
 
 import contextlib
 import csv
@@ -47,12 +48,12 @@ from autogis.adapters.cli._shared import (
     _windows_bad_name_part,
     _write_qa_report,
     agol,
+    RecordingCommand,
+    RecordingGroup,
     autogis,
     connection_profile_option,
     envmon,
     qa_report_options,
-    RecordingCommand,
-    RecordingGroup,
 )
 from autogis.adapters.cli import (  # noqa: F401 -- importing registers their commands
     intake,
