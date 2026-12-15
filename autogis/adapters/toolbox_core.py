@@ -9,16 +9,17 @@ Single validation source (MERGE_PLAN §2): construct AND validate the same
 ``HarvestConfig`` dataclass the CLI uses, including the url-XOR-item_id
 invariant — enforced here at build time, not deferred to ``layer_ref()``.
 
-Today this module covers only the harvester (``build_harvest_config`` /
-``run_harvest``); the ten envmon ``.pyt`` tools still marshal parameters
-inline in their own ``execute()`` bodies, which is fine while that logic
-stays a thin pass-through to a core function. When an envmon tool's
-``execute()`` grows beyond a pass-through (branching, multi-step
-orchestration, error handling that isn't just "call core, print QA") --
-e.g. ``FullPipeline``, ``toolbox.pyt`` -- move its marshalling into this
-module per the harvester's pattern, so it becomes unit-testable outside
-Pro instead of only discoverable by running the tool inside ArcGIS Pro.
-See issue #108 / the fable-architecture-review finding M2.
+The harvester (``build_harvest_config`` / ``run_harvest``) lives here, and
+so do the bodies of the six longest ``.pyt`` tools (``run_export_figures``,
+``run_full_pipeline``, ``run_build_cad_package``, ``run_transform_landxml``,
+``run_download_opentopo_dem``, ``run_download_msl_dem``; slice S9, ADR-0145):
+the ``.pyt`` passes its parameters, messages and own ``arcpy`` module in. The
+other envmon tools still marshal inline because their ``execute()`` is a thin
+pass-through to a core function. When one grows beyond that (branching,
+multi-step orchestration, error handling that isn't just "call core, print
+QA"), move it here the same way, so it is unit-testable outside Pro instead of
+only discoverable by running the tool inside ArcGIS Pro. See issue #108 / the
+fable-architecture-review finding M2.
 """
 import json
 import math
@@ -30,6 +31,10 @@ from functools import wraps
 from pathlib import Path
 
 from autogis.core.harvest.models import HarvestConfig, AttachmentResult
+from autogis.core.common.config import (
+    FigureSpec, ParserProfile, SiteConfig, load_analyte_dictionary,
+)
+from autogis.core.common.qa import QACollector
 
 
 ELEVATION_CONVERSIONS = {
@@ -713,3 +718,374 @@ def process_msl_dem_arcpy(arcpy_module,sources,aoi,out_path,*,output_crs=None,re
             {'operation':'horizontal_transformations','selected_by':'Esri overlap/accuracy rank','transformations':transformations},
             {'operation':'unit_conversion','scale_factors':compatibility['scale_factors'],'vertical_transformation':False}],
         'warnings':warnings,'backend':'ArcPy'}
+
+
+def emit_qa(messages, qa: QACollector):
+    """Send each QA record to the Pro messages object at its severity."""
+    for rec in qa.records:
+        line = f"[{rec.severity}] {rec.category}: {rec.message}"
+        if rec.severity in ("ERROR", "CRITICAL"):
+            messages.addErrorMessage(line)
+        elif rec.severity == "WARNING":
+            messages.addWarningMessage(line)
+        else:
+            messages.addMessage(line)
+
+
+# --- .pyt execute bodies (S9) --------------------------------------------
+# Moved verbatim from toolbox.pyt so they import and test without arcpy; the
+# .pyt passes its own arcpy module in. Calls are unchanged (ADR-0077).
+
+def run_export_figures(parameters, messages):
+    """Tool 6 body: prepare the figure .aprx, export its layouts, register them."""
+    from autogis.adapters.guard import require_runtime
+    require_runtime("export-figures")
+    from autogis.core.envmon.export_figures import (
+        export_layouts, register_exports,
+    )
+    from autogis.core.envmon.layout_manager import prepare_figure_aprx
+    qa = QACollector()
+    p = {q.name: q for q in parameters}
+    gdb = Path(p["gdb"].valueAsText)
+    site = SiteConfig.load(Path(p["site_config"].valueAsText))
+    spec = FigureSpec.load(Path(p["figure_spec"].valueAsText))
+    ev = p["event_date"].valueAsText
+    export_dir = Path(p["export_dir"].valueAsText)
+
+    template = Path(spec.get("template_aprx") or spec.get("aprx_template") or "")
+    if not template.is_absolute():
+        template = Path(p["figure_spec"].valueAsText).parent / template
+    work, layout_names = prepare_figure_aprx(
+        template, export_dir / "_working",
+        f"{site.site_id}_{spec.figure_spec_id}_{ev}",
+        gdb, site.site_id, ev, spec, qa,
+        layout_text=site.get("default_layout_text", {}))
+
+    written = export_layouts(
+        work, export_dir,
+        spec.get("output_filename_pattern",
+                     "{site_id}_{figure_number}_{event_date}"),
+        {"site_id": site.site_id, "event_date": ev,
+         "figure_number": spec.get("figure_number", "Fig"),
+         "figure_spec_id": spec.figure_spec_id},
+        qa,
+        layout_names=layout_names,
+        formats=[f.strip() for f in
+                 (p["formats"].valueAsText or "PDF").split(";")],
+        dpi=int(p["dpi"].value or 300),
+        required_layers=spec.get("required_layers", []),
+        dry_run=bool(p["dry_run"].value),
+    )
+    register_exports(gdb, written, site.site_id, ev,
+                     spec.figure_spec_id, qa)
+    for w in written:
+        messages.addMessage(f"Exported {w}")
+    emit_qa(messages, qa)
+
+def run_full_pipeline(parameters, messages):
+    """Tool 7 body: import, then per figure spec the current event, callouts and
+    optional DRAFT contours, halting if import QA fails."""
+    from autogis.adapters.guard import require_runtime
+    require_runtime("full-pipeline")
+    from autogis.core.envmon.import_to_gdb import run_import
+    from autogis.core.envmon.build_current_event import (
+        build_current_event_wide,
+    )
+    from autogis.core.envmon.build_figure_dataset import (
+        generate_callout_features,
+    )
+    from autogis.core.envmon.groundwater_contours import (
+        build_groundwater_contours,
+    )
+    p = {q.name: q for q in parameters}
+    gdb = Path(p["gdb"].valueAsText)
+    site = SiteConfig.load(Path(p["site_config"].valueAsText))
+    profile = ParserProfile.load(Path(p["parser_profile"].valueAsText))
+    adict_path = Path(p["analyte_dictionary"].valueAsText)
+    adict = load_analyte_dictionary(adict_path)
+    ev = p["event_date"].valueAsText
+
+    summary = run_import(
+        workbook=Path(p["workbook"].valueAsText), gdb=gdb,
+        site_config=site, profile=profile,
+        analyte_dictionary_path=adict_path,
+        screening_levels_path=Path(p["screening_levels"].valueAsText),
+        qa_output_dir=Path(p["qa_output_dir"].valueAsText),
+        mode=p["import_mode"].valueAsText, event_date=ev,
+    )
+    messages.addMessage(f"Import: {json.dumps(summary, default=str)}")
+    if summary["qa_status"] == "FAIL":
+        messages.addErrorMessage(
+            "Pipeline halted: import QA failed. Review qa_output and "
+            "re-run, or use Tool 2 with the error override after review.")
+        return
+
+    for spec_path in (p["figure_specs"].valueAsText or "").split(";"):
+        spec = FigureSpec.load(Path(spec_path.strip()))
+        qa = QACollector()
+        wide = build_current_event_wide(gdb, site.site_id, spec, adict, qa,
+                                        event_date=ev)
+        generate_callout_features(
+            gdb, site.site_id, spec, wide, adict, qa, event_date=ev,
+            map_type=spec.get("map_type", "GW_ANALYTICAL"),
+            map_units=site.get("map_units", "feet"),
+        )
+        if bool(p["build_contours"].value) and \
+                spec.get("map_type") == "GW_POTENTIOMETRIC":
+            build_groundwater_contours(
+                gdb, site.site_id, ev, qa,
+                **spec_contour_kwargs(spec))
+        emit_qa(messages, qa)
+    messages.addMessage(
+        "Pipeline data stages complete. Run Tool 6 per figure spec to "
+        "export (kept separate so layouts can be reviewed first).")
+
+def run_build_cad_package(arcpy_module, parameters, messages):
+    """BuildCADExportPackage body: validate the mapping and CRS, refuse an
+    unverifiable or conflicting projection, then Export To CAD."""
+    from autogis.core.common.landxml import parse_epsg
+    from autogis.core.envmon.cad_layer_map import (
+        find_prj_conflicts, load_cad_mapping, resolve_cad_plan,
+        write_mapping_report, write_projection_note,
+    )
+    p = {q.name: q for q in parameters}
+    raw_layers = p["layers"].valueAsText or ""
+    layer_paths = [tok.strip().strip("'\"") for tok in raw_layers.split(";") if tok.strip()]
+    layer_names = [arcpy_module.Describe(lp).name for lp in layer_paths]
+    mapping_config = load_cad_mapping(Path(p["mapping"].valueAsText))
+    crs = p["crs"].valueAsText
+
+    plan = resolve_cad_plan(layer_names, mapping_config, crs=crs)
+    emit_qa(messages, plan.qa)
+    if plan.qa.has_blocking():
+        return
+
+    # ExportCAD writes each layer's SOURCE coordinates unchanged (no
+    # output-CRS parameter, no reprojection) — a requested CRS that
+    # doesn't match a layer would yield CAD in one CRS with a sidecar
+    # claiming another (PR #246 review). Block on any mismatch.
+    epsg = parse_epsg(crs)
+    if epsg is None:
+        messages.addErrorMessage(
+            f"CRS {crs!r} is not an EPSG code (e.g. EPSG:2256), so the "
+            "input layers' coordinate systems cannot be validated "
+            "against it. Export To CAD keeps each layer's source CRS; "
+            "refusing to export with an unverifiable claim.")
+        return
+    mismatched = [
+        f"{name} (EPSG:{code or 'unknown'})"
+        for name, code in (
+            (lp, getattr(arcpy_module.Describe(lp).spatialReference,
+                         "factoryCode", 0) or 0)
+            for lp in layer_paths)
+        if code != epsg]
+    if mismatched:
+        messages.addErrorMessage(
+            "Export To CAD exports source coordinates unchanged (no "
+            f"reprojection); these layers do not match EPSG:{epsg}: "
+            + "; ".join(mismatched)
+            + ". Project them first or pass their actual CRS.")
+        return
+
+    # An associated projection or world file (<stem>.prj/.wld, or a
+    # folder-wide esri_cad.prj/.wld / *.uprj / *.uwld) makes Export To
+    # CAD project/transform the output while projection_note.txt still
+    # claims the source EPSG (issue #238). Refuse rather than
+    # parse/compare their contents.
+    output_file = p["output_file"].valueAsText
+    prj_conflicts = find_prj_conflicts(Path(output_file))
+    if prj_conflicts:
+        messages.addErrorMessage(
+            "Associated CAD projection/world file(s) would move the "
+            "exported coordinates away from the source CRS: "
+            + "; ".join(str(f) for f in prj_conflicts)
+            + ". Remove them or export to a clean folder.")
+        return
+
+    export_dir = Path(p["export_dir"].valueAsText)
+    write_projection_note(crs, export_dir / "projection_note.txt")
+    report_path = write_mapping_report(plan, export_dir / "mapping_report.csv")
+
+    output_type = p["output_type"].valueAsText or "DWG_R2018"
+    with staged_cad_layers(
+            arcpy_module, layer_paths, plan.mappings) as staged_layers:
+        # Pin the Output Coordinate System environment to the validated
+        # source EPSG so an ambient env setting can't silently reproject
+        # the export (Export To CAD honors that environment; issue #238).
+        with arcpy_module.EnvManager(
+                outputCoordinateSystem=arcpy_module.SpatialReference(epsg)):
+            arcpy_module.conversion.ExportCAD(
+                staged_layers, output_type, output_file)
+
+    messages.addMessage(f"Exported {len(layer_paths)} layer(s) -> {output_file} ({output_type}).")
+    messages.addMessage(f"Mapping report -> {report_path}")
+    messages.addMessage("Applied mapped CAD layer names/properties to the exported file.")
+
+def run_transform_landxml(parameters, messages):
+    """TransformLandXMLSurface body: reproject a LandXML surface and report the
+    coordinate operation used."""
+    from autogis.core.envmon.landxml_transform import (
+        transform_landxml_surface)
+
+    p = {q.name: q for q in parameters}
+    try:
+        result = transform_landxml_surface(
+            Path(p["input_xml"].valueAsText),
+            Path(p["output_file"].valueAsText),
+            source_crs=p["source_crs"].valueAsText,
+            target_crs=p["target_crs"].valueAsText,
+            source_unit=p["source_unit"].valueAsText or None,
+            target_unit=p["target_unit"].valueAsText or None,
+            source_z_unit=p["source_z_unit"].valueAsText or None,
+            geographic_transformation=(
+                p["geographic_transformation"].valueAsText or None),
+            z_scale=(
+                float(p["z_scale"].valueAsText)
+                if p["z_scale"].valueAsText else None),
+            surface_name=p["surface_name"].valueAsText or "",
+            output_surface_name=p["output_surface_name"].valueAsText or "",
+            override_source_metadata=bool(
+                p["override_source_metadata"].value),
+            overwrite=bool(p["overwrite"].value),
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        messages.addErrorMessage(str(exc))
+        return
+    messages.addMessage(
+        f"{result.surface_name}: {result.point_count} points / "
+        f"{result.face_count} faces; {result.source_crs} "
+        f"({result.source_unit}) -> {result.target_crs} "
+        f"({result.target_unit}); Z "
+        f"{result.source_z_unit or 'unspecified'} -> "
+        f"{result.target_unit} x {result.z_scale:.15g} "
+        f"({result.z_scale_mode})")
+    operation_id = (
+        f" [{result.operation_authority}:{result.operation_code}]"
+        if result.operation_authority and result.operation_code else "")
+    accuracy = (
+        f"; accuracy {result.operation_accuracy:g} m"
+        if result.operation_accuracy is not None else "")
+    messages.addMessage(
+        f"Coordinate operation: {result.operation_name}{operation_id}"
+        f"{accuracy}")
+    messages.addMessage(f"LandXML surface -> {result.output_path}")
+
+def run_download_opentopo_dem(arcpy_module, parameters, messages, resolve_aoi):
+    """DownloadOpenTopoDEM body. ``resolve_aoi(source, p)`` is the tool's own
+    AOI resolver (it needs the tool's Pro-side helpers) and returns a WGS84
+    bbox or raises ValueError."""
+    from autogis.core.envmon.opentopo import download_dem
+    p = {q.name: q for q in parameters}
+    try:
+        bbox = resolve_aoi(
+            p["aoi_source"].valueAsText or "Active map extent", p)
+    except ValueError as err:
+        messages.addErrorMessage(str(err))
+        return
+
+    out = Path(p["out_raster"].valueAsText)
+    try:
+        # overwrite=True: Pro's own output-parameter overwrite handling
+        # already fronts this tool; the CLI keeps the strict guard.
+        result = download_dem(
+            p["dataset"].valueAsText, bbox=bbox, out_path=out,
+            api_key=p["api_key"].valueAsText or None, overwrite=True)
+    except (ValueError, RuntimeError, OSError) as err:
+        messages.addErrorMessage(str(err))
+        return
+    emit_qa(messages, result.qa)
+    if not result.bytes_written:
+        return
+    out = result.out_path
+    p["out_raster"].value = str(out)
+    messages.addMessage(
+        f"Wrote {result.out_path} ({result.bytes_written:,} bytes) + "
+        f"provenance sidecar {result.out_path.name}.json")
+
+    aprx = arcpy_module.mp.ArcGISProject("CURRENT")
+    active_map = aprx.activeMap
+    add_path = result.out_path
+    if bool(p["reproject"].value) and active_map is not None:
+        map_sr = active_map.spatialReference
+        projected = out.with_name(
+            f"{out.stem}_epsg{map_sr.factoryCode or 'map'}{out.suffix}")
+        # BILINEAR (not the ProjectRaster NEAREST default) — a DEM is
+        # continuous elevation; nearest-neighbour resampling stair-steps it.
+        arcpy_module.management.ProjectRaster(
+            str(out), str(projected), map_sr, "BILINEAR")
+        add_path = projected
+        messages.addMessage(f"Reprojected to {map_sr.name}: {projected}")
+    if bool(p["convert_elevation"].value):
+        conversion = (p["elevation_conversion"].valueAsText
+                      or "Meters to international feet")
+        try:
+            add_path = convert_raster_elevation_units(
+                arcpy_module, add_path, conversion)
+        except ValueError as err:
+            messages.addErrorMessage(str(err))
+            return
+        messages.addMessage(
+            f"Converted elevation values ({conversion}): {add_path}")
+        messages.addWarningMessage(
+            "Elevation conversion changed raster cell values only; "
+            "verify the output vertical coordinate system metadata.")
+    if bool(p["add_to_map"].value) and active_map is not None:
+        layer = active_map.addDataFromPath(str(add_path))
+        view = aprx.activeView
+        zoomed = view is not None and hasattr(view, "camera")
+        if zoomed:
+            view.camera.setExtent(view.getLayerExtent(layer))
+        messages.addMessage(
+            f"Added {add_path} to map '{active_map.name}'"
+            + (" and zoomed to it." if zoomed else "."))
+
+def run_download_msl_dem(arcpy_module, parameters, messages):
+    """DownloadMSLDEM body: resolve the AOI and output CRS, download and
+    process the HFDEM archives, optionally add the result to the map."""
+    from autogis.core.envmon.msl_lidar import run_msl_download
+    p = {q.name: q for q in parameters}
+    try:
+        aoi = resolve_msl_arcpy_aoi(arcpy_module, p["aoi_source"].valueAsText,
+            layer=p["aoi_layer"].value, bbox=p["manual_bbox"].valueAsText)
+        aprx = arcpy_module.mp.ArcGISProject("CURRENT")
+        output_crs = p["output_crs"].valueAsText or None
+        if bool(p["reproject"].value):
+            if aprx.activeMap is None:
+                raise ValueError("Open an active map before requesting its CRS")
+            output_crs = aprx.activeMap.spatialReference.exportToString()
+        if output_crs:
+            msl_arcpy_output_sr(arcpy_module, output_crs)
+        if not bool(p["preview"].value) and p["z_units"].valueAsText not in (None, "native"):
+            if not any(arcpy_module.CheckExtension(code) == "Available" for code in ("Spatial", "ImageAnalyst")):
+                raise ValueError("Elevation conversion requires Spatial Analyst or Image Analyst; choose native units or headless autogis[msl]")
+        def processor(sources, geometry, out, **options):
+            return process_msl_dem_arcpy(arcpy_module, sources, geometry, out, **options)
+        last = [-1]
+        def progress(done, total):
+            step = done // (10 * 1024 ** 2)
+            if step != last[0]:
+                last[0] = step
+                messages.addMessage(f"Downloaded {done:,} / {total if total is not None else 'unknown'} bytes")
+        result = run_msl_download(geometry=aoi, out_path=p["out_raster"].valueAsText,
+            projects=[name.strip().strip("'") for name in (p["projects"].valueAsText or "").split(";") if name.strip()],
+            cache_dir=p["cache_dir"].valueAsText or None,
+            product=p["product"].valueAsText or "HFDEM", dry_run=bool(p["preview"].value),
+            overwrite=bool(p["overwrite"].value), allow_large_download=bool(p["allow_large_download"].value),
+            threshold_bytes=float(p["large_download_gib"].value or 1) * 1024 ** 3,
+            output_crs=output_crs, resolution=float(p["output_resolution"].value) if p["output_resolution"].value is not None else None,
+            z_units=p["z_units"].valueAsText or "native", processor=processor, on_progress=progress)
+        if bool(p["preview"].value):
+            messages.addMessage(json.dumps(result.plan.to_dict(), indent=2))
+            messages.addMessage("Preview only: no downloads or files written.")
+            return
+        emit_qa(messages, result.qa)
+        p["out_raster"].value = str(result.out_path)
+        messages.addMessage(f"Wrote {result.out_path} and provenance .json sidecar")
+        if bool(p["add_to_map"].value) and aprx.activeMap is not None:
+            layer = aprx.activeMap.addDataFromPath(str(result.out_path))
+            view = aprx.activeView
+            if view is not None and hasattr(view, "getLayerExtent") and view.map.URI == aprx.activeMap.URI:
+                view.camera.setExtent(view.getLayerExtent(layer, False, False))
+    except (ValueError, RuntimeError, OSError) as exc:
+        messages.addErrorMessage(str(exc))
+        raise

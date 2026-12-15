@@ -18,6 +18,7 @@ from autogis.core.common.qa import QACollector, SEV_ERROR, SEV_INFO
 from autogis.core.harvest.models import AttachmentResult, RunSummary
 
 PYT = pathlib.Path(autogis.__file__).parent / "adapters" / "toolbox.pyt"
+CORE = pathlib.Path(toolbox_core.__file__)
 
 
 # --------------------------------------------------------------- #431 harvest
@@ -140,6 +141,19 @@ def _tool_classes():
                     for m in c.body)]
 
 
+def _core_bodies(cls: ast.ClassDef) -> list[ast.FunctionDef]:
+    """The ``toolbox_core.run_*`` functions a tool's execute() hands off to
+    (S9 moved the long bodies there), so their reads count as the tool's."""
+    names = {n.func.attr for n in ast.walk(cls)
+             if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+             and isinstance(n.func.value, ast.Name)
+             and n.func.value.id == "toolbox_core"
+             and n.func.attr.startswith("run_")}
+    core = ast.parse(CORE.read_text(encoding="utf-8"), filename=str(CORE))
+    return [f for f in core.body
+            if isinstance(f, ast.FunctionDef) and f.name in names]
+
+
 def _uses_named_lookup(cls: ast.ClassDef) -> bool:
     """True for the `p = {q.name: q for q in parameters}` idiom.
 
@@ -147,7 +161,8 @@ def _uses_named_lookup(cls: ast.ClassDef) -> bool:
     appears there, so they cannot be checked this way and are skipped rather
     than reported as false positives.
     """
-    return any(isinstance(n, ast.DictComp) for n in ast.walk(cls))
+    return any(isinstance(n, ast.DictComp)
+               for node in (cls, *_core_bodies(cls)) for n in ast.walk(node))
 
 
 def test_no_pyt_tool_declares_a_parameter_its_body_never_reads():
@@ -170,7 +185,9 @@ def test_no_pyt_tool_declares_a_parameter_its_body_never_reads():
         # excluding it by node identity is what makes "referenced elsewhere"
         # mean something (otherwise every parameter references itself and
         # this assertion can never fail).
-        referenced = {n.value for n in ast.walk(cls)
+        referenced = {n.value
+                      for scope in (cls, *_core_bodies(cls))
+                      for n in ast.walk(scope)
                       if isinstance(n, ast.Constant)
                       and isinstance(n.value, str)
                       and id(n) not in declaration_nodes}
@@ -189,7 +206,7 @@ def test_no_pyt_tool_declares_a_parameter_its_body_never_reads():
 # and because EVERY .pyt tool class has an `execute`, so matching on the
 # function name alone would sweep in all of them.
 _FIGURE_SPEC_SCOPES = {
-    ("toolbox.pyt", "ExportFigures", "execute"),
+    ("toolbox_core.py", None, "run_export_figures"),   # ExportFigures (S9)
     ("cli", None, "gen_map_series_cmd"),   # any module of the CLI package
     ("layout_manager.py", None, "prepare_figure_aprx"),
 }
@@ -257,7 +274,7 @@ def test_every_figure_spec_key_read_on_the_export_path_exists():
     envmon = pathlib.Path(autogis.__file__).parent / "core" / "envmon"
     read = set()
     cli_modules = sorted((adapters / "cli").glob("*.py"))
-    for p in (PYT, *cli_modules, envmon / "layout_manager.py"):
+    for p in (CORE, *cli_modules, envmon / "layout_manager.py"):
         read |= _spec_get_keys(p)
     # The scopes must actually have been found, or this passes vacuously.
     assert "layout_name" in read and "required_layers" in read
