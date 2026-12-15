@@ -304,3 +304,82 @@ def test_export_geojson_bad_coords_csv_is_a_clean_error(tmp_path):
                                                       SystemExit), bad
         assert expected in result.output and str(bad) in result.output
         assert not out.exists()
+
+
+# #677: file outputs declared as plain click.Path() let a directory through to
+# the writer, which crashed with a raw IsADirectoryError traceback.
+_FILE_OUTPUTS = [
+    ("agol audit-dependencies", "--output"),
+    ("agol audit-schema", "--output"),
+    ("agol fieldmaps-preflight", "--output"),
+    ("agol sync-to-gdb", "--out-csv"),
+    ("envmon apply-screening", "--output"),
+    ("envmon build-compliance-table", "--out"),
+    ("envmon build-exceedance-event", "--out"),
+    ("envmon build-gwe-event", "--out"),
+    ("envmon build-max-result-dataset", "--out"),
+    ("envmon build-report-appendix", "--out"),
+    ("envmon compare-events", "--output"),
+    ("envmon compare-schedule-vs-actual", "--output"),
+    ("envmon create-sampling-plan", "--bottles-output"),
+    ("envmon create-sampling-plan", "--samples-output"),
+    ("envmon draft-edd-profile", "--output"),
+    ("envmon draft-parser-profile", "--output"),
+    ("envmon draft-plume-boundary", "--out"),
+    ("envmon drone-checkpoint-qa", "--output"),
+    ("envmon estimate-gw-flow-direction", "--output"),
+    ("envmon evaluate-gw-models", "--output"),
+    ("envmon export-comparison-excel", "--output"),
+    ("envmon export-geojson", "--output"),
+    ("envmon export-geopackage", "--out"),
+    ("envmon export-lab-request", "--csv-also"),
+    ("envmon export-lab-request", "--out"),
+    ("envmon export-summary", "--output"),
+    ("envmon gen-synthetic-workbook", "--out"),
+    ("envmon generate-arcade-labels", "--out"),
+    ("envmon generate-event-changelog", "--out"),
+    ("envmon generate-event-changelog", "--out-xlsx"),
+    ("envmon generate-event-report", "--output"),
+    ("envmon generate-inspection-report", "--out"),
+    ("envmon generate-job-queue", "--output"),
+    ("envmon generate-python-labels", "--out"),
+    ("envmon generate-reg-tables", "--out"),
+    ("envmon generate-site-narrative", "--out"),
+    ("envmon generate-subsurface-profile", "--out"),
+    ("envmon generate-trend-charts", "--out"),
+    ("envmon gw-level-summary", "--output"),
+    ("envmon identify-data-gaps", "--output"),
+    ("envmon lab-qa-trends", "--out"),
+    ("envmon merge-event-results", "--manifest"),
+    ("envmon merge-event-results", "--out"),
+    ("envmon migrate-legacy-data", "--output"),
+    ("envmon new-flight-yaml", "--output"),
+    ("envmon portfolio-metrics", "--output"),
+    ("envmon process-level-loop", "--observations-output"),
+    ("envmon process-level-loop", "--run-output"),
+    ("envmon reconcile-event", "--out-csv"),
+    ("envmon reconcile-event", "--out-json"),
+    ("envmon reconcile-field-lab", "--output"),
+    ("envmon rtk-control-check", "--output"),
+    ("envmon run-history-report", "--output"),
+    ("envmon select-soil-intervals", "--out"),
+    ("envmon validate-field-completeness", "--out"),
+]
+
+
+@pytest.mark.parametrize(("command", "flag"), _FILE_OUTPUTS)
+def test_directory_file_output_is_a_usage_error(tmp_path, command, flag):
+    result = CliRunner().invoke(autogis, [*command.split(), flag, str(tmp_path)])
+    assert result.exit_code == 2, result.output
+    assert "is a directory" in result.output and flag in result.output
+
+
+def test_export_summary_directory_output_is_a_usage_error(tmp_path):
+    """The #677 repro end to end: valid inputs, only --output is wrong."""
+    ok = tmp_path / "ok.csv"
+    ok.write_text("SiteID,SampleID\nS1,S-1\n", encoding="utf-8")
+    for command in ("export-summary", "compare-events"):
+        result = CliRunner().invoke(autogis, [
+            "envmon", command, "--results-csv", str(ok), "--output", str(tmp_path)])
+        assert result.exit_code == 2, result.output
+        assert result.exception is None or isinstance(result.exception, SystemExit)
