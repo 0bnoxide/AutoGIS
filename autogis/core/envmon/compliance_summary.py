@@ -1,7 +1,6 @@
 """compliance_summary.py — cross-event compliance matrix with trend analysis."""
 from __future__ import annotations
 
-import math
 from calendar import monthrange
 from collections import defaultdict
 from dataclasses import dataclass
@@ -15,6 +14,7 @@ from openpyxl.styles import Font, PatternFill
 from ..common.config import ND_QUALIFIERS
 from .report_input import normalize_report_rows, validate_iso_date
 from ..common.qa import QACollector, QARecord, SEV_INFO
+from ..common.tabular import optional_finite_float
 
 _FILL_EXCEED = PatternFill(fill_type="solid", fgColor="FF9999")
 _FILL_DETECT = PatternFill(fill_type="solid", fgColor="FFFF99")
@@ -92,14 +92,6 @@ def compute_trend(values: list, dates: list, min_points: int = 4) -> str:
     return "stable"
 
 
-def _parse_float(v: str) -> Optional[float]:
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return x if math.isfinite(x) else None  # "nan"/"inf" are not results (#618)
-
-
 def build_compliance_summary(
     result_rows: list,
     *,
@@ -139,23 +131,23 @@ def build_compliance_summary(
         qual_detected = [
             r for r in grp
             if r.get("ResultQualifier", "").upper().strip() not in nd_qualifiers
-            and _parse_float(r.get("ResultValue", "")) is not None
+            and optional_finite_float(r.get("ResultValue", "")) is not None
         ]
         ever_detected = len(qual_detected) > 0
         screening = sl.get(analyte)
         exceedances = [
             r for r in qual_detected
             if screening is not None
-            and (_parse_float(r.get("ResultValue", "")) or 0) > screening
+            and (optional_finite_float(r.get("ResultValue", "")) or 0) > screening
         ]
         ever_exceeded = len(exceedances) > 0
         if ever_exceeded:
             exceed_locations.add(loc)
 
-        det_values = [_parse_float(r.get("ResultValue", "")) for r in qual_detected
-                      if _parse_float(r.get("ResultValue", "")) is not None]
+        det_values = [optional_finite_float(r.get("ResultValue", "")) for r in qual_detected
+                      if optional_finite_float(r.get("ResultValue", "")) is not None]
         det_dates  = [r.get("SampleDate", "") for r in qual_detected
-                      if _parse_float(r.get("ResultValue", "")) is not None]
+                      if optional_finite_float(r.get("ResultValue", "")) is not None]
 
         if det_values:
             max_val = max(det_values)
@@ -173,14 +165,14 @@ def build_compliance_summary(
         nd_no_limit = 0
         for r in grp:
             if r.get("ResultQualifier", "").upper().strip() in nd_qualifiers:
-                limits = [_parse_float(r.get(k, "")) for k in ("ReportingLimit", "DetectionLimit")]
+                limits = [optional_finite_float(r.get(k, "")) for k in ("ReportingLimit", "DetectionLimit")]
                 limit = next((x for x in limits if x is not None and x > 0), None)
                 if limit is None:
                     nd_no_limit += 1
                     continue
                 val = limit / 2
             else:
-                val = _parse_float(r.get("ResultValue", ""))
+                val = optional_finite_float(r.get("ResultValue", ""))
                 if val is None:
                     continue
             trend_vals.append(val)

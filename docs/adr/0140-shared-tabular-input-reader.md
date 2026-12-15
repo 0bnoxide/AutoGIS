@@ -19,6 +19,7 @@ About 38 core modules read CSV input with their own `csv.DictReader` loop and ab
 - **Lines.** `InputError.row` is the physical file line where the record starts.
 - **Duplicate keys** (ADR-0139, ADR-0084). With `dup_policy="warn"` (default), a repeat whose cells match the first row (ignoring surrounding spaces) is kept once, with a WARNING `duplicate_key` when `qa` is given; a repeat with different cells is an `InputError`. `dup_policy="error"` rejects any repeat. A blank key is an `InputError`; the key is returned stripped.
 - **Numbers.** `parse_finite_float` rejects blank, non-numeric (including `1,234`, `1_000` and booleans), nan and inf, matching the nan/inf rule of PR #691.
+- **Optional numbers.** `optional_finite_float(value)` applies the same rule but returns `None` instead of raising, for a cell that may legitimately hold no number (a result value of `ND` or `<0.5`). The report family (S4) reads every result, limit and coordinate through it, so a `nan` or `inf` cell reads like `ND` and is never a maximum, a ratio or a point.
 - Cell text is returned as read; callers decide how to parse it. A missing file stays an `OSError`.
 
 The owner accepted these rules on 2026-12-15, including the two defaults: the Windows-1252 fallback with a warning, and padding short rows while rejecting filled extra cells.

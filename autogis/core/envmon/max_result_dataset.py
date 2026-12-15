@@ -8,6 +8,7 @@ from typing import Optional
 
 from ..common.config import ND_QUALIFIERS
 from ..common.qa import QACollector, QARecord, SEV_INFO
+from ..common.tabular import optional_finite_float
 from .report_input import normalize_report_rows, validate_iso_date
 
 
@@ -27,13 +28,6 @@ class MaxResultRecord:
     has_exceedance: bool
     first_detection_date: str
     last_detection_date: str
-
-
-def _parse_num(v: str) -> Optional[float]:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
 
 
 def build_max_result_dataset(
@@ -76,7 +70,7 @@ def build_max_result_dataset(
         total = len(grp)
         detected = [r for r in grp
                     if r.get("ResultQualifier", "").upper().strip() not in nd_qualifiers
-                    and _parse_num(r.get("ResultValue", "")) is not None]
+                    and optional_finite_float(r.get("ResultValue", "")) is not None]
 
         if not detected and not include_nd:
             continue
@@ -86,8 +80,8 @@ def build_max_result_dataset(
         last_det  = detection_dates[-1] if detection_dates else ""
 
         if detected:
-            best = max(detected, key=lambda r: _parse_num(r.get("ResultValue", "")) or 0)
-            val = _parse_num(best.get("ResultValue", ""))
+            best = max(detected, key=lambda r: optional_finite_float(r.get("ResultValue", "")) or 0)
+            val = optional_finite_float(best.get("ResultValue", ""))
             qual = best.get("ResultQualifier", "")
             date = best.get("SampleDate", "")
             sid  = best.get("SampleID", "")

@@ -2,7 +2,7 @@
 import pytest
 
 from autogis.core.common.qa import QACollector, SEV_WARNING
-from autogis.core.common.tabular import InputError, parse_finite_float, read_rows
+from autogis.core.common.tabular import InputError, optional_finite_float, parse_finite_float, read_rows
 
 
 def _csv(tmp_path, text, name="in.csv", encoding="utf-8"):
@@ -279,3 +279,12 @@ def test_missing_file_is_os_error_not_input_error(tmp_path):
     # The CLI seam (ADR-0141) maps OSError separately; read_rows does not swallow it.
     with pytest.raises(FileNotFoundError):
         read_rows(tmp_path / "nope.csv")
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("1.5", 1.5), (" -2 ", -2.0), ("0", 0.0), (3, 3.0),
+    ("", None), (None, None), ("ND", None), ("<0.5", None),
+    ("nan", None), ("inf", None), ("-Infinity", None), (True, None),
+])
+def test_optional_finite_float(value, expected):
+    assert optional_finite_float(value) == expected

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from autogis.core.common.qa import QACollector, SEV_ERROR, SEV_INFO, SEV_WARNING
+from autogis.core.common.tabular import optional_finite_float
 from autogis.core.envmon.canonical_read import canonical_result_rows
 
 
@@ -55,15 +56,6 @@ class EventChangeResult:
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
-
-def _parse_float(v) -> Optional[float]:
-    if v is None or str(v).strip() == "":
-        return None
-    try:
-        return float(v)
-    except (ValueError, TypeError):
-        return None
-
 
 def _parse_exceed(v) -> Optional[bool]:
     if v is None or str(v).strip() == "":
@@ -140,7 +132,7 @@ def generate_event_changelog(
                 analyte_name=analyte,
                 change_type=change_type,
                 prior_value=None,
-                current_value=_parse_float(cr.get("ResultNumeric")),
+                current_value=optional_finite_float(cr.get("ResultNumeric")),
                 prior_exceeds=None,
                 current_exceeds=_parse_exceed(cr.get("ExceedsScreeningLevel")),
                 delta_pct=None,
@@ -158,7 +150,7 @@ def generate_event_changelog(
                 location_id=loc,
                 analyte_name=analyte,
                 change_type=change_type,
-                prior_value=_parse_float(pr.get("ResultNumeric")),
+                prior_value=optional_finite_float(pr.get("ResultNumeric")),
                 current_value=None,
                 prior_exceeds=_parse_exceed(pr.get("ExceedsScreeningLevel")),
                 current_exceeds=None,
@@ -171,8 +163,8 @@ def generate_event_changelog(
         pr = prior_map[key]
         cr = current_map[key]
 
-        prior_val = _parse_float(pr.get("ResultNumeric"))
-        current_val = _parse_float(cr.get("ResultNumeric"))
+        prior_val = optional_finite_float(pr.get("ResultNumeric"))
+        current_val = optional_finite_float(cr.get("ResultNumeric"))
         prior_exc = _parse_exceed(pr.get("ExceedsScreeningLevel"))
         current_exc = _parse_exceed(cr.get("ExceedsScreeningLevel"))
 

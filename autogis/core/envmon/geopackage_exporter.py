@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
+from ..common.tabular import optional_finite_float
 
 _GPKG_SRS_ID = 4326
 _GPKG_SRS_WKT = (
@@ -48,13 +49,6 @@ def _encode_geopackage_binary_point(lon: float, lat: float) -> bytes:
     """GeoPackageBinary header followed by an ISO WKB point."""
     header = struct.pack("<2sBBi", b"GP", 0, 0x01, _GPKG_SRS_ID)
     return header + encode_wkb_point(lon, lat)
-
-
-def _parse_float(v) -> Optional[float]:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
 
 
 def create_geopackage(gpkg_path: Path, *, srs_id: int = _GPKG_SRS_ID,
@@ -155,8 +149,8 @@ def write_wells_layer(
     )
     count = 0
     for r in well_rows:
-        lat = _parse_float(r.get(lat_field, ""))
-        lon = _parse_float(r.get(lon_field, ""))
+        lat = optional_finite_float(r.get(lat_field, ""))
+        lon = optional_finite_float(r.get(lon_field, ""))
         if lat is None or lon is None:
             continue
         geom = _encode_geopackage_binary_point(lon, lat)
@@ -224,7 +218,7 @@ def export_env_data_geopackage(
     missing_coords = invalid_coords = 0
     for r in well_rows:
         raw = (r.get("Latitude", ""), r.get("Longitude", ""))
-        if all(_parse_float(v) is not None for v in raw):
+        if all(optional_finite_float(v) is not None for v in raw):
             continue                       # written -- not skipped at all
         if any(v is None or str(v).strip() == "" for v in raw):
             missing_coords += 1

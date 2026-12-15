@@ -46,13 +46,18 @@ def _bad_inputs(tmp_path):
 def test_unreadable_csv_input_is_a_clean_error(tmp_path, argv):
     huge_field = tmp_path / "huge.csv"  # csv.Error past the 131072-char limit (#678)
     huge_field.write_text('a\n"' + "x" * 200_000 + '"\n', encoding="utf-8")
-    for bad in (*_bad_inputs(tmp_path), huge_field):
+    a_dir, latin1 = _bad_inputs(tmp_path)
+    for bad in (a_dir, huge_field):
         result = CliRunner().invoke(
             autogis, argv + [str(bad), "--out", str(tmp_path / "o.out")])
         assert result.exit_code == 1, result.output
         assert result.exception is None or isinstance(result.exception,
                                                       SystemExit)
-        assert "cannot read" in result.output and str(bad) in result.output
+        assert result.output.startswith("Error: ") and str(bad) in result.output
+    # A non-UTF-8 export is read as Windows-1252 and says so (tabular.read_rows).
+    result = CliRunner().invoke(
+        autogis, argv + [str(latin1), "--out", str(tmp_path / "o.out")])
+    assert "input_encoding" in result.output, result.output
 
 
 def test_generate_qc_summary_rejects_a_directory_out(tmp_path):
@@ -482,3 +487,32 @@ def test_draft_plume_boundary_creates_missing_out_folder(tmp_path):
     assert result.exit_code != 0
     assert result.exception is None or isinstance(result.exception, SystemExit)
     assert "--out" in result.output
+
+
+@pytest.mark.parametrize("argv", [
+    ["build-max-result-dataset", "--results", "{f}", "--out", "{o}.csv"],
+    ["generate-qc-summary", "--results", "{f}", "--out", "{o}.xlsx"],
+    ["build-compliance-table", "--results", "{f}", "--out", "{o}.xlsx"],
+    ["generate-reg-tables", "--results", "{f}", "--out", "{o}.xlsx"],
+    ["build-report-appendix", "--results", "{f}", "--out", "{o}.xlsx"],
+    ["generate-trend-charts", "--history-csv", "{f}", "--out", "{o}.xlsx"],
+    ["export-geopackage", "--wells", "{f}", "--results", "{f}", "--out", "{o}.gpkg"],
+    ["generate-event-changelog", "--prior-csv", "{f}", "--current-csv", "{f}",
+     "--out", "{o}.csv"],
+    ["validate-field-completeness", "--plan", "{f}", "--results", "{f}", "--out", "{o}.csv"],
+    ["export-lab-request", "--plan", "{f}", "--analyte-groups", "{y}", "--out", "{o}.xlsx"],
+    ["export-comparison-excel", "--comparison-csv", "{f}", "--output", "{o}.xlsx"],
+])
+def test_windows_1252_report_input_is_read_with_a_warning(tmp_path, argv):
+    """S4: every report command reads a cp1252 export and says so (input_encoding)."""
+    f = tmp_path / "cp1252.csv"
+    f.write_bytes("LocationID,SampleID,SampleDate,AnalyteName,ResultValue,"
+                  "ReportedUnits\nMW-1,MW-1-Q1,2026-03-15,Benzene,8,µg/L\n"
+                  .encode("cp1252"))
+    y = tmp_path / "groups.yaml"
+    y.write_text("VOCs: [Benzene]\n", encoding="utf-8")
+    args = [a.format(f=f, o=tmp_path / "out", y=y) for a in argv]
+    result = CliRunner().invoke(autogis, ["envmon", *args])
+    assert not isinstance(result.exception, Exception) or isinstance(
+        result.exception, SystemExit), result.output
+    assert "input_encoding" in result.output, result.output

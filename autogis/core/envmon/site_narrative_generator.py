@@ -1,12 +1,12 @@
 """site_narrative_generator.py — deterministic template-driven site narrative."""
 from __future__ import annotations
 
-import csv
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
 from ..common.qa import QACollector, QARecord, SEV_INFO
+from ..common.tabular import optional_finite_float, read_rows
 
 
 @dataclass
@@ -25,13 +25,6 @@ class SiteNarrativeResult:
     qa: QACollector
 
 
-def _parse_float(v) -> Optional[float]:
-    try:
-        return float(v)
-    except (TypeError, ValueError):
-        return None
-
-
 def build_highest_detections_section(
     max_result_rows: list,
     *,
@@ -43,7 +36,7 @@ def build_highest_detections_section(
     # Sort by max_result_value desc
     sortable = []
     for r in max_result_rows:
-        val = _parse_float(r.get("max_result_value", ""))
+        val = optional_finite_float(r.get("max_result_value", ""))
         if val is not None:
             sortable.append((val, r))
     sortable.sort(key=lambda x: -x[0])
@@ -61,7 +54,7 @@ def build_highest_detections_section(
         units = r.get("reported_units", "ug/L")
         date = r.get("max_sample_date", "")
         ratio_str = r.get("exceedance_ratio", "")
-        ratio = _parse_float(ratio_str)
+        ratio = optional_finite_float(ratio_str)
         mcl = sl.get(analyte)
         if ratio and ratio >= 1.0 and mcl is not None:
             exceed_clause = (f", which exceeded the MCL of {mcl} {units} "
@@ -150,8 +143,7 @@ def generate_site_narrative(
         qa = QACollector()
 
     def _read_csv(path):
-        with Path(path).open(newline="", encoding="utf-8-sig") as fh:
-            return list(csv.DictReader(fh))
+        return read_rows(path, qa=qa)
 
     mr_rows = max_result_rows or (_read_csv(max_result_path) if max_result_path else [])
     cl_rows = change_log_rows or (_read_csv(change_log_path) if change_log_path else [])

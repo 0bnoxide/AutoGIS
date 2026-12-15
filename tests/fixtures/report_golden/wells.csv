@@ -1,0 +1,6 @@
+LocationID,SiteID,Latitude,Longitude
+MW-1,H281,40.1,-105.2
+MW-2,H281,40.2,-105.3
+MW-3,H281,0,0
+MW-4,H281,,
+MW-5,H281,north,-105.4

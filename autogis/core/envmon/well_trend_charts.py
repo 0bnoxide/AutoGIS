@@ -9,7 +9,6 @@ Headless: openpyxl only, no arcpy.
 """
 from __future__ import annotations
 
-import csv
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date as _date
@@ -21,6 +20,7 @@ from openpyxl.chart import LineChart, Reference
 from openpyxl.utils import get_column_letter
 
 from .report_input import normalize_report_rows
+from ..common.tabular import optional_finite_float, read_rows
 
 # Each series block occupies this many rows so stacked charts never overlap.
 _BLOCK_ROWS = 20
@@ -46,7 +46,7 @@ class TrendSeries:
     units: str = ""
 
 
-def load_history_csv(path: Path) -> list[TrendSeries]:
+def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
     """Read history CSV; group by (LocationID, AnalyteName); skip ND rows; sort by date.
 
     Rows are skipped when ResultValue is empty, 'ND', 'NONE', 'N/A', or
@@ -56,42 +56,28 @@ def load_history_csv(path: Path) -> list[TrendSeries]:
     path = Path(path)
     groups: dict[tuple[str, str], TrendSeries] = {}
 
-    with path.open(newline="", encoding="utf-8-sig") as fh:
-        for row in normalize_report_rows(list(csv.DictReader(fh))):
-            loc = row.get("LocationID", "").strip()
-            analyte = row.get("AnalyteName", "").strip()
-            raw_val = str(row.get("ResultValue", "")).strip()
-            sample_date = row.get("SampleDate", "").strip()
-            units = str(row.get("ReportedUnits", "")).strip()
-            screening_raw = row.get("ScreeningLevel", "").strip()
+    for row in normalize_report_rows(read_rows(path, qa=qa)):
+        loc = row.get("LocationID", "").strip()
+        analyte = row.get("AnalyteName", "").strip()
+        sample_date = row.get("SampleDate", "").strip()
+        units = str(row.get("ReportedUnits", "")).strip()
 
-            if not raw_val or raw_val.upper() in ("ND", "NONE", "N/A"):
-                continue
-            try:
-                val = float(raw_val)
-            except ValueError:
-                continue
+        val = optional_finite_float(row.get("ResultValue", ""))   # ND, blank, nan
+        if val is None:
+            continue
 
-            key = (loc, analyte)
-            if key not in groups:
-                sl: Optional[float] = None
-                try:
-                    sl = float(screening_raw) if screening_raw else None
-                except ValueError:
-                    sl = None
-                groups[key] = TrendSeries(
-                    location_id=loc, analyte_name=analyte,
-                    units=units, screening_level=sl,
-                )
-            else:
-                if groups[key].screening_level is None and screening_raw:
-                    try:
-                        groups[key].screening_level = float(screening_raw)
-                    except ValueError:
-                        pass
+        key = (loc, analyte)
+        sl = optional_finite_float(row.get("ScreeningLevel", ""))
+        if key not in groups:
+            groups[key] = TrendSeries(
+                location_id=loc, analyte_name=analyte,
+                units=units, screening_level=sl,
+            )
+        elif groups[key].screening_level is None:
+            groups[key].screening_level = sl
 
-            groups[key].dates.append(sample_date)
-            groups[key].values.append(val)
+        groups[key].dates.append(sample_date)
+        groups[key].values.append(val)
 
     result: list[TrendSeries] = []
     for series in groups.values():
