@@ -30,7 +30,8 @@ domain moves in S7b-e can be pure moves.
 3. `envmon` and `agol` are created as standalone `RecordingGroup`s in
    `_shared` and attached to `autogis` with `add_command` where they were
    declared before, so the top-level command order (harvest, handoff,
-   envmon, agol) stays as it was. The GUI command picker follows that order.
+   envmon, agol) stays as it was. `introspect_cli` lists forms in that
+   order; the GUI command picker sorts them itself.
 4. `autogis/adapters/cli/__main__.py` keeps `python -m autogis.adapters.cli`
    working; the workflow executor starts every GUI step that way.
 5. `__init__.py` imports from `_shared` the names its commands use, plus
@@ -53,7 +54,7 @@ domain moves in S7b-e can be pure moves.
 ### Positive consequences
 
 - S7b-e can move command groups into `intake.py`, `qa.py`, `analysis.py`,
-  `cartography.py`, `field.py`, `agol.py`, `reporting.py` and `admin.py`
+  `cartography.py`, `field.py`, `agol_tools.py`, `reporting.py` and `admin.py`
   with nothing but moves and imports from `_shared`.
 - A change to shared plumbing shows up as a change to one small file.
 
@@ -65,6 +66,27 @@ domain moves in S7b-e can be pure moves.
   targets (`agol_from_profile`, `_guard`, `_render_qa`, `_load_survey_yaml`)
   move with it.
 - `git blame` on `_shared.py` needs `-C` to see history from before the move.
+
+## Amendment (S7b): domain modules
+
+- A command's module is its `TOOL_REGISTRY` domain: `intake.py`, `qa.py`,
+  `analysis.py`, `cartography.py`, `field.py`, `agol_tools.py`,
+  `reporting.py`, `admin.py`. The two root commands have no registry row:
+  `harvest` goes with `field`, `handoff` with `cartography`.
+- The agol domain's module is `agol_tools.py`, not `agol.py`: a submodule
+  named `agol` would replace the `agol` click group as an attribute of the
+  package once imported.
+- A helper used by one domain moves with that domain's commands; a helper
+  used by two or more moves to `_shared`.
+- Domain modules import from the package only `_shared` (absolute
+  imports). `__init__.py` imports each domain module once, for the side
+  effect of registering its commands, in place of the moved code.
+- `tests/test_cli_package.py` checks that every command in a domain module
+  has that module's registry domain and that domain modules import only
+  `_shared` from the package.
+- Commands register in a different order than before (domain module by
+  domain module). Nothing user-visible depends on it: the GUI picker sorts,
+  and the click tree and `--help` output are unchanged once sorted.
 
 ## Alternatives considered
 

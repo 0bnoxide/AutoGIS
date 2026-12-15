@@ -43,7 +43,8 @@ def test_python_dash_m_runs_the_cli():
 
 
 def test_top_level_commands_keep_their_order():
-    # The GUI command picker lists commands in registration order.
+    # introspect_cli() lists forms in registration order (the GUI picker
+    # sorts them itself).
     assert list(cli.autogis.commands) == ["harvest", "handoff", "envmon", "agol"]
 
 
@@ -72,3 +73,50 @@ def test_helpers_used_only_in_shared_are_not_re_exported():
     for name in ("require_runtime", "_IS_WINDOWS", "_stat_or_none"):
         assert not hasattr(cli, name), name
         assert hasattr(_shared, name), name
+
+
+DOMAIN_MODULES = {"intake": "intake", "qa": "qa", "analysis": "analysis",
+                  "cartography": "cartography", "field": "field",
+                  "agol": "agol_tools", "reporting": "reporting",
+                  "admin": "admin"}
+
+
+def _registered_commands():
+    """(registry key, callback module) for every command and subgroup under
+    envmon and agol, plus the two root commands."""
+    for top in ("envmon", "agol"):
+        for name, cmd in cli.autogis.commands[top].commands.items():
+            key = name if top == "envmon" else f"agol {name}"
+            yield key, cmd.callback.__module__
+    for name in ("harvest", "handoff"):
+        yield name, cli.autogis.commands[name].callback.__module__
+
+
+def test_each_command_lives_in_its_registry_domain_module():
+    from autogis.runtime.capabilities import TOOL_REGISTRY
+
+    domain = {t.command: t.domain for t in TOOL_REGISTRY}
+    domain.update({"harvest": "field", "handoff": "cartography"})
+    prefix = "autogis.adapters.cli."
+    wrong = []
+    for key, module in _registered_commands():
+        sub = module[len(prefix):] if module.startswith(prefix) else module
+        if sub in DOMAIN_MODULES.values():
+            expected = DOMAIN_MODULES[domain[key]]
+            if sub != expected:
+                wrong.append((key, sub, expected))
+    assert not wrong, f"commands in the wrong domain module: {wrong}"
+
+
+def test_domain_modules_import_only_shared_from_the_package():
+    # A domain module that imported __init__ or a sibling would bring back
+    # the import cycle and the cross-domain coupling the split removes.
+    for path in sorted(Path(cli.__file__).parent.glob("*.py")):
+        if path.stem not in DOMAIN_MODULES.values():
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                assert node.level == 0, path.name
+                if mod.startswith("autogis.adapters.cli"):
+                    assert mod == "autogis.adapters.cli._shared", (path.name, mod)

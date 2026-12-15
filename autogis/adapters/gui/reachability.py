@@ -2,7 +2,7 @@
 the unified GUI adapter (ADR-0062).
 
 A LOCAL tool needs arcpy, but that alone does NOT mean it runs via the CLI.
-Two classes exist (verified by reading each command body in ``cli.py``):
+Two classes exist (verified by reading each command body in the ``autogis.adapters.cli`` package):
 
 - **class-2, executable:** guard passes under an arcgispro-py3 ``local_python``,
   then the body actually calls the core tool (``import-edd``, ``validate-db``,
@@ -55,7 +55,7 @@ UNREACHABLE: dict[str, str] = {
     # ADR-0006 pattern: three more class-1 redirect-only bodies that were
     # shipped without an UNREACHABLE entry, so the GUI offered a button that
     # always HALTs (each _guard()s then unconditionally raises "use the .pyt").
-    # Verified against cli.py bodies: run-gw-model-pipeline (Spatial/Geostat,
+    # Verified against CLI command bodies: run-gw-model-pipeline (Spatial/Geostat,
     # Phase-5 draft), condition-dem, compare-drone-surfaces (Spatial Analyst
     # raster algebra). build-conc-surface is deliberately NOT here -- its
     # --dry-run path runs headless, same reachable-via-a-headless-leg rationale

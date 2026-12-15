@@ -182,7 +182,7 @@ def test_merge_event_results_fail_on_is_not_hardcoded(tmp_path, monkeypatch):
     (event_results_merger.py has no SEV_WARNING code path reachable via the
     CLI's own options, so a fail_on-changes-the-exit-code test isn't possible
     here -- this asserts the argument is threaded through instead.)"""
-    import autogis.adapters.cli as cli_module
+    import autogis.adapters.cli.intake as cli_module  # merge-event-results lives here
 
     f1 = tmp_path / "Env_Results_20260115.csv"
     _write_csv(f1, [_RESULT_ROWS[0]])

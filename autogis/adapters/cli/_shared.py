@@ -242,14 +242,14 @@ class RecordingCommand(click.Command):
         return super().parse_args(ctx, args)
 
     def invoke(self, ctx):
-        # ponytail: `_dt` alias, not `datetime` -- when this module runs as
-        # `__main__` (arcgispro-py3 `python -m autogis.adapters.cli`, the
-        # GUI's own invocation), importing arcpy transitively (via
-        # HarvestConfig -> arcgis -> arcpy -> arcgisscripting) overwrites any
-        # `__main__` global literally named `datetime` (or `math`/`numpy`/
-        # `time`) with the stdlib module -- ESRI's C extension pre-seeds
-        # `__main__` the way the ArcGIS Pro Python window does. A module-
-        # level name matching one of those gets silently stomped.
+        # ponytail: `_dt` alias, not `datetime`. Under arcgispro-py3,
+        # importing arcpy (via HarvestConfig -> arcgis -> arcpy ->
+        # arcgisscripting) overwrites any `__main__` global literally named
+        # `datetime` (or `math`/`numpy`/`time`) with the stdlib module --
+        # ESRI's C extension pre-seeds `__main__` the way the ArcGIS Pro
+        # Python window does. Since ADR-0143 `python -m autogis.adapters.cli`
+        # runs `cli/__main__.py`, not this module, but the alias keeps any
+        # code that ends up as `__main__` safe.
         started = _dt.now()
         try:
             rv = super().invoke(ctx)
@@ -560,3 +560,13 @@ def _load_json_option(path, option_name: str):
             f"{option_name}: {path} must be a JSON object (got "
             f"{type(data).__name__}).")
     return data
+
+
+def _read_tracker_or_fail(path, qa=None) -> list:
+    """read_tracker_csv, with a directory reported as a ClickException, not a
+    raw traceback (#585). Bad CSV text is an InputError for the error seam."""
+    from autogis.core.envmon.ingest_reviewer_comments import read_tracker_csv
+    try:
+        return read_tracker_csv(Path(path), qa=qa)
+    except OSError as exc:
+        raise click.ClickException(f"cannot read {path}: {exc}")

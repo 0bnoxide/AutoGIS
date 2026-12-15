@@ -227,7 +227,7 @@ def test_import_edd_unwraps_shipped_yaml(tmp_path, monkeypatch):
     import autogis.core.envmon.edd_importer as ei
     import autogis.core.envmon.edd_profile as ep
     seen = {}
-    monkeypatch.setattr(cli_mod, "_guard", lambda name: None)
+    monkeypatch.setattr(cli_mod.intake, "_guard", lambda name: None)
     monkeypatch.setattr(ep.LabEDDProfile, "load", classmethod(lambda cls, p: None))
     monkeypatch.setattr(ei, "run_edd_import", lambda **kw: seen.update(kw) or "B1")
     edd = tmp_path / "e.csv"

@@ -32,10 +32,17 @@ def _command_labels(tree: ast.Module) -> list[tuple[str, ast.FunctionDef]]:
                     and dec.func.attr in ("command", "group")):
                 continue
             parent = dec.func.value.id
-            if parent == "click":  # @click.group() defines a root; its name
-                prefixes[node.name] = ()  # is dropped from GUI labels
+            if parent == "click":
+                # @click.group(): the root `autogis` (its name is dropped from
+                # GUI labels), or a standalone group that the CLI package
+                # attaches to the root with add_command -- envmon and agol
+                # (ADR-0143) -- whose name is the first label word.
+                name = (dec.args[0].value
+                        if dec.args and isinstance(dec.args[0], ast.Constant)
+                        else node.name)
+                prefixes[node.name] = () if node.name == "autogis" else (name,)
                 continue  # ponytail: a standalone @click.command() def would
-                # also be dropped from detection -- only autogis roots here.
+                # also be dropped from detection -- only groups here.
             name = (dec.args[0].value
                     if dec.args and isinstance(dec.args[0], ast.Constant)
                     else node.name)  # @autogis.group() -> Click's default name

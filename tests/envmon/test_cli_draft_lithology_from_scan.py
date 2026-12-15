@@ -27,7 +27,7 @@ def test_draft_lithology_from_scan_writes_csv_and_renders_qa(tmp_path, monkeypat
     out_dir = tmp_path / "out"
 
     monkeypatch.setattr(
-        "autogis.adapters.cli._require_ocr_extra", lambda: None)
+        "autogis.adapters.cli.intake._require_ocr_extra", lambda: None)
 
     def fake_draft_lithology(scan_path, *, handwritten=False):
         qa = QACollector()

@@ -2,7 +2,7 @@
 
 Expands a site x event x figure-spec matrix into an ordered, deterministically
 named job list. The arcpy export loop lives in the ``gen-map-series`` CLI
-command (adapters/cli.py), which runs the shared ExportFigures preparation
+command (adapters/cli), which runs the shared ExportFigures preparation
 chain (``layout_manager.prepare_figure_aprx``) per job — this module stays
 pure stdlib.
 

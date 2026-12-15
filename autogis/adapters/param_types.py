@@ -16,7 +16,7 @@ match rows in an old run_history.csv written by a since-renamed command.
 Restricting any of those would refuse input the CLI accepts today.
 
 Why ``IsoDate`` instead of ``click.DateTime``: DateTime hands the body a
-``datetime`` object. All 16 date options in cli.py call
+``datetime`` object. All 16 date options in the CLI package call
 ``date.fromisoformat(...)`` on the value, which raises TypeError on a datetime;
 one (``estimate-gw-flow-direction``) fails *silently* by writing
 "2026-07-01 00:00:00" into a CSV cell. Validating the string and passing it
