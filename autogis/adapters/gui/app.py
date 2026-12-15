@@ -14,44 +14,37 @@ workflow may include LOCAL steps too; the runner is handed the same
 ``local_python``. Exercises the full toolkit-free chain (``introspect`` ->
 ``forms`` -> ``runner`` -> ``executor``) through a real Qt event loop.
 
-Threading: ``WorkflowRunner.advance()`` blocks for the length of one child
-process. ``_StepWorker`` (a ``QThread``) runs it off the UI thread and
-reports back via Qt signals (``finished``/``failed``) -- signals are the one
-thread-safe way to touch widgets from another thread in Qt, which is why
-``runner.py`` (ADR-0055) exposes a lock-guarded ``advance()``/``.status``
-surface instead of inventing its own callback mechanism: this class is that
-bridge, chosen now that there is an actual window to build it against.
+Threading and run state live in ``run_controller.py``; the RESULTS & QA
+panel in ``results_panel.py`` (G4a).
 """
 from __future__ import annotations
 
-import html
-import shutil
 import sys
-import tempfile
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, Qt, QThread, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QLocale, Qt
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
+    QApplication, QButtonGroup, QCheckBox, QComboBox,
     QCompleter, QDateEdit, QDoubleSpinBox, QFileDialog, QFormLayout,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
     QPushButton, QRadioButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter,
-    QTableWidget, QTableWidgetItem, QTextEdit, QVBoxLayout, QWidget,
+    QVBoxLayout, QWidget,
 )
 
 from . import settings
 from .config_builder_dialog import ConfigBuilderDialog
 from ..workflow.executor import (
-    Decision, Step, StepResult, _SEV_ORDER, _stderr_tail, build_argv,
+    Decision, Step, StepResult, build_argv,
     needs_arcpy_env,
 )
 from ..workflow.forms import FormValidationError, build_step
 from .gw_model_approval_dialog import GWModelApprovalDialog
 from ..workflow.introspect import CommandForm, FormField, introspect_cli
 from .reachability import UNREACHABLE
-from ..workflow.runner import RunState, Workflow, WorkflowRunner
+from .results_panel import _SCROLLER_MIN_HEIGHT, ResultsPanel
+from .run_controller import RunController
+from ..workflow.runner import RunState, Workflow
 
 __all__ = ["MainWindow", "main"]
 
@@ -59,9 +52,6 @@ __all__ = ["MainWindow", "main"]
 # dragging results up never hides the form entirely (G7).
 _FORM_MIN_HEIGHT = 80
 _STEP_LIST_MAX_HEIGHT = 140   # the workflow list scrolls past ~6 steps
-# Scrolling panes (step list, output) may shrink this far, so the window's
-# minimum stays inside a 768p laptop's client area with steps listed (#357).
-_SCROLLER_MIN_HEIGHT = 48
 
 _LOCAL_PYTHON_REQUIRED = (
     "LOCAL (arcpy) tool: set the arcgispro-py3 python.exe above to run it.")
@@ -383,67 +373,6 @@ class _RepeatableRows(QWidget):
             self._add_row(v)
 
 
-class _StepWorker(QThread):
-    """Runs one WorkflowRunner.advance() off the UI thread."""
-
-    finished_result = Signal(object)  # StepResult
-    failed = Signal(str)
-
-    def __init__(self, runner: WorkflowRunner, parent=None):
-        super().__init__(parent)
-        self._runner = runner
-
-    def run(self) -> None:
-        try:
-            result = self._runner.advance()
-        except Exception as exc:  # noqa: BLE001 -- report, don't crash the thread
-            self.failed.emit(f"{type(exc).__name__}: {exc}")
-            return
-        self.finished_result.emit(result)
-
-
-_DECISION_LABEL = {
-    Decision.CONTINUE: "CONTINUE",
-    Decision.HALT: "HALT",
-    Decision.PAUSE_FOR_REVIEW: "PAUSE FOR REVIEW",
-}
-
-# QA severity -> cell-text color. These stay above WCAG AA's 4.5:1 normal-text
-# contrast floor on the themed output surface (#020d1c).
-_SEV_COLOR = {"CRITICAL": "#ff6b6b", "ERROR": "#ff6b6b",
-              "WARNING": "#ffb74d", "INFO": "#b0bec5"}
-
-# Line-level coloring for the raw output/decision pane (#205 comment).
-# Distinct from _SEV_COLOR (the QA *table*, INFO=gray): here INFO is blue and
-# CONTINUE/PASS green, per the issue. First matching group wins; the order is
-# the precedence -- a red signal beats a warning, and INFO stays blue even on
-# an "...QA pass." line where "pass" would otherwise read as green.
-_LINE_COLORS = (
-    ("#ff6b6b", ("CRITICAL", "ERROR", "FAIL", "HALT")),   # red
-    ("#ffb74d", ("WARNING", "PAUSE")),                      # orange
-    ("#7db8ff", ("INFO",)),                                 # blue
-    ("#73d17c", ("CONTINUE", "PASS")),                      # green
-)
-
-
-def _colorize_output(text: str) -> str:
-    """Render raw output/decision text as HTML, coloring each line by the first
-    severity/decision keyword it contains (#205). Every line is escaped so
-    arbitrary child-process stdout can't inject markup; the whole is wrapped in
-    ``<pre>`` to keep console monospacing and the ``[SEVERITY] category``
-    alignment."""
-    lines = []
-    for line in text.split("\n"):
-        upper = line.upper()
-        color = next((c for c, words in _LINE_COLORS
-                      if any(w in upper for w in words)), None)
-        esc = html.escape(line)
-        lines.append(f'<span style="color:{color}">{esc}</span>' if color else esc)
-    # pre-wrap: keep console spacing but wrap long lines instead of scrolling.
-    return ('<pre style="white-space: pre-wrap">' + "\n".join(lines)
-            + "</pre>")
-
-
 class MainWindow(QMainWindow):
     def __init__(self, settings_store=None):
         super().__init__()
@@ -463,9 +392,9 @@ class MainWindow(QMainWindow):
         }
         self._field_widgets: dict[str, QWidget] = {}
         self._field_browse_buttons: dict[str, QPushButton] = {}
-        self._worker: _StepWorker | None = None
-        self._job_root: Path | None = None
-        self._runner: WorkflowRunner | None = None
+        self._run = RunController(self)
+        self._run.step_finished.connect(self._on_result)
+        self._run.step_failed.connect(self._on_failure)
         self._steps: list[Step] = []
         self._workflow_name = "gui-workflow"
         self._run_is_workflow = False  # True during Run workflow; marks list rows
@@ -675,36 +604,11 @@ class MainWindow(QMainWindow):
         self._steps_container = steps_container
         # -----------------------------------------------------------------
 
-        results_container = QWidget()
-        results_container.setObjectName("panel")
-        results_layout = QVBoxLayout(results_container)
-        results_layout.setContentsMargins(5, 4, 5, 5)
-
-        results_title = QLabel("RESULTS & QA")
-        results_title.setObjectName("sectionTitle")
-        results_layout.addWidget(results_title)
-
-        self._status = QLabel("")
-        self._status.setObjectName("statusLabel")
-        results_layout.addWidget(self._status)
-
-        # Structured QA view: the executor already parses the injected
-        # qa.csv into StepResult.qa_rows -- render it here as a sorted
-        # (worst-severity-first), per-column, color-coded table (stdout only
-        # shows it as flat text). Hidden until a run produces QA rows.
-        self._qa_table = QTableWidget()
-        self._qa_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self._qa_table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self._qa_table.setVisible(False)
-        results_layout.addWidget(self._qa_table)
-
-        # QTextEdit (not QPlainTextEdit) so decision/QA lines can be colored via
-        # setHtml/_colorize_output (#205 comment); read-only, still monospaced
-        # by the <pre> wrapper the colorizer emits.
-        self._output = QTextEdit()
-        self._output.setReadOnly(True)
-        self._output.setMinimumHeight(_SCROLLER_MIN_HEIGHT)
-        results_layout.addWidget(self._output)
+        results_container = ResultsPanel()
+        self._results = results_container
+        self._status = results_container.status
+        self._qa_table = results_container.qa_table
+        self._output = results_container.output
 
         # Form and results compete for the same vertical space -- a splitter
         # lets the user reclaim it instead of a static allocation (#173). The
@@ -795,6 +699,20 @@ class MainWindow(QMainWindow):
         if needs_arcpy_env(form.path) and not self._local_python:
             return _LOCAL_PYTHON_REQUIRED
         return None
+
+    # Run state is owned by RunController; these read it for the window's
+    # idle/active checks.
+    @property
+    def _runner(self):
+        return self._run.runner
+
+    @property
+    def _worker(self):
+        return self._run.worker
+
+    @property
+    def _job_root(self):
+        return self._run.job_root
 
     def _sync_run_availability(self, *, clear_status: bool) -> None:
         """Enable Run only when the current command is runnable and no step is
@@ -1123,32 +1041,21 @@ class MainWindow(QMainWindow):
         """Shared entry for single Run and Run workflow: kick off a
         WorkflowRunner over ``steps`` and advance the first step. The drive
         loop (``_on_result``) carries it to a terminal/paused stop."""
-        self._status.setText("Running...")
-        self._output.clear()
-        self._qa_table.setVisible(False)
+        self._results.start_run()
         self._set_authoring_enabled(False)
         # Cancel/Resume apply to any run, single Run included (#205): reset them
         # here so the pause branch can light Resume for a single Run too.
         self._cancel_button.setEnabled(True)
         self._resume_button.setEnabled(False)
-        self._job_root = Path(tempfile.mkdtemp(prefix="autogis-gui-"))
-        self._runner = WorkflowRunner(Workflow(name, steps), self._job_root,
-                                      local_python=self._local_python)
+        self._run.start(steps, name, self._local_python)
         self._repaint_run_widgets()
-        self._advance()
+        self._run.advance()
 
     def _repaint_run_widgets(self) -> None:
         """Paint run state before a fast worker queues the next transition."""
         self._status.repaint()
         self._output.repaint()
         self._step_list.viewport().repaint()
-
-    def _advance(self) -> None:
-        """Run the runner's next step off the UI thread on a fresh worker."""
-        self._worker = _StepWorker(self._runner)
-        self._worker.finished_result.connect(self._on_result)
-        self._worker.failed.connect(self._on_failure)
-        self._worker.start()
 
     def _set_authoring_enabled(self, enabled: bool) -> None:
         """Toggle every control that authors or starts a run. Disabled for the
@@ -1367,31 +1274,13 @@ class MainWindow(QMainWindow):
             self._status.setText("Workflow complete")
             self._finish_run()
         else:
-            self._advance()
-
-    def _join_worker(self) -> None:
-        # Thread-join ONLY (job-dir cleanup moved to _finish_run). A
-        # multi-step workflow shares one job dir across its steps, so cleanup
-        # must wait until the whole run ends, not fire after each step.
-        #
-        # finished_result/failed are emitted from inside run(), an instant
-        # before the underlying OS thread actually terminates -- so by the
-        # time this queued-connection handler runs on the main thread, the
-        # thread is *usually* done but not provably so yet. wait() blocks
-        # until it truly is (near-instant in practice). Skipping this is
-        # undefined behavior: a QThread destroyed while its OS thread hasn't
-        # fully settled can crash the process (0xC0000005; connecting Qt's own
-        # `finished` signal to .wait() instead was NOT enough -- that queued
-        # delivery isn't guaranteed to land before a caller drops the ref).
-        if self._worker is not None:
-            self._worker.wait()
-            self._worker = None
+            self._run.advance()
 
     def _finish_run(self) -> None:
         """End the current run: clear the runner, re-enable authoring, and
         remove the shared job dir. Safe to call when already idle (guards on
         None) -- used by the terminal branches and by ``closeEvent``."""
-        self._runner = None
+        self._run.finish()
         self._set_authoring_enabled(True)
         # _set_authoring_enabled re-enables Run unconditionally; re-gate it for
         # the current command (a LOCAL tool with no local_python, or an
@@ -1400,19 +1289,16 @@ class MainWindow(QMainWindow):
         self._sync_run_availability(clear_status=False)
         self._cancel_button.setEnabled(False)
         self._resume_button.setEnabled(False)
-        if self._job_root is not None:
-            shutil.rmtree(self._job_root, ignore_errors=True)
-            self._job_root = None
 
     def closeEvent(self, event) -> None:
         # Closing while a step's subprocess is in flight would destroy the
         # still-running _StepWorker underneath it -- the same undefined-
-        # behavior crash class _join_worker exists to prevent, but that
+        # behavior crash class RunController.join exists to prevent, but that
         # guard only runs once the worker's own signal is delivered, which
         # never happens if the event loop is already tearing down. Refuse
         # the close instead of blocking indefinitely for a subprocess this
         # code cannot force-kill (ADR-0055's documented limitation).
-        if self._worker is not None and self._worker.isRunning():
+        if self._run.thread_running():
             self._status.setText(
                 "A step is still running -- please wait for it to finish "
                 "before closing.")
@@ -1422,76 +1308,15 @@ class MainWindow(QMainWindow):
         # None) then finish, so the shared job dir is cleaned up even for a
         # PAUSED workflow -- whose _worker is already None but whose
         # _runner/_job_root are still live and would otherwise leak on close.
-        self._join_worker()
+        self._run.join()
         self._finish_run()
         event.accept()
 
-    def _show_qa(self, rows: "tuple[dict, ...]") -> None:
-        """Render StepResult.qa_rows (parsed qa.csv) as a table -- worst
-        severity first, with columns that are empty across every row dropped
-        so the 15-field QARecord schema stays readable in a narrow window.
-        Hidden when a run produced no QA rows (a command with no --report
-        option, or a crash before any check ran)."""
-        tbl = self._qa_table
-        tbl.setRowCount(0)      # deletes every item + header (setColumnCount too)
-        tbl.setColumnCount(0)
-        if not rows:
-            tbl.setVisible(False)
-            return
-        # csv.DictReader gives every row the same keys in qa.csv header order
-        # (severity, category, message, ... from QARecord's field order).
-        cols = [c for c in rows[0].keys()
-                if any((r.get(c) or "").strip() for r in rows)]
-        ordered = sorted(
-            rows, key=lambda r: _SEV_ORDER.get(r.get("severity", ""), 9))
-        tbl.setColumnCount(len(cols))
-        tbl.setHorizontalHeaderLabels(cols)
-        tbl.setRowCount(len(ordered))
-        sev_col = cols.index("severity") if "severity" in cols else -1
-        for i, row in enumerate(ordered):
-            for j, col in enumerate(cols):
-                # `or ""` (not a .get default): csv.DictReader fills a short
-                # row's missing trailing fields with None, which str() would
-                # otherwise render as the literal "None".
-                item = QTableWidgetItem(str(row.get(col) or ""))
-                if j == sev_col:
-                    color = _SEV_COLOR.get(row.get("severity", ""))
-                    if color is not None:
-                        item.setForeground(QColor(color))
-                tbl.setItem(i, j, item)
-        # ponytail: full-scan resize on the UI thread; add a row cap if a tool
-        # ever emits thousands of QA records (walking-skeleton scope: fine).
-        tbl.resizeColumnsToContents()
-        tbl.setVisible(True)
-
     def _render_result(self, result: StepResult, index: int, *,
                        cancelled: bool = False) -> None:
-        """Show one step's result in the shared status/output/QA widgets.
-        ``index`` is the 0-based position of the step that just ran.
-        ``cancelled``: the run was cancelled while this step ran, so the step's
-        own decision (often CONTINUE) must not read as the run's outcome."""
-        if cancelled:
-            self._status.setText("Cancelled")
-            text = ["Cancelled. The step that was already running finished "
-                    "first; no later step ran."]
-        else:
-            self._status.setText(_DECISION_LABEL[result.decision])
-            text = [f"Decision: {_DECISION_LABEL[result.decision]}"]
-        text.append(f"Reason: {result.reason}")
-        if result.report_out:      # #205: the qa.csv was copied to the user's path
-            text.append(f"Report saved to: {result.report_out}")
-        if result.report_error:    # copy-out failed; decision unaffected, just shown
-            text.append(f"Report NOT saved: {result.report_error}")
-        if result.stdout:
-            text += ["", "-- stdout --", result.stdout]
-        # A HALT reason already quotes short stderr (<= 3 lines); repeating
-        # it made one bad-input error print twice.
-        if (result.stderr.strip()
-                and (result.decision is not Decision.HALT
-                     or _stderr_tail(result.stderr, sys.maxsize) not in result.reason)):
-            text += ["", "-- stderr --", result.stderr]
-        self._output.setHtml(_colorize_output("\n".join(text)))
-        self._show_qa(result.qa_rows)
+        """Show one step's result, and mark its row in a workflow's step list.
+        ``index`` is the 0-based position of the step that just ran."""
+        self._results.show_result(result, cancelled=cancelled)
         if self._run_is_workflow and index < self._step_list.count():
             glyph = {Decision.CONTINUE: "✓", Decision.HALT: "✗",
                      Decision.PAUSE_FOR_REVIEW: "⏸"}[result.decision]
@@ -1507,9 +1332,6 @@ class MainWindow(QMainWindow):
         return "Workflow complete"  # DONE
 
     def _on_result(self, result: StepResult) -> None:
-        self._join_worker()
-        if self._runner is None:
-            return  # a cancel/close finished the run while this delivery queued
         index = len(self._runner.results) - 1  # the step that just ran
         state = self._runner.status
         # sets status to the decision label, or "Cancelled"
@@ -1517,7 +1339,7 @@ class MainWindow(QMainWindow):
                             cancelled=state is RunState.CANCELLED)
         self._repaint_run_widgets()
         if state is RunState.PENDING:
-            self._advance()                     # loop to the next step
+            self._run.advance()                     # loop to the next step
         elif state is RunState.PAUSED:
             # A single Run pauses too now (#205): _start_run reset Resume, so
             # both paths get the same Resume/Cancel affordance here.
@@ -1533,17 +1355,12 @@ class MainWindow(QMainWindow):
             self._finish_run()
 
     def _on_failure(self, message: str) -> None:
-        self._join_worker()
-        if self._runner is None:
-            return  # a cancel/close finished the run while this delivery queued
         if self._runner.status is RunState.CANCELLED:
             # advance() raised only because a cancel landed in the worker's
             # startup gap -- report the cancel it was, not a failure.
             self._status.setText("Cancelled")
         else:
-            self._output.setHtml(_colorize_output(message))
-            self._show_qa(())
-            self._status.setText("Failed to run")
+            self._results.show_failure(message)
         self._finish_run()
 
 
