@@ -55,6 +55,27 @@ assumption:
 4. **Command help text** is shown in a word-wrapped `QLabel` above the form,
    refreshed on every command change (cleared on the no-form branch).
 
+## Amendment (2026-12-15, slice G7): the form gets the room
+
+On a 1366x768 laptop screen the form shared its height with a fixed workflow
+panel that is usually empty, and the reason a LOCAL (arcpy) tool's Run was
+greyed appeared in the results pane, away from the button.
+
+- The help text, form, Run row and "+ Add to workflow" row, the workflow panel
+  and the results pane are one vertical `QSplitter`, form first. The form
+  stretches most; results keep a share and can be dragged larger. Panes cannot
+  be collapsed to zero, and the form's scroll area keeps a minimum height.
+- With no steps, the workflow panel shrinks to its header row (title, "no
+  steps", Load/Save recipe), so a recipe can still be opened. Adding a step
+  shows the list and its buttons again; clearing hides them.
+- Run's block reason (the LOCAL-python hint, an unreachable tool, "No command
+  selected.") is a label beside Run. Cancel and Resume moved to the same row,
+  since they apply to a single Run as well as a workflow (#205). The results
+  status no longer repeats the block reason; it is cleared on a command switch
+  as before.
+- Offscreen tests check the 1366x768 layout. Look and feel on Windows is
+  still checked by hand (#697).
+
 ## Consequences
 
 ### Positive

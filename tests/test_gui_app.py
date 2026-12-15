@@ -293,7 +293,9 @@ def test_class2_local_tool_gated_until_local_python_set(qapp, tmp_path):
     win, _ = _win_with_store(tmp_path)  # no local_python
     win._command_box.setCurrentText("envmon validate-db")  # class-2 LOCAL
     assert not win._run_button.isEnabled()
-    assert "arcgispro-py3" in win._status.text()
+    # G7: the reason sits next to Run, not in the results status.
+    assert "arcgispro-py3" in win._run_hint.text()
+    assert win._status.text() == ""
 
 
 def test_class2_local_tool_runnable_with_local_python(qapp, tmp_path):
@@ -380,7 +382,7 @@ def test_typing_unmatched_command_text_disables_run(qapp):
     assert win._run_button.isEnabled()
     win._command_box.setCurrentText("not a real command")
     assert not win._run_button.isEnabled()
-    assert win._status.text() == "No command selected."
+    assert win._run_hint.text() == "No command selected."
 
 
 def test_run_with_missing_required_field_shows_inline_error_no_thread(qapp):
@@ -1622,6 +1624,76 @@ def test_window_can_shrink_below_the_form_height(qapp):
     win.resize(400, 300)
     qapp.processEvents()
     assert win.minimumSizeHint().height() < 700
+
+
+def _show_at(qapp, win, width=1366, height=768):
+    win.resize(width, height)
+    win.show()
+    qapp.processEvents()
+
+
+def _bottom_in_window(win, widget):
+    return widget.mapTo(win, widget.rect().bottomLeft()).y()
+
+
+def test_form_gets_the_room_on_a_1366x768_screen(qapp):
+    """G7: with no workflow steps the form is the largest pane, Run and its
+    hint are on screen, and results keep a usable share."""
+    win = MainWindow()
+    win._command_box.setCurrentText("envmon build-conc-surface")  # 15 fields
+    _show_at(qapp, win)
+    try:
+        assert not win._steps_body.isVisible()        # workflow collapsed
+        form_h, steps_h, results_h = win._splitter.sizes()
+        assert steps_h <= win._steps_container.minimumSizeHint().height()
+        assert form_h > results_h >= 120
+        assert win._run_button.isVisible()
+        assert _bottom_in_window(win, win._run_button) < win.height()
+        assert _bottom_in_window(win, win._output) <= win.height()
+    finally:
+        win.close()
+
+
+def test_form_comes_before_results_in_one_splitter(qapp):
+    win = MainWindow()
+    assert win._splitter.widget(0).isAncestorOf(win._form_scroll)
+    assert win._splitter.widget(1) is win._steps_container
+    assert win._splitter.widget(2).isAncestorOf(win._output)
+    assert not win._splitter.childrenCollapsible()
+
+
+def test_workflow_panel_expands_with_steps_and_collapses_when_cleared(qapp):
+    win = MainWindow()
+    _show_at(qapp, win)
+    try:
+        assert win._load_button.isVisible()           # recipes stay reachable
+        _add_step(win, "envmon validate-rtk-survey")
+        qapp.processEvents()
+        assert win._steps_body.isVisible()
+        assert win._run_wf_button.isVisible()
+        assert win._steps_container.maximumHeight() == app_mod._QWIDGETSIZE_MAX
+        win._on_clear_steps()
+        qapp.processEvents()
+        assert not win._steps_body.isVisible()
+        assert (win._steps_container.maximumHeight()
+                == win._steps_container.minimumSizeHint().height())
+    finally:
+        win.close()
+
+
+def test_local_hint_is_next_to_run(qapp, tmp_path):
+    win, _ = _win_with_store(tmp_path)  # no local_python
+    _show_at(qapp, win)
+    try:
+        win._command_box.setCurrentText("envmon validate-db")  # class-2 LOCAL
+        qapp.processEvents()
+        assert win._run_hint.isVisible()
+        assert "arcgispro-py3" in win._run_hint.text()
+        assert win._run_hint.parentWidget() is win._run_button.parentWidget()
+        win._command_box.setCurrentText(_first_runnable(win).label)
+        assert win._run_hint.text() == ""
+    finally:
+        win.close()
 
 
 def test_date_field_is_a_calendar_and_defaults_to_none(qapp):
