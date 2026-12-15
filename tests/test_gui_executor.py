@@ -122,6 +122,15 @@ def test_exit1_with_traceback_is_still_a_crash():
     assert "KeyError: 'oops'" in res.reason
 
 
+@pytest.mark.parametrize("code", [-11, 139, 3221225477])
+def test_native_crash_without_traceback_is_not_called_an_error(code):
+    # A signal or Windows access violation prints no traceback; only exit 1
+    # carries the ADR-0141 one-line-error promise.
+    res = decide(code, None, stderr="")
+    assert res.decision is Decision.HALT
+    assert res.reason.startswith(f"Crashed or refused (exit {code})")
+
+
 def test_exit2_is_usage_halt(tmp_path):
     proc, qa_csv = _run_stub(tmp_path, 2, write_csv=False)
     res = decide(proc.returncode, qa_csv, stderr=proc.stderr)

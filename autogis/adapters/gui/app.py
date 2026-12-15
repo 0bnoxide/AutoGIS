@@ -1412,10 +1412,11 @@ class MainWindow(QMainWindow):
             text.append(f"Report NOT saved: {result.report_error}")
         if result.stdout:
             text += ["", "-- stdout --", result.stdout]
-        # decide() already quotes short stderr (<= 3 lines) in the reason;
-        # repeating it made one bad-input error print twice.
+        # A HALT reason already quotes short stderr (<= 3 lines); repeating
+        # it made one bad-input error print twice.
         if (result.stderr.strip()
-                and _stderr_tail(result.stderr, sys.maxsize) not in result.reason):
+                and (result.decision is not Decision.HALT
+                     or _stderr_tail(result.stderr, sys.maxsize) not in result.reason)):
             text += ["", "-- stderr --", result.stderr]
         self._output.setHtml(_colorize_output("\n".join(text)))
         self._show_qa(result.qa_rows)

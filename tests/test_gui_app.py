@@ -494,6 +494,21 @@ def test_long_stderr_still_shown_in_full(qapp, monkeypatch):
     assert "-- stderr --" in out and "Traceback (most recent call last)" in out
 
 
+def test_non_halt_stderr_is_never_hidden(qapp, monkeypatch):
+    # Only a HALT reason quotes stderr; a CONTINUE reason that happens to
+    # contain the same word must not hide it.
+    monkeypatch.setattr(
+        runner_mod, "run_step",
+        lambda step, job_dir, **kw: StepResult(
+            Decision.CONTINUE, "exit 0 (no QA report)", exit_code=0,
+            stderr="QA"))
+    win = MainWindow()
+    _fill_required_fields(win, _first_runnable(win))
+    win._on_run()
+    _pump_until(lambda: win._run_button.isEnabled())
+    assert "-- stderr --" in win._output.toPlainText()
+
+
 def test_colorize_output_escapes_html():
     from autogis.adapters.gui.app import _colorize_output
     out = _colorize_output("weird <tag> & stuff")
