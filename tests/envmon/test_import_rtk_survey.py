@@ -334,13 +334,21 @@ def test_import_rtk_survey_writes_raw_and_qa_rows(tmp_path, monkeypatch):
     assert statuses["INV001"] == "FAIL"      # AUTONOMOUS fix + bad RMS
 
 
-def test_non_finite_headerless_coordinate_raises(tmp_path):
-    """S5: nan/inf is not a coordinate (it used to import as NaN)."""
+@pytest.mark.parametrize("rows,match", [
+    ("1,500000.0,2000000.0,10.0,MW\n2,500010.0,2000010.0,nan,MW\n",
+     "row 2: Elevation: 'nan' is not a finite number"),
+    # row 1 must still be taken as data, not as a header with no points
+    ("1,nan,2000000.0,10.0,MW\n2,500010.0,2000010.0,11.0,MW\n",
+     "row 1: Coord1: 'nan' is not a finite number"),
+    ("1,500000.0,2000000.0,inf,MW\n2,500010.0,2000010.0,11.0,MW\n",
+     "row 1: Elevation: 'inf' is not a finite number"),
+])
+def test_non_finite_headerless_coordinate_raises(tmp_path, rows, match):
+    """S5: nan/inf is not a coordinate (it used to import as NaN or inf)."""
     from autogis.core.common.tabular import InputError
     p = tmp_path / "pnezd.csv"
-    p.write_text("1,500000.0,2000000.0,10.0,MW\n2,500010.0,2000010.0,nan,MW\n",
-                 encoding="utf-8")
-    with pytest.raises(InputError, match="row 2: Elevation: 'nan' is not a finite number"):
+    p.write_text(rows, encoding="utf-8")
+    with pytest.raises(InputError, match=match):
         parse_rtk_csv(p)
 
 

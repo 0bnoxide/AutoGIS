@@ -145,12 +145,20 @@ def test_checkpoint_csv_bad_input_is_a_clean_error(tmp_path, argv):
      "1,500000.0,2000000.0,10.0,MW µ\n2,500010.0,2000010.0,11.0,MW\n"),
     (["ingest-reviewer-comments", "{f}", "--out", "{o}.csv"],
      "figure,comment\nFig 1,µ label\n"),
+    (["export-survey-cad", "{f}", "--feature-code-map", "{y}", "--output-dir", "{o}"],
+     "PointID,Northing,Easting,Elevation_ft,FeatureCode\nµ1,100,200,10,MW\n"),
+    (["survey-to-well-elevation", "{f}", "--wells-csv", "{w}", "--site", "S1"],
+     "PointID,Northing,Easting,Elevation_ft,FeatureCode\nMW-1,100,200,10,MW µ\n"),
 ])
 def test_windows_1252_importer_input_is_read_with_a_warning(tmp_path, argv, body):
     """S5: importers read a cp1252 export and say so (input_encoding)."""
     f = tmp_path / "cp1252.csv"
     f.write_bytes(body.encode("cp1252"))
-    args = [a.format(f=f, o=tmp_path / "out") for a in argv]
+    y = tmp_path / "codes.yaml"
+    y.write_text("MW: MonitoringWells\n", encoding="utf-8")
+    w = tmp_path / "wells.csv"
+    w.write_text("well_id\nMW-1\n", encoding="utf-8")
+    args = [a.format(f=f, o=tmp_path / "out", y=y, w=w) for a in argv]
     result = CliRunner().invoke(autogis, ["envmon", *args])
     assert not isinstance(result.exception, Exception) or isinstance(
         result.exception, SystemExit), result.output

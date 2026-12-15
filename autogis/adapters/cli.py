@@ -3987,9 +3987,9 @@ def export_survey_cad_cmd(csv_path, map_path, output_dir, geojson, landxml, repo
         load_feature_code_map,
     )
 
-    points = parse_rtk_csv(Path(csv_path))
-    feature_code_map = load_feature_code_map(Path(map_path))
     qa = QACollector()
+    points = parse_rtk_csv(Path(csv_path), qa=qa)
+    feature_code_map = load_feature_code_map(Path(map_path))
     manifest = export_survey_to_cad_gis(
         points, feature_code_map, Path(output_dir),
         write_geojson=geojson, write_landxml=landxml, qa=qa,
@@ -4846,8 +4846,8 @@ def survey_to_well_elevation_cmd(csv_path, site_id, batch_id, hrms_threshold,
     bid = batch_id or f"RTK-{uuid.uuid4().hex[:8].upper()}"
     sdate = _date.fromisoformat(survey_date) if survey_date else _date.today()
 
-    points = parse_rtk_csv(Path(csv_path))
     qa = QACollector()
+    points = parse_rtk_csv(Path(csv_path), qa=qa)
 
     well_ids: set[str] = set()
     if wells_csv:
@@ -6316,13 +6316,12 @@ def generate_trend_charts_cmd(history_csv, out, analytes, wells, sl_path,
 
 
 def _read_tracker_or_fail(path, qa=None) -> list:
-    """read_tracker_csv, with a directory or non-UTF-8 tracker reported as a
-    ClickException, not a raw traceback (#585)."""
-    import csv
+    """read_tracker_csv, with a directory reported as a ClickException, not a
+    raw traceback (#585). Bad CSV text is an InputError for the error seam."""
     from autogis.core.envmon.ingest_reviewer_comments import read_tracker_csv
     try:
         return read_tracker_csv(Path(path), qa=qa)
-    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+    except OSError as exc:
         raise click.ClickException(f"cannot read {path}: {exc}")
 
 

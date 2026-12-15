@@ -96,10 +96,17 @@ def _csv_rows(path: Path, text: str):
 
 def _is_headerless(first_row: list[str]) -> bool:
     """Columns 2-4 (idx 1-3) hold Coord1/Coord2/Elevation in every recognized
-    headerless layout; if all three parse as floats, row 1 is data, not a header."""
+    headerless layout; if all three parse as floats, row 1 is data, not a header.
+    nan/inf count as numbers here, so the data parser rejects them by row and
+    column instead of the file reading as a header with no points."""
     if len(first_row) < 4:
         return False
-    return all(optional_finite_float(v) is not None for v in first_row[1:4])
+    try:
+        for v in first_row[1:4]:
+            float(v.strip())
+    except ValueError:
+        return False
+    return True
 
 
 def _digit_count(avg_magnitude: float) -> int:
