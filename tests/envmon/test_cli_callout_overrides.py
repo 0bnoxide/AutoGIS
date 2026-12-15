@@ -12,7 +12,7 @@ _CORE = "autogis.core.envmon.manage_callout_overrides"
 
 def _pass_guard():
     """Neutralize the arcpy runtime guard for wiring tests."""
-    return patch("autogis.adapters.cli.require_runtime")
+    return patch("autogis.adapters.cli._shared.require_runtime")
 
 
 @pytest.fixture

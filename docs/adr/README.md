@@ -160,6 +160,8 @@ Each ADR follows this structure:
 | [139](0139-csv-duplicate-location-and-unknown-header-policy.md) | Duplicate coords location_id and a header with no known column | Accepted | 2026-12-15 |
 | [140](0140-shared-tabular-input-reader.md) | One shared reader for tabular input | Accepted | 2026-12-15 |
 | [141](0141-cli-input-error-seam.md) | One CLI error seam for bad-input errors | Accepted | 2026-12-15 |
+| [142](0142-workflow-engine-package.md) | The workflow engine lives in `autogis.adapters.workflow` | Accepted | 2026-12-15 |
+| [143](0143-cli-package.md) | The CLI is the package `autogis.adapters.cli` | Accepted | 2026-12-15 |
 
 ## File naming
 

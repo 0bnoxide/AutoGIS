@@ -55,12 +55,11 @@ def test_every_guarded_command_is_in_tools():
     """Every name passed to cli._guard(...) must resolve in capabilities.TOOLS,
     or the guard raises a KeyError at runtime instead of a clean click error
     (the exact failure class behind issue #62)."""
-    import inspect
     import re
 
-    from autogis.adapters import cli
+    from tests.cli_source import cli_source
 
-    guarded = set(re.findall(r'_guard\("([^"]+)"\)', inspect.getsource(cli)))
+    guarded = set(re.findall(r'_guard\("([^"]+)"\)', cli_source()))
     assert guarded, "expected at least one _guard(...) call in cli.py"
     missing = sorted(name for name in guarded if name not in TOOLS)
     assert not missing, (
@@ -83,17 +82,17 @@ def test_pyt_redirect_targets_exist():
     catches wholesale rot, not one-off rewording).
     """
     import ast
-    import inspect
     import re
     from pathlib import Path
 
     import autogis
-    from autogis.adapters import cli
+
+    from tests.cli_source import cli_source
 
     # Implicit string-literal concatenation is folded at parse time, so the
     # split message literals in cli.py appear as single ast.Constant values.
     cli_strings = [
-        node.value for node in ast.walk(ast.parse(inspect.getsource(cli)))
+        node.value for node in ast.walk(ast.parse(cli_source()))
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     ]
     targets = set()

@@ -24,7 +24,6 @@ have no .pyt entry *by design*. The .pyt is inspected via ``ast`` only -- it
 imports arcpy at module top and can never be imported headless.
 """
 import ast
-import inspect
 import re
 from collections import Counter
 from pathlib import Path
@@ -33,6 +32,7 @@ import click
 
 import autogis
 from autogis.adapters import cli
+from tests.cli_source import cli_source
 from autogis.adapters.gui.reachability import UNREACHABLE
 from autogis.runtime.capabilities import (
     _REGISTRY_SEED, RUNTIME_CLASSES, TOOLS, Runtime)
@@ -61,7 +61,7 @@ def _all_command_names() -> set[str]:
 
 
 def _guarded_names() -> set[str]:
-    return set(re.findall(r'_guard\("([^"]+)"\)', inspect.getsource(cli)))
+    return set(re.findall(r'_guard\("([^"]+)"\)', cli_source()))
 
 
 def _pyt_classes() -> tuple[dict[str, ast.ClassDef], list[str]]:
@@ -225,7 +225,7 @@ def test_cli_redirect_messages_name_real_pyt_tools():
     named: set[str] = set()
     # walk joined string constants (implicit concatenation is already merged
     # by the parser, so multi-line messages match)
-    for node in ast.walk(ast.parse(inspect.getsource(cli))):
+    for node in ast.walk(ast.parse(cli_source())):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             named.update(re.findall(
                 r"Use the (\w+)\s+tool in the \.pyt toolbox", node.value))

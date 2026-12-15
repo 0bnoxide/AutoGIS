@@ -190,7 +190,7 @@ def test_no_pyt_tool_declares_a_parameter_its_body_never_reads():
 # function name alone would sweep in all of them.
 _FIGURE_SPEC_SCOPES = {
     ("toolbox.pyt", "ExportFigures", "execute"),
-    ("cli.py", None, "gen_map_series_cmd"),
+    ("cli", None, "gen_map_series_cmd"),   # any module of the CLI package
     ("layout_manager.py", None, "prepare_figure_aprx"),
 }
 
@@ -209,6 +209,12 @@ def _shipped_figure_spec_keys():
     return keys
 
 
+def _scope_file(path: pathlib.Path) -> str:
+    """Scope key for a file: "cli" for any module of the CLI package
+    (ADR-0143), so a command keeps its scope when it moves between them."""
+    return "cli" if path.parent.name == "cli" else path.name
+
+
 def _spec_get_keys(path: pathlib.Path):
     """Every `spec.get("KEY")` inside a scope that holds a FigureSpec."""
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
@@ -223,7 +229,7 @@ def _spec_get_keys(path: pathlib.Path):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             scopes.add((None, node))
     for cls_name, fn in scopes:
-        if (path.name, cls_name, fn.name) not in _FIGURE_SPEC_SCOPES:
+        if (_scope_file(path), cls_name, fn.name) not in _FIGURE_SPEC_SCOPES:
             continue
         for n in ast.walk(fn):
             if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
@@ -250,7 +256,8 @@ def test_every_figure_spec_key_read_on_the_export_path_exists():
     adapters = pathlib.Path(autogis.__file__).parent / "adapters"
     envmon = pathlib.Path(autogis.__file__).parent / "core" / "envmon"
     read = set()
-    for p in (PYT, adapters / "cli.py", envmon / "layout_manager.py"):
+    cli_modules = sorted((adapters / "cli").glob("*.py"))
+    for p in (PYT, *cli_modules, envmon / "layout_manager.py"):
         read |= _spec_get_keys(p)
     # The scopes must actually have been found, or this passes vacuously.
     assert "layout_name" in read and "required_layers" in read
