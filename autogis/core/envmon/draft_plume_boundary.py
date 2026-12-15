@@ -27,7 +27,7 @@ import numpy as np
 from autogis.core.common.qa import QACollector, SEV_ERROR, SEV_INFO, SEV_WARNING
 from autogis.core.envmon.canonical_read import canonical_result_rows
 from autogis.core.common.numpy_geom import convex_hull, concave_hull
-from autogis.core.envmon.export_geojson import load_well_coords
+from autogis.core.envmon.export_geojson import finite_float, load_well_coords
 
 
 _DRAFT_WARNING = (
@@ -87,8 +87,8 @@ def load_exceedance_points_csv(path: Path) -> list[ExceedancePoint]:
         for row in csv.DictReader(fh):
             pts.append(ExceedancePoint(
                 location_id=row["location_id"].strip(),
-                x=float(row["x"]),
-                y=float(row["y"]),
+                x=finite_float(row["x"]),
+                y=finite_float(row["y"]),
                 analyte=row.get("analyte", "").strip() or None,
                 event_date=row.get("event_date", "").strip() or None,
             ))
@@ -173,7 +173,7 @@ def compute_draft_plume_boundary(
     Returns
     -------
     DraftPlumeBoundaryResult with OPEN hull_vertices (first != last), or None
-    if fewer than 3 points were supplied.
+    if fewer than 3 points were supplied or they enclose no area.
     """
     if hull_method not in ("convex", "concave"):
         raise ValueError(
@@ -199,6 +199,20 @@ def compute_draft_plume_boundary(
     # concave_hull wrapper does the same — but be defensive).
     if len(hull_arr) > 1 and np.allclose(hull_arr[0], hull_arr[-1]):
         hull_arr = hull_arr[:-1]
+
+    # Collinear or identical points give a zero-area "polygon" (#690).
+    v = hull_arr
+    area = 0.5 * abs(np.dot(v[:, 0], np.roll(v[:, 1], -1))
+                     - np.dot(v[:, 1], np.roll(v[:, 0], -1))) if len(v) else 0.0
+    span = float(np.ptp(xy, axis=0).max())
+    if len(np.unique(v, axis=0)) < 3 or area <= 1e-9 * span * span:
+        qa.add(SEV_ERROR, "degenerate_plume_boundary",
+               f"The {len(points)} exceedance point(s) are collinear or "
+               "identical, so they enclose no area. No boundary generated.",
+               recommended_action="Check the exceedance point coordinates; "
+                                  "a polygon needs 3 points not on one line.",
+               site_id=site_id)
+        return None
 
     hull_vertices = hull_arr.tolist()
 

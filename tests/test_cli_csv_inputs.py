@@ -431,3 +431,49 @@ def test_export_summary_directory_output_is_a_usage_error(tmp_path):
             "envmon", command, "--results-csv", str(ok), "--output", str(tmp_path)])
         assert result.exit_code == 2, result.output
         assert result.exception is None or isinstance(result.exception, SystemExit)
+
+
+@pytest.mark.parametrize("bad_xy", ["nan,2", "1,inf", "-inf,2", "1,NaN"])
+def test_non_finite_xy_is_a_clean_error(tmp_path, bad_xy):
+    """#686/#688: nan/inf x/y wrote NaN/Infinity (invalid JSON) with exit 0."""
+    bad = tmp_path / "bad_xy.csv"
+    bad.write_text(f"location_id,x,y\nMW-1,{bad_xy}\nMW-2,1,1\nMW-3,2,5\n",
+                   encoding="utf-8")
+    results = tmp_path / "results.csv"
+    results.write_text(
+        "SiteID,SampleID,LocationID,AnalyteCanonicalName,ResultValue,"
+        "SampleDate,ExceedsScreeningLevel\n"
+        "S1,S-1,MW-1,Benzene,5,2024-01-01,1\n", encoding="utf-8")
+    out = tmp_path / "out.json"
+    for args in (["envmon", "draft-plume-boundary", "--points", bad],
+                 ["envmon", "draft-plume-boundary", "--results", results,
+                  "--coords", bad],
+                 ["envmon", "export-geojson", "--results-csv", results,
+                  "--coords-csv", bad, "--output", out]):
+        if args[1] == "draft-plume-boundary":
+            args = [*args, "--out", out]
+        result = CliRunner().invoke(autogis, list(map(str, args)))
+        assert result.exit_code == 1, (args, result.output)
+        assert result.exception is None or isinstance(result.exception,
+                                                      SystemExit), args
+        assert "non-finite" in result.output and str(bad) in result.output
+        assert not out.exists()
+
+
+def test_draft_plume_boundary_creates_missing_out_folder(tmp_path):
+    """#689: --out in a missing folder crashed with FileNotFoundError."""
+    pts = tmp_path / "pts.csv"
+    pts.write_text("location_id,x,y\nA,0,0\nB,1,0\nC,0,1\n", encoding="utf-8")
+    out = tmp_path / "new" / "sub" / "plume.geojson"
+    result = CliRunner().invoke(autogis, [
+        "envmon", "draft-plume-boundary", "--points", str(pts), "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    assert out.is_file()
+    blocker = tmp_path / "file_not_dir"
+    blocker.write_text("x", encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "draft-plume-boundary", "--points", str(pts),
+        "--out", str(blocker / "plume.geojson")])
+    assert result.exit_code != 0
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "--out" in result.output
