@@ -633,7 +633,7 @@ def run_recipe_cmd(recipe, job_root, local_python, timeout,
     import subprocess
     import tempfile
 
-    from autogis.adapters.gui.runner import RunState, WorkflowRunner
+    from autogis.adapters.workflow.runner import RunState, WorkflowRunner
     from autogis.adapters.recipe_workflow import recipe_to_workflow
     from autogis.core.common.config import ConfigError
     from autogis.core.common.workflow_recipe import load_recipe

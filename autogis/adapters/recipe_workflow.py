@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from autogis.adapters.gui.executor import Step
-from autogis.adapters.gui.runner import Workflow
+from autogis.adapters.workflow.executor import Step
+from autogis.adapters.workflow.runner import Workflow
 from autogis.core.common.workflow_recipe import RECIPE_VERSION, validate_recipe
 
 
