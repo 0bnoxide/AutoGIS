@@ -48,6 +48,9 @@ class RunController(QObject):
 
     step_finished = Signal(object)  # StepResult, after the worker is joined
     step_failed = Signal(str)
+    # One line of the running step's output (G3). Emitted from the step's
+    # reader threads; Qt queues it to the UI thread.
+    line = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -60,7 +63,8 @@ class RunController(QObject):
         """Make the runner and its job dir; the caller then calls advance()."""
         self.job_root = Path(tempfile.mkdtemp(prefix="autogis-gui-"))
         self.runner = WorkflowRunner(Workflow(name, steps), self.job_root,
-                                     local_python=local_python)
+                                     local_python=local_python,
+                                     on_line=self.line.emit)
 
     def advance(self) -> None:
         """Run the runner's next step off the UI thread on a fresh worker."""

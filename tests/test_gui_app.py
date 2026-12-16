@@ -817,8 +817,12 @@ def test_close_while_step_running_is_refused(qapp, monkeypatch):
     win._on_run()
     QTest.qWait(50)  # let the worker thread actually start and block
 
+    # G3: closing mid-step asks first; "No" keeps the window and the step.
+    monkeypatch.setattr(app_mod.QMessageBox, "question",
+                        lambda *a, **k: app_mod.QMessageBox.StandardButton.No)
     assert not win.close()  # closeEvent must ignore -> close() returns False
     assert "still running" in win._status.text()
+    assert win._runner is not None  # the step was not stopped
 
     release.set()
     _pump_until(lambda: win._run_button.isEnabled())
@@ -1868,3 +1872,91 @@ def test_reconcile_locations_gdb_flag_pair_is_left_ungreyed(qapp):
     gdb.setChecked(True)
     qapp.processEvents()
     assert wells_csv.isEnabled() is True
+
+
+# ---- G3: live output and a Cancel that stops the running step (ADR-0146) ----
+
+class _FakeChild:
+    """Stands in for the step's Popen: terminate() lets the fake step end."""
+
+    def __init__(self, release):
+        self._release = release
+        self.terminated = False
+
+    def poll(self):
+        return 0 if self.terminated else None
+
+    def terminate(self):
+        self.terminated = True
+        self._release.set()
+
+    def kill(self):
+        self.terminate()
+
+
+def _stoppable_step(release, child_box, lines=(), end_on_stop=True):
+    def fake(step, job_dir, **kw):
+        child = _FakeChild(release if end_on_stop else threading.Event())
+        child_box.append(child)
+        kw["on_process"](child)
+        for line in lines:
+            kw["on_line"](line)
+        release.wait(timeout=5)
+        code = -15 if child.terminated else 0
+        return StepResult(Decision.HALT if code else Decision.CONTINUE,
+                          "stopped" if code else "ok", exit_code=code)
+    return fake
+
+
+def test_running_step_output_appears_live(qapp, monkeypatch):
+    release, box = threading.Event(), []
+    monkeypatch.setattr(runner_mod, "run_step",
+                        _stoppable_step(release, box, lines=("line one", "line <two>")))
+    win = MainWindow()
+    _fill_required_fields(win, _first_runnable(win))
+    win._on_run()
+    _pump_until(lambda: "line <two>" in win._output.toPlainText())
+    assert "line one" in win._output.toPlainText()   # shown while still running
+    assert win._runner is not None
+    release.set()
+    _pump_until(lambda: win._runner is None)
+
+
+def test_cancel_mid_step_stops_the_child_and_warns(qapp, monkeypatch):
+    release, box = threading.Event(), []
+    monkeypatch.setattr(runner_mod, "run_step", _stoppable_step(release, box))
+    win = MainWindow()
+    _fill_required_fields(win, _first_runnable(win))
+    win._on_run()
+    _pump_until(lambda: box)
+    win._on_cancel()
+    assert box[0].terminated                         # the child was stopped
+    assert "Stopping" in win._status.text()
+    _pump_until(lambda: win._runner is None)
+    assert "Cancelled" in win._status.text()
+    text = win._output.toPlainText()
+    assert "partial" in text and "lock" in text      # D5 warning
+
+
+def test_close_mid_step_yes_stops_the_step_then_closes(qapp, monkeypatch):
+    release, box = threading.Event(), []
+    # end_on_stop=False: the stopped step lingers until the test releases it,
+    # like a child that takes a moment to die.
+    monkeypatch.setattr(runner_mod, "run_step",
+                        _stoppable_step(release, box, end_on_stop=False))
+    asked = []
+    monkeypatch.setattr(
+        app_mod.QMessageBox, "question",
+        lambda *a, **k: asked.append(1) or app_mod.QMessageBox.StandardButton.Yes)
+    win = MainWindow()
+    win.show()
+    _fill_required_fields(win, _first_runnable(win))
+    win._on_run()
+    _pump_until(lambda: box)
+    assert not win.close()          # never closes while the worker runs
+    assert box[0].terminated
+    assert not win.close()          # a second close while stopping doesn't re-ask
+    assert asked == [1]
+    release.set()                   # the stopped child finally exits
+    _pump_until(lambda: not win.isVisible())
+    assert win._runner is None and win._job_root is None

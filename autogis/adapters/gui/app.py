@@ -23,10 +23,10 @@ from __future__ import annotations
 
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QCompleter, QHBoxLayout, QLabel,
-    QLineEdit, QMainWindow, QPushButton, QSizePolicy, QSplitter, QVBoxLayout,
+    QLineEdit, QMainWindow, QMessageBox, QPushButton, QSizePolicy, QSplitter, QVBoxLayout,
     QWidget,
 )
 
@@ -65,7 +65,9 @@ class MainWindow(QMainWindow):
         self._run = RunController(self)
         self._run.step_finished.connect(self._on_result)
         self._run.step_failed.connect(self._on_failure)
+        self._run.line.connect(self._on_line)
         self._run_is_workflow = False  # True during Run workflow; marks list rows
+        self._close_when_idle = False  # set when the user chose "stop and close"
 
         central = QWidget()
         central.setObjectName("appRoot")
@@ -464,6 +466,14 @@ class MainWindow(QMainWindow):
             # self._runner out from under that pending _on_result.
             self._status.setText("Cancelled")
             self._finish_run()
+        else:
+            # A step is in flight: cancel() stopped its process (ADR-0146);
+            # the worker's _on_result/_on_failure finishes the run.
+            self._status.setText("Stopping the running step...")
+
+    def _on_line(self, line: str) -> None:
+        if self._worker is not None:  # ignore a straggler after the step ended
+            self._results.append_line(line)
 
     def _on_resume(self) -> None:
         if self._runner is None or self._runner.status is not RunState.PAUSED:
@@ -491,20 +501,32 @@ class MainWindow(QMainWindow):
         self._sync_run_availability(clear_status=False)
         self._cancel_button.setEnabled(False)
         self._resume_button.setEnabled(False)
+        if self._close_when_idle:
+            QTimer.singleShot(0, self.close)  # the user chose "stop and close"
 
     def closeEvent(self, event) -> None:
         # Closing while a step's subprocess is in flight would destroy the
         # still-running _StepWorker underneath it -- the same undefined-
         # behavior crash class RunController.join exists to prevent, but that
         # guard only runs once the worker's own signal is delivered, which
-        # never happens if the event loop is already tearing down. Refuse
-        # the close instead of blocking indefinitely for a subprocess this
-        # code cannot force-kill (ADR-0055's documented limitation).
+        # never happens if the event loop is already tearing down. So never
+        # close mid-step: ask, and on yes stop the step (ADR-0146) and close
+        # from _finish_run once the worker is joined.
         if self._run.thread_running():
-            self._status.setText(
-                "A step is still running -- please wait for it to finish "
-                "before closing.")
             event.ignore()
+            if self._close_when_idle:
+                return  # already stopping; _finish_run closes
+            answer = QMessageBox.question(
+                self, "A step is still running",
+                "Stop the running step and close? Its output may be "
+                "partial, and an ArcGIS step can leave a geodatabase lock.")
+            if answer != QMessageBox.StandardButton.Yes:
+                self._status.setText(
+                    "A step is still running -- wait for it to finish or "
+                    "Cancel it before closing.")
+                return
+            self._close_when_idle = True
+            self._on_cancel()
             return
         # Idle or PAUSED (no thread in flight): join (a no-op when _worker is
         # None) then finish, so the shared job dir is cleaned up even for a

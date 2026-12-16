@@ -5,6 +5,7 @@ Deterministic via a stub child script (which writes its qa.csv through the
 real ``QACollector.write_csv``, so the CSV shape can't drift from
 production) — no arcpy, no Pro environment, no real ``autogis`` command.
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -412,15 +413,61 @@ def test_run_step_child_env_forces_utf8(tmp_path, monkeypatch):
     import autogis.adapters.gui.executor as ex
     seen = {}
 
-    def fake_run(argv, **kwargs):
-        seen.update(kwargs)
-        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+    def fake_child(argv, env, timeout, on_line, on_process):
+        seen["env"] = env
+        return 0, "", ""
 
-    monkeypatch.setattr(ex.subprocess, "run", fake_run)
+    monkeypatch.setattr(ex, "_run_child", fake_child)
     res = ex.run_step(Step(command=("envmon", "reconcile-locations")),
                       job_dir=tmp_path / "job")
     assert res.decision is Decision.CONTINUE
     assert seen["env"]["PYTHONIOENCODING"] == "utf-8"
+    assert seen["env"]["PYTHONUNBUFFERED"] == "1"  # lines stream live (G3)
     # the parent environment is inherited, not replaced
     import os
     assert len(seen["env"]) > 1 and all(k in seen["env"] for k in os.environ)
+
+
+# ---- live output and the child handle (G3, ADR-0146) -----------------------
+
+def test_run_child_streams_lines_and_hands_over_the_process(tmp_path):
+    import autogis.adapters.gui.executor as ex
+    lines, procs = [], []
+    code = ("import sys; print('one'); print('two'); "
+            "print('oops', file=sys.stderr); sys.exit(3)")
+    rc, out, err = ex._run_child([sys.executable, "-c", code], dict(os.environ),
+                                 None, lines.append, procs.append)
+    assert rc == 3
+    assert out.splitlines() == ["one", "two"]
+    assert err.strip() == "oops"
+    assert sorted(lines) == ["one", "oops", "two"]   # both pipes, no newlines
+    assert len(procs) == 1 and procs[0].returncode == 3
+
+
+def test_run_child_lines_arrive_before_the_child_exits(tmp_path):
+    """The point of G3: a line reaches on_line while the step still runs."""
+    import autogis.adapters.gui.executor as ex
+    import threading
+    seen = threading.Event()
+    gate = tmp_path / "gate"
+    code = ("import os, sys, time; print('started'); "
+            f"[time.sleep(0.05) for _ in range(200) if not os.path.exists({str(gate)!r})]")
+    env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+
+    def on_line(line):
+        if line == "started":
+            seen.set()
+            gate.write_text("go")       # let the child finish only now
+
+    rc, out, _ = ex._run_child([sys.executable, "-c", code], env, 30,
+                               on_line, None)
+    assert seen.is_set() and rc == 0 and "started" in out
+
+
+def test_run_child_timeout_kills_and_raises(tmp_path):
+    import autogis.adapters.gui.executor as ex
+    procs = []
+    with pytest.raises(subprocess.TimeoutExpired):
+        ex._run_child([sys.executable, "-c", "import time; time.sleep(30)"],
+                      dict(os.environ), 0.3, None, procs.append)
+    assert procs[0].poll() is not None              # the child is gone

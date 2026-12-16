@@ -22,7 +22,7 @@ def _result(decision, reason="stub"):
 def test_all_continue_reaches_done(tmp_path, monkeypatch):
     job_dirs = []
 
-    def fake_run_step(step, job_dir, *, local_python=None, timeout=None):
+    def fake_run_step(step, job_dir, **kw):
         job_dirs.append(job_dir)
         return _result(Decision.CONTINUE)
 
@@ -123,7 +123,7 @@ def test_cancel_during_in_flight_step_applies_after_it_completes(tmp_path, monke
     cancellation wins over whatever decision that step reached."""
     holder = {}
 
-    def fake_run_step(step, job_dir, *, local_python=None, timeout=None):
+    def fake_run_step(step, job_dir, **kw):
         holder["r"].cancel()
         return _result(Decision.CONTINUE)
 
@@ -253,3 +253,76 @@ def test_pause_on_last_step_resumes_to_done_not_index_error(tmp_path):
     assert r.status is RunState.DONE
     with pytest.raises(RuntimeError, match="done"):
         r.advance()
+
+
+# ---- cancel stops the running child (G3, ADR-0146) --------------------------
+
+import os
+import subprocess
+import sys
+import time
+
+
+def _sleeper_runner(tmp_path, monkeypatch, code):
+    """A runner whose one step is a real child running ``code``."""
+    import autogis.adapters.workflow.executor as ex
+    monkeypatch.setattr(
+        ex, "build_argv",
+        lambda *a, **k: [sys.executable, "-c", code])
+    wf = Workflow("real-child", (Step(command=("envmon", "reconcile-locations")),))
+    return WorkflowRunner(wf, tmp_path)
+
+
+def test_cancel_stops_a_running_child(tmp_path, monkeypatch):
+    r = _sleeper_runner(tmp_path, monkeypatch, "import time; time.sleep(60)")
+    worker = threading.Thread(target=r.advance)
+    began = time.monotonic()
+    worker.start()
+    deadline = time.monotonic() + 10
+    while r._proc is None and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert r._proc is not None
+    r.cancel()
+    worker.join(timeout=15)
+    assert not worker.is_alive()
+    assert time.monotonic() - began < 15        # not the 60 s sleep
+    assert r.status is RunState.CANCELLED
+    assert r._proc is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="terminate() is already a hard kill on Windows")
+def test_cancel_kills_a_child_that_ignores_terminate(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner_mod, "STOP_GRACE_S", 0.3)
+    code = ("import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "print('ready', flush=True); time.sleep(60)")
+    r = _sleeper_runner(tmp_path, monkeypatch, code)
+    ready = threading.Event()
+    r._on_line = lambda line: line == "ready" and ready.set()
+    worker = threading.Thread(target=r.advance)
+    worker.start()
+    assert ready.wait(timeout=10)               # SIGTERM handler is installed
+    r.cancel()
+    worker.join(timeout=10)
+    assert not worker.is_alive()
+    assert r.status is RunState.CANCELLED
+
+
+def test_cancel_before_the_child_starts_stops_it_on_start(tmp_path):
+    """A cancel in the gap before Popen exists is applied by _track."""
+    wf = Workflow("gap", (Step(command=("a",)),))
+    r = WorkflowRunner(wf, tmp_path)
+    r._state = RunState.RUNNING                 # advance() has begun
+    r.cancel()
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        r._track(proc)
+        assert proc.wait(timeout=10) is not None
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+def test_stop_ignores_a_process_that_already_exited():
+    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc.wait()
+    runner_mod._stop(proc)                      # no error, no timer needed
