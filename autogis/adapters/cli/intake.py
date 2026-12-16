@@ -7,7 +7,7 @@ from pathlib import Path
 
 import click
 
-from autogis.adapters.param_types import IsoDate, SuggestedChoice
+from autogis.adapters.param_types import IsoDate, SuggestedChoice, XorOption
 from autogis.core.common.config_validation import KNOWN_MATRICES
 from autogis.core.common.units import UNIT_REGISTRY
 from autogis.core.envmon.opentopo import DEFAULT_DATASET, DEM_DATASETS
@@ -507,10 +507,12 @@ def export_lab_request_cmd(plan_path, groups_path, out, project_code,
 
 @envmon.command("batch-import-workbooks")
 @click.option("--manifest", default=None, type=click.Path(exists=True),
+              cls=XorOption, xor_with="edd_dir",
               help="CSV with columns: workbook_path, profile_path, site_id. "
                    "Mutually exclusive with --edd-dir.")
 @click.option("--edd-dir", default=None,
               type=click.Path(exists=True, file_okay=False),
+              cls=XorOption, xor_with="manifest",
               help="Directory of EDD files to import with one shared "
                    "--profile/--site. Mutually exclusive with --manifest.")
 @click.option("--profile", default=None, type=click.Path(exists=True),

@@ -96,6 +96,9 @@ UX, and the first real use of the `unreachable` map the introspector
 - The `UNREACHABLE` map is hand-curated; a newly added class-1 tool must be
   added to it or it will render a runnable-but-HALT button. The drift guard
   only catches stale labels, not new omissions.
+  *Superseded by [ADR-0147](0147-gui-rules-from-one-source.md) (2026-12-16):*
+  `UNREACHABLE` is now derived from `capabilities.PYT_ONLY`, which a test
+  checks against the CLI bodies in both directions.
 
 ## Alternatives considered
 

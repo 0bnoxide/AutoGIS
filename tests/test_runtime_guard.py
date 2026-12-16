@@ -10,12 +10,23 @@ def test_local_tool_errors_without_arcpy(monkeypatch):
         return real(name, *a, **k)
     monkeypatch.setattr(builtins, "__import__", fake)
     with pytest.raises(RuntimeUnavailable) as e:
-        require_runtime("import-gdb")
-    assert "arcpy" in str(e.value).lower()
+        require_runtime("validate-db")
     assert str(e.value) == (
-        "Tool 'import-gdb' needs arcpy (ArcGIS Pro). Run this CLI command "
-        "inside a cloned arcgispro-py3 env, or use the ImportToGdb tool in "
-        "the .pyt toolbox inside Pro.")
+        "Tool 'validate-db' needs arcpy (ArcGIS Pro). Run this CLI command "
+        "inside a cloned arcgispro-py3 env, or use the ValidateDatabase tool "
+        "in the .pyt toolbox inside Pro.")
+
+
+def test_redirect_only_tool_points_at_the_pyt_only(monkeypatch):
+    # #732: these CLI bodies redirect to Pro even with arcpy present, so a
+    # cloned env is no help.
+    from autogis.adapters import guard
+    monkeypatch.setattr(guard, "_arcpy_present", lambda: False)
+    with pytest.raises(RuntimeUnavailable) as e:
+        require_runtime("import-gdb")
+    assert str(e.value) == (
+        "Tool 'import-gdb' runs in ArcGIS Pro only: use the ImportToGdb tool "
+        "in the .pyt toolbox.")
 
 
 def test_local_tool_without_pyt_entry_says_so(monkeypatch):

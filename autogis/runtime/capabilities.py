@@ -405,6 +405,17 @@ PYT_TOOLS: dict[str, str] = {
     "download-dem": "DownloadOpenTopoDEM",
 }
 
+# LOCAL commands whose CLI body only ever redirects to the .pyt toolbox, even
+# with arcpy present (ADR-0006 pattern). The guard tells the user to open the
+# .pyt tool instead of a cloned env, and the GUI greys these commands out
+# (gui/reachability.py). test_gui_reachability checks this set against the
+# CLI bodies in both directions.
+PYT_ONLY: frozenset[str] = frozenset({
+    "import-gdb", "build-event", "build-callouts", "optimize-callouts",
+    "gw-contours", "export-figures", "full-pipeline", "run-gw-model-pipeline",
+    "condition-dem", "compare-drone-surfaces", "build-cad-package",
+})
+
 # Runtime class per bare command name -- the guard's view of the table. A
 # group-qualified row ("agol sync-to-gdb") is keyed by its last token, which
 # is the name the CLI passes to _guard(). The root `harvest` command is not

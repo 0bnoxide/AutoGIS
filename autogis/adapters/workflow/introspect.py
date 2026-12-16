@@ -28,33 +28,23 @@ from dataclasses import dataclass
 
 import click
 
-from autogis.adapters.param_types import CommaList, IsoDate, SuggestedChoice
+from autogis.adapters.param_types import CommaList, IsoDate, SuggestedChoice, XorOption
 
-__all__ = ["FormField", "CommandForm", "XOR_PAIRS", "LABEL_OVERRIDES", "introspect_cli"]
+__all__ = ["FormField", "CommandForm", "LABEL_OVERRIDES", "introspect_cli"]
 
 
-# ponytail: 5 hardcoded pairs, deliberately not a constraint DSL (ADR-0052).
-# These are every pairwise either/or enforced inside a command *body* on main
-# as of 2026-07-04 — body-level ``raise UsageError`` checks are invisible to
-# click parameter introspection, hence this table. The planning pass counted
-# 4; a search for the actual enforcement signal found the fifth
-# (batch-import-workbooks).
+# Either/or option pairs are declared on the Click options themselves
+# (param_types.XorOption, ADR-0147); _field() reads ``xor_with``. The command
+# body still enforces each rule with its own UsageError.
 #
 # Known non-pair exception, deliberately NOT modeled:
 #   ``envmon draft-plume-boundary``: --points is mutually exclusive with
 #   --results/--coords *jointly* (one input mode xor BOTH of the other two) —
-#   a three-way rule that doesn't fit a pair table. A GUI should surface that
+#   a three-way rule that doesn't fit a pair. A GUI should surface that
 #   command's help text rather than grey fields.
 # Conditional requirements (e.g. sync-to-gdb's "--gdb requires --table",
 # batch-import-workbooks' "--edd-dir requires --profile and --site") are also
 # not modeled — the CLI's own UsageError messages cover them.
-XOR_PAIRS: dict[str, tuple[str, str]] = {
-    "envmon reconcile-locations": ("wells_csv", "gdb"),
-    "envmon survey-to-well-elevation": ("wells_csv", "gdb"),
-    "envmon update-well-elevations": ("wells_csv", "gdb"),
-    "agol sync-to-gdb": ("out_csv", "gdb"),
-    "envmon batch-import-workbooks": ("manifest", "edd_dir"),
-}
 
 
 # ponytail: hand-curated label overrides, deliberately not a derived-from-type
@@ -144,7 +134,7 @@ def _walk(group: click.Group, prefix: tuple[str, ...] = ()):
             yield path, cmd
 
 
-def _field(param: click.Parameter, xor_pair: tuple[str, str] | None) -> FormField:
+def _field(param: click.Parameter) -> FormField:
     kind = "text"
     choices: tuple[str, ...] | None = None
     is_path_output = False
@@ -202,8 +192,8 @@ def _field(param: click.Parameter, xor_pair: tuple[str, str] | None) -> FormFiel
         is_dir = True
 
     xor_group = None
-    if xor_pair and param.name in xor_pair:
-        xor_group = "/".join(xor_pair)
+    if isinstance(param, XorOption):
+        xor_group = "/".join(sorted((param.name, param.xor_with)))
 
     return FormField(
         name=param.name,
@@ -254,12 +244,11 @@ def introspect_cli(root: click.Group | None = None,
     forms: list[CommandForm] = []
     for path, cmd in _walk(root):
         label = " ".join(path)
-        pair = XOR_PAIRS.get(label)
         forms.append(CommandForm(
             path=path,
             help_text=cmd.help,
             fields=tuple(
-                _field(p, pair) for p in cmd.params
+                _field(p) for p in cmd.params
                 if not getattr(p, "hidden", False)
             ),
             unreachable_reason=unreachable.get(label),

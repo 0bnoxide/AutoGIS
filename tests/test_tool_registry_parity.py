@@ -34,7 +34,7 @@ import autogis
 from autogis.adapters import cli
 from autogis.adapters.gui.reachability import UNREACHABLE
 from autogis.runtime.capabilities import (
-    _REGISTRY_SEED, PYT_TOOLS, RUNTIME_CLASSES, TOOLS, Runtime)
+    _REGISTRY_SEED, PYT_ONLY, PYT_TOOLS, RUNTIME_CLASSES, TOOLS, Runtime)
 from tests.cli_source import cli_source
 
 PYT_PATH = Path(autogis.__file__).parent / "adapters" / "toolbox.pyt"
@@ -136,6 +136,8 @@ def test_pyt_tools_map_matches_the_toolbox():
     _classes, registered = _pyt_classes()
     assert set(PYT_TOOLS.values()) == set(registered)
     assert set(PYT_TOOLS) <= set(TOOLS)
+    # redirect-only commands must name a .pyt tool to send the user to
+    assert PYT_ONLY <= set(PYT_TOOLS)
 
 
 def test_runtime_filter_choice_offers_exactly_the_real_classes():

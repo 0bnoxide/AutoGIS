@@ -1,6 +1,6 @@
 # ADR-0117: Click parameter types carry GUI intent without narrowing CLI input
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-16, with [ADR-0147](0147-gui-rules-from-one-source.md), which adds `XorOption` under the same rule)
 
 **Date:** 2026-07-26
 

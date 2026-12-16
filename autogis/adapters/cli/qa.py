@@ -10,7 +10,7 @@ from pathlib import Path
 
 import click
 
-from autogis.adapters.param_types import IsoDate, SuggestedChoice
+from autogis.adapters.param_types import IsoDate, SuggestedChoice, XorOption
 from autogis.runtime.capabilities import TOOL_REGISTRY
 from autogis.adapters.cli._shared import (
     _guard,
@@ -47,8 +47,10 @@ def validate_units_cmd(analytes, screening, report, fail_on):
 @click.option("--profile", "profile_path", required=True,
               type=click.Path(exists=True), help="Parser profile for the workbook.")
 @click.option("--wells-csv", default=None, type=click.Path(exists=True),
+              cls=XorOption, xor_with="gdb",
               help="CSV of well IDs (headless). Mutually exclusive with --gdb.")
 @click.option("--gdb", is_flag=True, default=False,
+              cls=XorOption, xor_with="wells_csv",
               help="Read wells from the site GDB (ArcGIS Pro only; use the .pyt).")
 @click.option("--threshold", type=click.FloatRange(min=0.0, max=1.0),
               default=0.8, show_default=True)
