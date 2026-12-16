@@ -311,8 +311,6 @@ def _run_child(argv: Sequence[str], env: Mapping[str, str],
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, encoding="utf-8",
                             errors="replace", env=dict(env))
-    if on_process is not None:
-        on_process(proc)
     chunks: dict[str, list[str]] = {"out": [], "err": []}
 
     def pump(stream, key: str) -> None:
@@ -325,9 +323,13 @@ def _run_child(argv: Sequence[str], env: Mapping[str, str],
                                 daemon=True),
                threading.Thread(target=pump, args=(proc.stderr, "err"),
                                 daemon=True)]
-    for t in readers:
-        t.start()
+    # Everything after Popen is inside the try, so a timeout or Ctrl-C at any
+    # point (even during on_process or reader startup) kills the child.
     try:
+        if on_process is not None:
+            on_process(proc)
+        for t in readers:
+            t.start()
         proc.wait(timeout=timeout)
     except BaseException:  # a timeout or Ctrl-C must not leave the child running
         proc.kill()
@@ -337,7 +339,8 @@ def _run_child(argv: Sequence[str], env: Mapping[str, str],
         # A grandchild that inherited the pipes could hold them open after
         # the child dies; don't let that hang the step forever.
         for t in readers:
-            t.join(timeout=5)
+            if t.is_alive():
+                t.join(timeout=5)
     return proc.returncode, "".join(chunks["out"]), "".join(chunks["err"])
 
 

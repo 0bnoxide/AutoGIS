@@ -494,3 +494,18 @@ def test_run_child_kills_the_child_on_an_interrupt(tmp_path):
         ex._run_child([sys.executable, "-c", "import time; time.sleep(30)"],
                       dict(os.environ), None, None, interrupt_once)
     assert procs[0].poll() is not None              # the child is gone
+
+
+def test_run_child_kills_the_child_if_on_process_raises(tmp_path):
+    """Ctrl-C can land while on_process runs, before any reader starts."""
+    import autogis.adapters.gui.executor as ex
+    procs = []
+
+    def interrupt(proc):
+        procs.append(proc)
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        ex._run_child([sys.executable, "-c", "import time; time.sleep(30)"],
+                      dict(os.environ), None, None, interrupt)
+    assert procs[0].poll() is not None              # the child is gone
