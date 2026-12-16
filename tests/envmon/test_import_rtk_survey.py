@@ -2,8 +2,11 @@ import csv
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
+from autogis.adapters.cli import autogis
 from autogis.core.common.qa import QACollector
+from autogis.core.common.tabular import InputError
 from autogis.core.envmon.import_rtk_survey import (
     RTKPoint, RTKColumnMap, parse_rtk_csv, assign_qa_flags,
 )
@@ -73,8 +76,6 @@ def test_custom_column_map(tmp_path):
 
 
 def test_import_rtk_survey_in_help():
-    from click.testing import CliRunner
-    from autogis.adapters.cli import autogis
     result = CliRunner().invoke(autogis, ["envmon", "--help"])
     assert "import-rtk-survey" in result.output
 
@@ -345,15 +346,139 @@ def test_import_rtk_survey_writes_raw_and_qa_rows(tmp_path, monkeypatch):
 ])
 def test_non_finite_headerless_coordinate_raises(tmp_path, rows, match):
     """S5: nan/inf is not a coordinate (it used to import as NaN or inf)."""
-    from autogis.core.common.tabular import InputError
     p = tmp_path / "pnezd.csv"
     p.write_text(rows, encoding="utf-8")
     with pytest.raises(InputError, match=match):
         parse_rtk_csv(p)
 
 
-def test_headered_non_finite_coordinate_row_is_skipped_like_text(tmp_path):
-    p = tmp_path / "survey.csv"
-    p.write_text("PointID,Northing,Easting,Elevation_ft\nA,1,2,3\nB,inf,2,3\n",
-                 encoding="utf-8")
-    assert [pt.point_id for pt in parse_rtk_csv(p)] == ["A"]
+@pytest.mark.parametrize("index,label", [(1, "Coord1"), (2, "Coord2"), (3, "Elevation")])
+@pytest.mark.parametrize("bad", ["abc", "", "nan", "inf"])
+def test_headerless_bad_first_coordinate_is_data(tmp_path, index, label, bad):
+    row = ["1", "500000", "2000000", "10", "MW"]
+    row[index] = bad
+    path = _write_csv(tmp_path, ",".join(row) + "\n2,500010,2000010,11,MW\n")
+    with pytest.raises(InputError, match=f"row 1: {label}") as err:
+        parse_rtk_csv(path, qa=QACollector())
+    assert err.value.path == path
+
+
+def test_headerless_point_id_and_description_can_match_column_names(tmp_path):
+    p = _write_csv(tmp_path, "PointID,500000,2000000,10,Northing\n")
+    [pt] = parse_rtk_csv(p)
+    assert (pt.point_id, pt.description) == ("PointID", "Northing")
+
+
+def test_headerless_metadata_can_match_all_four_column_names(tmp_path):
+    p = _write_csv(tmp_path, "PointID,500000,2000000,10,Northing,Easting,Elevation_ft\n"
+                   "2,500010,2000010,11,4,5,6\n")
+    first, second = parse_rtk_csv(p, extra_columns=["operator", "feature_code"])
+    assert (first.point_id, first.operator, first.feature_code) == ("PointID", "Easting", "Elevation_ft")
+    assert (second.northing, second.easting, second.elevation_ft) == (2000010, 500010, 11)
+    with pytest.raises(InputError, match="--extra-columns"):
+        parse_rtk_csv(p)
+
+
+def test_reordered_header_can_have_only_optional_labels_in_columns_2_to_4(tmp_path):
+    p = _write_csv(tmp_path, "PointID,Description,Operator,FeatureCode,Easting,Northing,Elevation_ft\n"
+                   "A,Well,Sam,MW,1,2,3\n")
+    [pt] = parse_rtk_csv(p)
+    assert (pt.point_id, pt.northing, pt.easting, pt.elevation_ft) == ("A", 2, 1, 3)
+
+
+def test_bad_first_elevation_is_located_even_if_order_is_ambiguous(tmp_path):
+    p = _write_csv(tmp_path, "1,10,20,abc,MW\n2,15,24,90,MW\n")
+    with pytest.raises(InputError, match="row 1: Elevation"):
+        parse_rtk_csv(p)
+
+
+_HEADER = "PointID,Northing,Easting,Elevation_ft,Description\n"
+
+
+def test_headered_rejections_name_point_and_physical_line_once_per_row(tmp_path):
+    p = _write_csv(tmp_path, _HEADER + 'A,1,2,3,"two\nlines"\n\n'
+                   "B,inf,2,nan\nC,1,abc,3\nD,1,2\nE,1,2,nan\nF,4,5,6\n")
+    qa = QACollector()
+    assert [pt.point_id for pt in parse_rtk_csv(p, qa=qa)] == ["A", "F"]
+    assert len(qa.records) == 4
+    for rec, (pid, line, column, reason) in zip(qa.records, [
+        ("B", 5, "Northing", "not a finite number"),
+        ("C", 6, "Easting", "not a number"),
+        ("D", 7, "Elevation_ft", "blank value"),
+        ("E", 8, "Elevation_ft", "not a finite number"),
+    ]):
+        assert (rec.severity, rec.category) == ("WARNING", "invalid_rtk_coordinate")
+        assert f"PointID '{pid}'" in rec.message
+        assert f"line {line}, column '{column}'" in rec.message
+        assert reason in rec.message
+
+
+def test_headered_without_collector_cannot_silently_drop_a_point(tmp_path):
+    p = _write_csv(tmp_path, _HEADER + "A,1,2,3\nB,inf,2,3\n")
+    with pytest.raises(InputError, match="not a finite number") as err:
+        parse_rtk_csv(p)
+    assert (err.value.path, err.value.row, err.value.column) == (p, 3, "Northing")
+
+
+def test_headered_all_rejected_keeps_first_error_and_every_warning(tmp_path):
+    qa = QACollector()
+    p = _write_csv(tmp_path, _HEADER + "A,abc,2,3\nB,1,2,nan\n")
+    with pytest.raises(InputError, match="no valid points") as err:
+        parse_rtk_csv(p, qa=qa)
+    assert (err.value.path, err.value.row, err.value.column) == (p, 2, "Northing")
+    assert all(s in str(err.value) for s in ("'A'", "line 2", "Northing", "abc"))
+    assert len(qa.records) == 2
+
+
+@pytest.mark.parametrize("body,reason", [
+    ("PointID,Northing,Elevation_ft\nA,1,2\n", "missing required column.*Easting"),
+    ("Northing,Easting,Elevation_ft\n1,2,3\n", "missing required column.*PointID"),
+    ("name,value\nA,1\n", "column"),
+    (" \t\n", "no valid points"),
+    (_HEADER, "no valid points"),
+])
+def test_nonempty_invalid_survey_is_an_input_error(tmp_path, body, reason):
+    with pytest.raises(InputError, match=reason):
+        parse_rtk_csv(_write_csv(tmp_path, body), qa=QACollector())
+
+
+def test_empty_survey_still_reads_as_empty(tmp_path):
+    assert parse_rtk_csv(_write_csv(tmp_path, "")) == []
+
+
+@pytest.mark.parametrize("encoding,warnings", [("utf-8-sig", []), ("cp1252", ["input_encoding"])])
+def test_reordered_custom_header_preserves_encoding_and_optional_numbers(tmp_path, encoding, warnings):
+    cm = RTKColumnMap(point_id="ID", northing="Y", easting="X", elevation_ft="Z")
+    p = tmp_path / "custom.csv"
+    p.write_bytes("Z, X ,ID,Y,HRMS_ft,VRMS_ft\n3,2,µ1,1,nan,bad\n4,2,µ2,,,\n".encode(encoding))
+    qa = QACollector()
+    [pt] = parse_rtk_csv(p, column_map=cm, qa=qa)
+    assert (pt.point_id, pt.northing, pt.easting, pt.elevation_ft) == ("µ1", 1, 2, 3)
+    assert pt.hrms_ft is pt.vrms_ft is None
+    assert [r.category for r in qa.records] == warnings + ["invalid_rtk_coordinate"]
+    assert "column 'Y'" in qa.records[-1].message
+
+
+def test_import_cli_warns_and_writes_only_valid_points(tmp_path, monkeypatch):
+    raw, qa, _ = _install_fake_arcpy(monkeypatch, {"SurveyPoints_Raw", "SurveyPoints_QA"})
+    p = _write_csv(tmp_path, _HEADER + "A,1,2,3\nB,inf,2,3\n")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "import-rtk-survey", str(p), "--site", "S", "--gdb", str(tmp_path / "x.gdb")])
+    assert result.exit_code == 0, result.output
+    assert "[WARNING] invalid_rtk_coordinate" in result.output and "'B'" in result.output
+    assert [r[2] for r in raw] == [r[2] for r in qa] == ["A"]
+
+
+@pytest.mark.parametrize("body", ["1,abc,2000000,10,MW\n2,500010,2000010,11,MW\n",
+                                  _HEADER + "B,abc,2,3\n"])
+@pytest.mark.parametrize("command", ["import-rtk-survey", "survey-to-well-elevation"])
+def test_bad_survey_stops_before_gdb_access(tmp_path, monkeypatch, command, body):
+    _install_fake_arcpy(monkeypatch, set())
+    monkeypatch.setattr("autogis.runtime.sessions.arcpy_env", lambda: pytest.fail("GDB access"))
+    monkeypatch.setattr("autogis.core.envmon.import_rtk_survey.import_rtk_survey",
+                        lambda *args: pytest.fail("import writer invoked"))
+    result = CliRunner().invoke(autogis, [
+        "envmon", command, str(_write_csv(tmp_path, body)), "--site", "S",
+        "--gdb", str(tmp_path / "x.gdb")])
+    assert result.exit_code == 1 and "Error:" in result.output
+    assert "abc" in result.output

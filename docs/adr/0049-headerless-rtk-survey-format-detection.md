@@ -1,6 +1,6 @@
 # ADR-0049: Headerless RTK survey CSV format detection — sniff, guess-with-confidence-gate, retain GNSS metadata end-to-end
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-15 for #714)
 
 **Date:** 2026-07-03
 
@@ -26,10 +26,22 @@ Full design: `docs/superpowers/specs/2026-07-03-headerless-rtk-survey-format-det
 
 ## Decision
 
-- **Header sniffing:** peek at row 1; if columns 2-4 (Coord1/Coord2/
-  Elevation) all parse as floats, treat the file as headerless. Otherwise,
-  parsing is byte-for-byte identical to the existing `RTKColumnMap` +
-  `DictReader` path — zero behavior change for headered CSVs.
+- **Header detection (amended for #714).** Converting the first coordinates
+  to numbers mistook malformed data for a header and could yield a false
+  pass. Recognize a header by at least three distinct required names
+  from `RTKColumnMap` and a mapped label in columns 2–4. The latter check
+  keeps a point ID, description and extra text fields that happen to match
+  header names from swallowing a data row. If columns 2–4 are all unmapped
+  metadata, move one mapped column into those positions. The shared reader
+  requires all four mapped columns (point ID, northing, easting and elevation).
+- **Rejected coordinates (#714, ADR-0140 and ADR-0141).** A bad headerless
+  coordinate stops parsing. With a QA collector, a headered survey retains
+  valid points and records one `invalid_rtk_coordinate` warning per rejected
+  row with its point ID, physical line, column and reason. Without a collector,
+  the first invalid coordinate raises `InputError`. A nonempty file with no
+  valid points also raises, including a header-only file. RTK reports show
+  `WARNING` for partial input. The CLI still fails on blocking warnings
+  under `--fail-on warning`, the validation default.
 - **Column-width dispatch:** 5 columns → PNEZD/PENZD; 11 columns → the
   built-in extended layout (adds `pdop`, `satellites` to `RTKPoint`); any
   other width requires an explicit `--extra-columns` (fixed vocabulary:

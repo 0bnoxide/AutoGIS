@@ -1,6 +1,8 @@
 """CSV inputs that pass ``click.Path(exists=True)`` but cannot be read -- a
 directory, a non-UTF-8 file -- are a clean CLI error, not a traceback (#573).
 """
+import csv
+import json
 from pathlib import Path
 
 import pytest
@@ -163,6 +165,83 @@ def test_windows_1252_importer_input_is_read_with_a_warning(tmp_path, argv, body
     assert not isinstance(result.exception, Exception) or isinstance(
         result.exception, SystemExit), result.output
     assert "input_encoding" in result.output, result.output
+
+
+_RTK_HEADER = "PointID,Northing,Easting,Elevation_ft,FeatureCode\n"
+_RTK_BAD = "MW-2,abc,2000000,10,MW\n"
+_RTK_GOOD = "MW-1,500010,2000010,11,MW\n"
+
+
+@pytest.mark.parametrize("args,exit_code,status", [
+    ([], 1, "FAIL"), (["--fail-on", "warning"], 1, "FAIL"),
+    (["--fail-on", "error"], 0, "WARNING"),
+])
+def test_validate_rtk_rejected_point_in_report_and_exit_policy(tmp_path, args, exit_code, status):
+    survey = tmp_path / "rtk.csv"
+    survey.write_text(_RTK_HEADER + _RTK_BAD + _RTK_GOOD, encoding="utf-8")
+    report = tmp_path / "qa.json"
+    result = CliRunner().invoke(autogis, [
+        "envmon", "validate-rtk-survey", str(survey), "--report", str(report), *args])
+    assert result.exit_code == exit_code, result.output
+    assert f"Status: {status}" in result.output
+    assert "[WARNING] invalid_rtk_coordinate" in result.output and "'MW-2'" in result.output
+    summary = json.loads(report.read_text(encoding="utf-8"))
+    assert summary["status"] == "WARNING"
+    assert summary["counts_by_category"]["WARNING/invalid_rtk_coordinate"] == 1
+
+
+@pytest.mark.parametrize("command", ["survey-to-well-elevation", "export-survey-cad"])
+def test_rtk_plan_and_export_warn_and_keep_only_valid_points(tmp_path, command):
+    survey = tmp_path / "rtk.csv"
+    survey.write_text(_RTK_HEADER + _RTK_BAD + _RTK_GOOD, encoding="utf-8")
+    report = tmp_path / "qa.md"
+    if command == "survey-to-well-elevation":
+        wells = tmp_path / "wells.csv"
+        wells.write_text("LocationID\nMW-1\nMW-2\n", encoding="utf-8")
+        args = ["--site", "S", "--wells-csv", str(wells)]
+    else:
+        codes = tmp_path / "codes.yml"
+        codes.write_text("MW: Wells\n", encoding="utf-8")
+        args = ["--feature-code-map", str(codes), "--output-dir", str(tmp_path / "cad")]
+    result = CliRunner().invoke(autogis, [
+        "envmon", command, str(survey), *args, "--report", str(report)])
+    assert result.exit_code == 0, result.output
+    assert "[WARNING] invalid_rtk_coordinate" in result.output and "'MW-2'" in result.output
+    md = report.read_text(encoding="utf-8")
+    assert "Overall status: **WARNING**" in md and "Status: WARNING" in result.output
+    assert "invalid_rtk_coordinate" in md and "'MW-2'" in md
+    if command == "survey-to-well-elevation":
+        assert "Updates: 1" in result.output and "MW-1: 11.000 ft" in result.output
+    else:
+        with (tmp_path / "cad" / "Wells.csv").open(encoding="utf-8") as f:
+            assert [r["point_id"] for r in csv.DictReader(f)] == ["MW-1"]
+
+
+def test_rtk_duplicate_point_ids_still_reach_validation(tmp_path):
+    survey = tmp_path / "rtk.csv"
+    survey.write_text(_RTK_HEADER + _RTK_GOOD * 2, encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "validate-rtk-survey", str(survey), "--fail-on", "error"])
+    assert result.exit_code == 0 and "Status: PASS" in result.output
+    assert "[WARNING] duplicate_point_id" in result.output and "1/2 points" in result.output
+
+
+@pytest.mark.parametrize("body", [_RTK_BAD + _RTK_GOOD, _RTK_HEADER + _RTK_BAD,
+                                  _RTK_HEADER, "name,value\nA,1\n"])
+@pytest.mark.parametrize("command", ["validate-rtk-survey", "export-survey-cad"])
+def test_invalid_rtk_file_never_passes_or_creates_export(tmp_path, command, body):
+    survey = tmp_path / "rtk.csv"
+    survey.write_text(body, encoding="utf-8")
+    out = tmp_path / "cad"
+    args = []
+    if command == "export-survey-cad":
+        codes = tmp_path / "codes.yml"
+        codes.write_text("MW: Wells\n", encoding="utf-8")
+        args = ["--feature-code-map", str(codes), "--output-dir", str(out)]
+    result = CliRunner().invoke(autogis, ["envmon", command, str(survey), *args])
+    assert result.exit_code == 1 and isinstance(result.exception, SystemExit), result.output
+    assert "Error:" in result.output and str(survey) in result.output
+    assert "Status: PASS" not in result.output and not out.exists()
 
 
 def test_batch_import_workbooks_ragged_or_empty_manifest_is_clean_error(tmp_path):

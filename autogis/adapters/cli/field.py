@@ -908,11 +908,10 @@ def fieldmaps_preflight_cmd(item_id, layer_index, profile, spec_path,
 def validate_rtk_survey_cmd(csv_path, hrms_threshold, vrms_threshold, coord_format,
                            extra_columns, report, fail_on):
     """Validate an RTK survey CSV for precision and fix-type QA (headless)."""
-    from autogis.core.common.qa import QACollector
-    from autogis.core.envmon.import_rtk_survey import parse_rtk_csv
+    from autogis.core.envmon.import_rtk_survey import RTKSurveyQA, parse_rtk_csv
     from autogis.core.envmon.validate_rtk_survey import validate_rtk_points
     extra = [c.strip() for c in extra_columns.split(",")] if extra_columns else None
-    qa = QACollector()
+    qa = RTKSurveyQA()
     try:
         points = parse_rtk_csv(Path(csv_path), coord_format=coord_format,
                                extra_columns=extra, qa=qa)
@@ -940,14 +939,13 @@ def export_survey_cad_cmd(csv_path, map_path, output_dir, geojson, landxml, repo
 
     DWG/DXF CAD export is still out of scope for this tool.
     """
-    from autogis.core.common.qa import QACollector
-    from autogis.core.envmon.import_rtk_survey import parse_rtk_csv
+    from autogis.core.envmon.import_rtk_survey import RTKSurveyQA, parse_rtk_csv
     from autogis.core.envmon.export_survey_cad import (
         export_survey_to_cad_gis,
         load_feature_code_map,
     )
 
-    qa = QACollector()
+    qa = RTKSurveyQA()
     points = parse_rtk_csv(Path(csv_path), qa=qa)
     feature_code_map = load_feature_code_map(Path(map_path))
     manifest = export_survey_to_cad_gis(
@@ -1134,8 +1132,7 @@ def survey_to_well_elevation_cmd(csv_path, site_id, batch_id, hrms_threshold,
     import uuid
     from datetime import date as _date
 
-    from autogis.core.common.qa import QACollector
-    from autogis.core.envmon.import_rtk_survey import parse_rtk_csv
+    from autogis.core.envmon.import_rtk_survey import RTKSurveyQA, parse_rtk_csv
     from autogis.core.envmon.reconcile_locations import read_well_ids_csv
     from autogis.core.envmon.survey_to_well_elevation import (
         build_elevation_history_records, select_rtk_elevations_for_wells,
@@ -1152,7 +1149,7 @@ def survey_to_well_elevation_cmd(csv_path, site_id, batch_id, hrms_threshold,
     bid = batch_id or f"RTK-{uuid.uuid4().hex[:8].upper()}"
     sdate = _date.fromisoformat(survey_date) if survey_date else _date.today()
 
-    qa = QACollector()
+    qa = RTKSurveyQA()
     points = parse_rtk_csv(Path(csv_path), qa=qa)
 
     well_ids: set[str] = set()
