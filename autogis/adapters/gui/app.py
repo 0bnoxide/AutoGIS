@@ -24,6 +24,7 @@ from __future__ import annotations
 import sys
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QCompleter, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QMessageBox, QPushButton, QSizePolicy, QSplitter, QVBoxLayout,
@@ -36,6 +37,7 @@ from ..workflow.executor import Step, StepResult, needs_arcpy_env
 from ..workflow.forms import FormValidationError, build_step
 from .form_panel import FormPanel, _pick_path, _window_forms
 from .gw_model_approval_dialog import GWModelApprovalDialog
+from .picker import command_groups
 from ..workflow.introspect import CommandForm
 from .results_panel import ResultsPanel
 from .run_controller import RunController
@@ -141,11 +143,34 @@ class MainWindow(QMainWindow):
         command_title.setObjectName("sectionTitle")
         outer.addWidget(command_title)
         self._command_box = QComboBox()
-        self._command_box.addItems(sorted(self._forms))
+        # G5 (D6): commands under domain headings from the tool table, with
+        # the tool's name and description as the tooltip. A heading row has
+        # no item flags, so it can't be picked or reached with the arrow
+        # keys; item text stays the command label, so currentText() and
+        # setCurrentText(label) work as before.
+        model = QStandardItemModel(self._command_box)
+        first_command = None
+        for title, items in command_groups(self._forms):
+            heading = QStandardItem(title)
+            heading.setFlags(Qt.NoItemFlags)
+            font = heading.font()
+            font.setBold(True)
+            heading.setFont(font)
+            model.appendRow(heading)
+            for label, tip in items:
+                item = QStandardItem(label)
+                item.setToolTip(tip)
+                model.appendRow(item)
+                if first_command is None:
+                    first_command = model.rowCount() - 1
+        self._command_box.setModel(model)
+        if first_command is not None:
+            self._command_box.setCurrentIndex(first_command)
         # Editable + a substring-matching completer so typing "sync" finds
         # "agol sync-to-gdb" without knowing which group it's under or
         # scrolling ~130 entries -- NoInsert keeps a typed non-match from
-        # becoming a bogus new item.
+        # becoming a bogus new item. The completer lists command labels
+        # only, never the domain headings.
         self._command_box.setEditable(True)
         self._command_box.setInsertPolicy(QComboBox.NoInsert)
         completer = QCompleter(sorted(self._forms), self._command_box)

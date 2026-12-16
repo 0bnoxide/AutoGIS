@@ -166,6 +166,7 @@ Each ADR follows this structure:
 | [145](0145-pyt-bodies-in-toolbox-core.md) | The six longest `.pyt` tool bodies live in `toolbox_core` | Accepted | 2026-12-15 |
 | [146](0146-gui-live-output-and-stop.md) | The GUI streams a step's output and Cancel stops a running step | Accepted | 2026-12-16 |
 | [147](0147-gui-rules-from-one-source.md) | The GUI's command rules come from the tool table and the Click options | Accepted | 2026-12-16 |
+| [148](0148-grouped-command-picker.md) | The GUI command picker groups commands by domain | Accepted | 2026-12-16 |
 
 ## File naming
 
