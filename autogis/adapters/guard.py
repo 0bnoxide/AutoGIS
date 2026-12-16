@@ -11,12 +11,13 @@ command*, not uniform across 2-8: ``validate-db``, for instance, guards and
 then executes directly in the CLI (``cli/qa.py``'s ``validate_db_cmd``). See the
 README's Runtime Matrix for the per-command breakdown.
 ``require_runtime(name)`` is the single gate: it consults the capability
-registry (``runtime.capabilities.requires_arcpy``) and, for a LOCAL tool with
-no arcpy on the path, raises a clear ``RuntimeUnavailable`` instead of letting
+tool table (``runtime.capabilities.requires_arcpy``) and, for a LOCAL tool with
+no arcpy on the path, raises a clear ``RuntimeUnavailable`` naming the tool's
+``.pyt`` class (``PYT_TOOLS``) or saying it has none, instead of letting
 a deep ``import arcpy`` blow up with a traceback. CLOUD/HYBRID tools pass
 through untouched.
 """
-from autogis.runtime.capabilities import requires_arcpy
+from autogis.runtime.capabilities import PYT_TOOLS, requires_arcpy
 
 
 class RuntimeUnavailable(RuntimeError):
@@ -33,8 +34,11 @@ def _arcpy_present() -> bool:
 
 def require_runtime(name: str) -> None:
     if requires_arcpy(name) and not _arcpy_present():
+        pyt = PYT_TOOLS.get(name)
+        where = (f", or use the {pyt} tool in the .pyt toolbox inside Pro."
+                 if pyt else
+                 ". This tool has no .pyt toolbox entry (ADR-0039), so the "
+                 "cloned env is the only way to run it.")
         raise RuntimeUnavailable(
             f"Tool '{name}' needs arcpy (ArcGIS Pro). Run this CLI command "
-            f"inside a cloned arcgispro-py3 env, or use the equivalent tool "
-            f"in the .pyt toolbox inside Pro if one exists for it (not "
-            f"every LOCAL tool has a .pyt entry -- see ADR-0006/0039).")
+            f"inside a cloned arcgispro-py3 env{where}")

@@ -1,8 +1,8 @@
 """Cross-adapter tool-registry parity (H3, issue #106 follow-through).
 
 A tool is enumerated by hand in up to five places: the click tree (``cli.py``),
-the guard registry (``capabilities.TOOLS``), the discovery registry
-(``capabilities._REGISTRY_SEED`` behind ``envmon list-tools``), the ``.pyt``
+the tool table (``capabilities._REGISTRY_SEED``, which drives both
+``envmon list-tools`` and the guard's ``TOOLS`` view since S8 / ADR-0069), the ``.pyt``
 toolbox, and the GUI reachability policy (``gui/reachability.py``). Existing
 guards cover three directions (``test_capabilities.py``: envmon commands are
 in the seed, guarded names resolve in TOOLS; ``test_gui_reachability.py``:
@@ -11,11 +11,11 @@ no registry can drift without a red test:
 
 - ghost entries (seed/TOOLS keys naming commands that no longer exist),
 - LOCAL tools registered in TOOLS but missing their ``_guard`` call,
-- runtime-class disagreement between TOOLS (enum) and the seed (string),
+- two seed rows that would share one TOOLS key, and PYT_TOOLS naming a
+  class that is not registered in the toolbox,
 - ``.pyt`` tool classes defined but not registered in ``Toolbox.tools``,
-- CLI redirect messages naming a nonexistent ``.pyt`` class (the exact bug
-  class hand-fixed in docs/reviews/fable-architecture-review.md, previously
-  unpinned),
+- (CLI redirect messages naming a nonexistent ``.pyt`` class are pinned by
+  ``test_capabilities.py::test_pyt_redirect_targets_exist``),
 - UNREACHABLE entries for tools that are not LOCAL.
 
 Deliberately NOT asserted: full CLI<->.pyt membership parity. Per ADR-0006
@@ -34,7 +34,7 @@ import autogis
 from autogis.adapters import cli
 from autogis.adapters.gui.reachability import UNREACHABLE
 from autogis.runtime.capabilities import (
-    _REGISTRY_SEED, RUNTIME_CLASSES, TOOLS, Runtime)
+    _REGISTRY_SEED, PYT_TOOLS, RUNTIME_CLASSES, TOOLS, Runtime)
 from tests.cli_source import cli_source
 
 PYT_PATH = Path(autogis.__file__).parent / "adapters" / "toolbox.pyt"
@@ -121,42 +121,21 @@ def test_every_local_tool_is_guarded():
 
 # --- metadata agreement -----------------------------------------------------
 
-def test_runtime_class_agrees_between_tools_and_seed():
-    """TOOLS (drives the guard) and the seed (drives `list-tools` display)
-    must agree on runtime class. Group-qualified seed commands
-    ("agol sync-to-gdb") map to their bare TOOLS key (last token) so agol
-    entries stay covered. Was LOCAL-ness-only until issue #346 (seed said
-    CLOUD for the HYBRID reconcile-locations).
-
-    Until #468 this test carved out `seed_rt == "DRAFT"` as "a documented
-    display state", which is what let manage-screening-levels sit in the
-    runtime column with a value that is not a runtime class -- invisible to
-    `list-tools --runtime CLOUD` while RUNTIME_MAP said CLOUD. Draft-ness is
-    the `status` field's job; the carve-out is gone."""
-    seed_rt = {c.split()[-1]: rt for (c, _n, _rid, rt, *_rest) in _REGISTRY_SEED}
-    conflicts = [
-        f"{c}: TOOLS={TOOLS[c].value} seed={seed_rt[c]}"
-        for c in sorted(set(seed_rt) & set(TOOLS))
-        if seed_rt[c] != TOOLS[c].value.upper()
-    ]
-    assert not conflicts, (
-        "runtime class drift between capabilities.TOOLS and _REGISTRY_SEED:\n"
-        + "\n".join(conflicts))
+def test_seed_last_tokens_are_unique():
+    """TOOLS is keyed by each row's last token, so two rows ending in the
+    same name ("agol x" and "x") would silently share one runtime class."""
+    dupes = sorted(t for t, n in Counter(
+        c.split()[-1] for (c, *_rest) in _REGISTRY_SEED).items() if n > 1)
+    assert not dupes, f"seed commands sharing a last token: {dupes}"
 
 
-def test_seed_runtime_values_are_real_runtime_classes():
-    """The runtime column may only hold a Runtime enum name (#468). A row
-    holding anything else is silently dropped by `filter_tools`, which
-    compares `t.runtime.upper()` against the requested class -- so
-    `list-tools --runtime CLOUD`, the question "what runs without ArcGIS
-    Pro", answers with every CLOUD tool but that one. The sibling test above
-    only covers commands present in TOOLS; this one covers all 130 rows."""
-    off_vocab = sorted(f"{c}: {rt!r}"
-                       for (c, _n, _rid, rt, *_rest) in _REGISTRY_SEED
-                       if rt not in RUNTIME_CLASSES)
-    assert not off_vocab, (
-        f"_REGISTRY_SEED runtime values outside {sorted(RUNTIME_CLASSES)}: "
-        f"{off_vocab}")
+def test_pyt_tools_map_matches_the_toolbox():
+    """PYT_TOOLS feeds the guard's refusal text. Every value must be a class
+    registered in Toolbox.tools, every registered class must be reachable
+    from some command, and every key must be a tool in the table."""
+    _classes, registered = _pyt_classes()
+    assert set(PYT_TOOLS.values()) == set(registered)
+    assert set(PYT_TOOLS) <= set(TOOLS)
 
 
 def test_runtime_filter_choice_offers_exactly_the_real_classes():
@@ -213,27 +192,6 @@ def test_every_pyt_tool_class_is_registered():
         f"{missing}")
     unknown = sorted(set(registered) - set(classes))
     assert not unknown, f"Toolbox.tools references undefined classes: {unknown}"
-
-
-def test_cli_redirect_messages_name_real_pyt_tools():
-    """ADR-0006 redirect-only commands tell the user 'Use the <Class> tool in
-    the .pyt toolbox'. Two of these named wrong/nonexistent classes until the
-    architecture review hand-fixed them (fable-architecture-review.md, 'no
-    tests pinned the corrected strings'). Pin them: every class named in a
-    redirect must be registered in Toolbox.tools."""
-    _classes, registered = _pyt_classes()
-    named: set[str] = set()
-    # walk joined string constants (implicit concatenation is already merged
-    # by the parser, so multi-line messages match)
-    for node in ast.walk(ast.parse(cli_source())):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            named.update(re.findall(
-                r"Use the (\w+)\s+tool in the \.pyt toolbox", node.value))
-    assert named, "expected at least one .pyt redirect message in cli.py"
-    missing = sorted(named - set(registered))
-    assert not missing, (
-        f"cli.py redirect messages point at .pyt tools that are not "
-        f"registered in Toolbox.tools: {missing}")
 
 
 # ---------------------------------------------------------------------------
