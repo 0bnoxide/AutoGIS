@@ -24,8 +24,8 @@ stderr as the reason:
 
 What *is* checked here, before ever launching a subprocess: a command
 declared unreachable in this environment, a missing required field, and an
-unsatisfied ``xor_group`` (introspect.py's own ``XOR_PAIRS`` metadata, not a
-re-derivation of each command's body-level rule) — failures a GUI should
+unsatisfied ``xor_group`` (the ``XorOption`` metadata on the Click options,
+not a re-derivation of each command's body-level rule) — failures a GUI should
 surface inline rather than via a child-process crash.
 """
 from __future__ import annotations

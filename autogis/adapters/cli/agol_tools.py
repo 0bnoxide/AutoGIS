@@ -10,7 +10,7 @@ from pathlib import Path
 
 import click
 
-from autogis.adapters.param_types import IsoDate
+from autogis.adapters.param_types import IsoDate, XorOption
 from autogis.runtime.sessions import agol_from_profile
 from autogis.adapters.cli._shared import (
     _check_report_writable,
@@ -358,9 +358,11 @@ def create_views_cmd(profile, view_spec_path, report):
 @click.option("--fields", default=None,
               help="Comma-separated fields to sync (default: all non-system fields).")
 @click.option("--out-csv", default=None, type=click.Path(dir_okay=False),
+              cls=XorOption, xor_with="gdb",
               help="Headless: write fetched edit records to CSV. "
                    "Mutually exclusive with --gdb.")
 @click.option("--gdb", default=None, type=click.Path(),
+              cls=XorOption, xor_with="out_csv",
               help="File geodatabase: upsert records into --table (ArcGIS Pro). "
                    "Mutually exclusive with --out-csv.")
 @click.option("--table", default=None,

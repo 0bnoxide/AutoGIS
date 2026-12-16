@@ -12,7 +12,7 @@ from pathlib import Path
 
 import click
 
-from autogis.adapters.param_types import CommaList, IsoDate
+from autogis.adapters.param_types import CommaList, IsoDate, XorOption
 from autogis.core.common.config import HarvestConfig
 from autogis.core.envmon.import_rtk_survey import _EXTRA_COLUMN_VOCAB
 from autogis.runtime.sessions import agol_from_profile
@@ -1108,9 +1108,11 @@ def import_drone_products_cmd(manifest_path, flight_id, site_id, gdb_path,
 @click.option("--vertical-datum", default="NAVD88", show_default=True,
               help="Vertical datum label stored in ElevationHistory.")
 @click.option("--wells-csv", default=None, type=click.Path(exists=True),
+              cls=XorOption, xor_with="gdb",
               help="CSV with a LocationID column — headless well list. "
                    "Mutually exclusive with --gdb.")
 @click.option("--gdb", default=None, type=click.Path(),
+              cls=XorOption, xor_with="wells_csv",
               help="File geodatabase: read well IDs from MonitoringWells and write "
                    "elevations (ArcGIS Pro). Mutually exclusive with --wells-csv.")
 @click.option("--dry-run", is_flag=True, default=False,
@@ -1197,9 +1199,11 @@ def survey_to_well_elevation_cmd(csv_path, site_id, batch_id, hrms_threshold,
 @click.option("--site", "site_id", required=True,
               help="Site ID matching SiteID in MonitoringWells.")
 @click.option("--wells-csv", default=None, type=click.Path(exists=True),
+              cls=XorOption, xor_with="gdb",
               help="CSV with a LocationID column — headless well list. "
                    "Mutually exclusive with --gdb.")
 @click.option("--gdb", default=None, type=click.Path(),
+              cls=XorOption, xor_with="wells_csv",
               help="File geodatabase: read well IDs from MonitoringWells and write "
                    "TOC_ft + ElevationHistory (ArcGIS Pro). Mutually exclusive with --wells-csv.")
 @click.option("--dry-run", is_flag=True, default=False,

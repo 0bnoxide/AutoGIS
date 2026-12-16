@@ -91,11 +91,16 @@ def test_every_redirect_only_command_is_marked_unreachable():
     # hardcoded allowlists -- they pin what is already known and stay green when
     # a *new* redirect-only command is added, which is exactly how that shipped.
     # This one derives the set from the CLI package instead, so the next one fails here.
-    missing = {label: line for label, line in _unconditional_pyt_redirects().items()
+    redirects = _unconditional_pyt_redirects()
+    missing = {label: line for label, line in redirects.items()
                if label not in UNREACHABLE}
+    extra = sorted(set(UNREACHABLE) - set(redirects))
+    assert not extra, (
+        f"capabilities.PYT_ONLY lists commands whose CLI body does not always "
+        f"redirect, so the GUI would grey out a runnable command: {extra}")
     assert not missing, (
         "CLI command bodies redirect to the .pyt unconditionally but have no "
-        f"reachability.UNREACHABLE entry, so the GUI would offer an "
+        f"capabilities.PYT_ONLY entry, so the GUI would offer an "
         f"always-HALT button: {missing} (label -> CLI source line)")
 
 

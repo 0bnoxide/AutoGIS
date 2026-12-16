@@ -1,11 +1,11 @@
 """GUI introspection layer (ADR-0052): every leaf command must map to a
-form-field list without errors, and the hardcoded XOR_PAIRS table must
-resolve to real parameter names (drift guard against option renames)."""
+form-field list without errors, and every XorOption must pair with a real
+sibling on its own command (drift guard against option renames)."""
 
 import click
 
 from autogis.adapters.param_types import CommaList, IsoDate, SuggestedChoice
-from autogis.adapters.gui.introspect import LABEL_OVERRIDES, XOR_PAIRS, introspect_cli
+from autogis.adapters.gui.introspect import LABEL_OVERRIDES, introspect_cli
 
 KINDS = {"text", "int", "float", "flag", "choice", "path", "date", "multichoice"}
 
@@ -126,16 +126,35 @@ def test_gdb_params_open_a_folder_picker():
     assert field("envmon import-drone-products", "gdb_path").is_dir is True
 
 
-def test_xor_pairs_resolve_to_real_params():
+def test_xor_options_pair_up_on_the_same_command():
+    """Each XorOption names a sibling on its own command, the sibling points
+    back, and introspection gives both one xor_group. The five pairs below
+    are the either/or rules the command bodies enforce today."""
+    from autogis.adapters.cli import autogis as root
+    from autogis.adapters.param_types import XorOption
+    from autogis.adapters.workflow.introspect import _walk
+
+    pairs = {}
+    for path, cmd in _walk(root):
+        xor = {p.name: p.xor_with for p in cmd.params
+               if isinstance(p, XorOption)}
+        for name, sib in xor.items():
+            assert xor.get(sib) == name, (
+                f"{' '.join(path)}: --{name} pairs with {sib!r}, which does "
+                f"not pair back")
+        if xor:
+            pairs[" ".join(path)] = frozenset(xor)
+    assert pairs == {
+        "envmon reconcile-locations": {"wells_csv", "gdb"},
+        "envmon survey-to-well-elevation": {"wells_csv", "gdb"},
+        "envmon update-well-elevations": {"wells_csv", "gdb"},
+        "agol sync-to-gdb": {"out_csv", "gdb"},
+        "envmon batch-import-workbooks": {"manifest", "edd_dir"},
+    }
     forms = _by_label()
-    for label, pair in XOR_PAIRS.items():
-        assert label in forms, f"XOR_PAIRS references unknown command {label!r}"
-        names = {f.name for f in forms[label].fields}
-        missing = set(pair) - names
-        assert not missing, f"{label}: XOR params not on command: {missing}"
-        group_id = "/".join(pair)
-        marked = {f.name for f in forms[label].fields if f.xor_group == group_id}
-        assert marked == set(pair), f"{label}: xor_group not set on both fields"
+    for label, names in pairs.items():
+        groups = {f.xor_group for f in forms[label].fields if f.name in names}
+        assert len(groups) == 1 and None not in groups, label
 
 
 def test_label_overrides_win_over_title_case_heuristic():

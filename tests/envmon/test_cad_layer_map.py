@@ -129,7 +129,7 @@ def test_build_cad_package_guard_headless(monkeypatch, tmp_path):
          "--layers", str(layers), "--mapping", str(mapping), "--crs", "EPSG:2256"],
     )
     assert result.exit_code != 0
-    assert "arcpy" in result.output.lower()
+    assert "ArcGIS Pro only" in result.output and "BuildCADExportPackage" in result.output
     assert result.exception is None or isinstance(result.exception, SystemExit)
 
 

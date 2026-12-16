@@ -44,7 +44,7 @@ def test_local_tool_clean_error_without_arcpy(monkeypatch, tmp_path):
     result = CliRunner().invoke(
         autogis, ["envmon", "import-gdb", str(site), str(wb)])
     assert result.exit_code != 0
-    assert "arcpy" in result.output.lower()
+    assert "ArcGIS Pro only" in result.output and "ImportToGdb" in result.output
     assert result.exception is None or isinstance(result.exception, SystemExit)
 
 

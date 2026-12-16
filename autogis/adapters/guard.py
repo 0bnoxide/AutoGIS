@@ -17,7 +17,7 @@ no arcpy on the path, raises a clear ``RuntimeUnavailable`` naming the tool's
 a deep ``import arcpy`` blow up with a traceback. CLOUD/HYBRID tools pass
 through untouched.
 """
-from autogis.runtime.capabilities import PYT_TOOLS, requires_arcpy
+from autogis.runtime.capabilities import PYT_ONLY, PYT_TOOLS, requires_arcpy
 
 
 class RuntimeUnavailable(RuntimeError):
@@ -35,6 +35,10 @@ def _arcpy_present() -> bool:
 def require_runtime(name: str) -> None:
     if requires_arcpy(name) and not _arcpy_present():
         pyt = PYT_TOOLS.get(name)
+        if name in PYT_ONLY:
+            raise RuntimeUnavailable(
+                f"Tool '{name}' runs in ArcGIS Pro only: use the {pyt} tool "
+                f"in the .pyt toolbox.")
         where = (f", or use the {pyt} tool in the .pyt toolbox inside Pro."
                  if pyt else
                  ". This tool has no .pyt toolbox entry (ADR-0039), so the "

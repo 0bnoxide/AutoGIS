@@ -29,7 +29,7 @@ from typing import Iterable
 
 import click
 
-__all__ = ["CommaList", "IsoDate", "SuggestedChoice"]
+__all__ = ["CommaList", "IsoDate", "SuggestedChoice", "XorOption"]
 
 
 class SuggestedChoice(click.ParamType):
@@ -107,3 +107,19 @@ class IsoDate(click.ParamType):
                     if self.allow_time else "an ISO date (YYYY-MM-DD)")
             self.fail(f"{value!r} is not {want}.", param, ctx)
         return value
+
+
+class XorOption(click.Option):
+    """One side of an either/or option pair: ``xor_with`` names the sibling
+    param (its Click dest name).
+
+    Metadata only, like the types above: the command body still enforces the
+    rule with its own UsageError, so CLI behavior and messages are unchanged.
+    ``gui/introspect.py`` reads ``xor_with`` to mark both fields as one
+    choose-exactly-one group, so the pair is declared once, next to the
+    options it describes (ADR-0147).
+    """
+
+    def __init__(self, *args, xor_with: str, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.xor_with = xor_with
