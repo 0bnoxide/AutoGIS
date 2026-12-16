@@ -42,10 +42,11 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 
 import click
 
@@ -296,16 +297,68 @@ def decide(exit_code: int, qa_csv: str | Path | None = None, *,
     return StepResult(Decision.CONTINUE, reason, **common)
 
 
+def _run_child(argv: Sequence[str], env: Mapping[str, str],
+               timeout: float | None,
+               on_line: Callable[[str], None] | None,
+               on_process: Callable[[subprocess.Popen], None] | None,
+               ) -> tuple[int, str, str]:
+    """Run ``argv`` and return ``(returncode, stdout, stderr)``, passing each
+    output line to ``on_line`` as it arrives (G3) and the live ``Popen`` to
+    ``on_process`` so a caller can stop it. Stdout and stderr each get a
+    reader thread so neither pipe can fill and stall the child. On a timeout
+    (or any other exception, e.g. Ctrl-C) the child is killed and the
+    exception re-raised, as ``subprocess.run`` did before."""
+    proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, encoding="utf-8",
+                            errors="replace", env=dict(env))
+    chunks: dict[str, list[str]] = {"out": [], "err": []}
+
+    def pump(stream, key: str) -> None:
+        for line in stream:
+            chunks[key].append(line)
+            if on_line is not None:
+                on_line(line.rstrip("\r\n"))
+
+    readers = [threading.Thread(target=pump, args=(proc.stdout, "out"),
+                                daemon=True),
+               threading.Thread(target=pump, args=(proc.stderr, "err"),
+                                daemon=True)]
+    # Everything after Popen is inside the try, so a timeout or Ctrl-C at any
+    # point (even during on_process or reader startup) kills the child.
+    try:
+        if on_process is not None:
+            on_process(proc)
+        for t in readers:
+            t.start()
+        proc.wait(timeout=timeout)
+    except BaseException:  # a timeout or Ctrl-C must not leave the child running
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        # A grandchild that inherited the pipes could hold them open after
+        # the child dies; don't let that hang the step forever.
+        for t in readers:
+            if t.is_alive():
+                t.join(timeout=5)
+    return proc.returncode, "".join(chunks["out"]), "".join(chunks["err"])
+
+
 def run_step(step: Step, job_dir: str | Path, *,
              local_python: str | Path | None = None,
-             timeout: float | None = None) -> StepResult:
+             timeout: float | None = None,
+             on_line: Callable[[str], None] | None = None,
+             on_process: Callable[[subprocess.Popen], None] | None = None,
+             ) -> StepResult:
     """Run one workflow step and decide its outcome.
 
     ``command=None`` -> checkpoint: no child process, PAUSE_FOR_REVIEW.
     LOCAL (arcpy) tools require ``local_python`` — the ``python.exe`` of an
     arcgispro-py3 clone, always caller-supplied, never hardcoded here.
-    ``timeout`` (seconds) is forwarded to ``subprocess.run``; a
-    ``TimeoutExpired`` propagates — hung-child policy belongs to the caller.
+    ``timeout`` (seconds): the child is killed and ``TimeoutExpired``
+    propagates — hung-child policy belongs to the caller. ``on_line`` gets
+    each stdout/stderr line live; ``on_process`` gets the child's ``Popen``
+    so a caller can stop it (G3, ADR-0146).
     """
     if step.command is None:
         return StepResult(
@@ -332,12 +385,15 @@ def run_step(step: Step, job_dir: str | Path, *,
     # PYTHONIOENCODING: without it a Windows child encodes stdout as cp1252
     # and any non-ASCII character in a report (e.g. the '->' arrow in
     # upgrade-schema's) raises UnicodeEncodeError -> spurious HALT.
-    proc = subprocess.run(argv, capture_output=True, encoding="utf-8",
-                          errors="replace", timeout=timeout,
-                          env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    result = decide(proc.returncode, qa_csv,
+    # PYTHONUNBUFFERED: a piped child block-buffers stdout, so without it no
+    # line would reach on_line until the step ended.
+    returncode, stdout, stderr = _run_child(
+        argv, {**os.environ, "PYTHONIOENCODING": "utf-8",
+               "PYTHONUNBUFFERED": "1"},
+        timeout, on_line, on_process)
+    result = decide(returncode, qa_csv,
                     pause_on_warning=step.pause_on_warning,
-                    stdout=proc.stdout, stderr=proc.stderr)
+                    stdout=stdout, stderr=stderr)
     # Honor a user-supplied --report: copy the gating qa.csv out to their path
     # before the caller removes the job dir (#205). Export failure is surfaced,
     # not raised -- it must not change the QA verdict just decided.

@@ -17,23 +17,26 @@ be correct: one call advances exactly one step, state is readable at any
 time, and ``cancel()``/``resume()`` are plain thread-safe methods a UI thread
 can call while a worker thread is blocked inside ``advance()``.
 
-# ponytail: cancel() cannot force-kill a step already in flight — run_step's
-# subprocess.run() owns the child until it exits, so cancellation during a
-# running step takes effect only once that step naturally completes.
-# Force-kill would need run_step to expose the Popen handle instead of
-# blocking on subprocess.run(); add that if a hung LOCAL (arcpy) step turns
-# out to need it in practice.
+``cancel()`` during a running step stops its child process (ADR-0146,
+decision D5): it asks the child to end, then kills it if it is still alive
+``STOP_GRACE_S`` seconds later. On Windows the first request already ends
+the process at once. A stopped step may leave partial output, and a stopped
+arcpy step may leave a geodatabase lock; the GUI says so.
 """
 from __future__ import annotations
 
+import subprocess
 import threading
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
+from typing import Callable
 
 from .executor import Decision, Step, StepResult, run_step
 
-__all__ = ["RunState", "Workflow", "WorkflowRunner"]
+__all__ = ["RunState", "Workflow", "WorkflowRunner", "STOP_GRACE_S"]
+
+STOP_GRACE_S = 10.0  # seconds between terminate() and kill() on cancel (D5)
 
 
 class RunState(Enum):
@@ -67,13 +70,16 @@ class WorkflowRunner:
 
     def __init__(self, workflow: Workflow, job_root: str | Path, *,
                  local_python: str | Path | None = None,
-                 timeout: float | None = None):
+                 timeout: float | None = None,
+                 on_line: Callable[[str], None] | None = None):
         if not workflow.steps:
             raise ValueError("Workflow must have at least one step.")
         self.workflow = workflow
         self._job_root = Path(job_root)
         self._local_python = local_python
         self._timeout = timeout
+        self._on_line = on_line
+        self._proc: subprocess.Popen | None = None  # in-flight child, if any
         self._lock = threading.Lock()
         self._index = 0
         self._results: list[StepResult] = []
@@ -103,9 +109,8 @@ class WorkflowRunner:
         """Stop the workflow. Safe from any thread, at any time.
 
         If no step is currently running, takes effect immediately. If a
-        step's subprocess is in flight, the request is recorded and applied
-        as soon as that step completes (see the module docstring — the
-        in-flight child process is not force-killed).
+        step's subprocess is in flight, it is stopped (see the module
+        docstring) and the run ends CANCELLED once that step returns.
         """
         with self._lock:
             if self._state in _TERMINAL:
@@ -113,6 +118,18 @@ class WorkflowRunner:
             self._cancel_requested = True
             if self._state is not RunState.RUNNING:
                 self._state = RunState.CANCELLED
+            proc = self._proc
+        if proc is not None:
+            _stop(proc)
+
+    def _track(self, proc: subprocess.Popen) -> None:
+        """run_step's on_process hook: remember the child so cancel() can
+        stop it, and stop it at once if a cancel landed before it started."""
+        with self._lock:
+            self._proc = proc
+            cancelled = self._cancel_requested
+        if cancelled:
+            _stop(proc)
 
     def resume(self) -> None:
         """Clear a PAUSE_FOR_REVIEW checkpoint so the next ``advance()``
@@ -153,7 +170,8 @@ class WorkflowRunner:
         job_dir = self._job_root / f"step_{index:02d}"
         try:
             result = run_step(step, job_dir, local_python=self._local_python,
-                              timeout=self._timeout)
+                              timeout=self._timeout, on_line=self._on_line,
+                              on_process=self._track)
         except BaseException:
             # run_step can raise (subprocess.TimeoutExpired -- ADR-0053
             # explicitly says this propagates to the caller; ValueError for
@@ -162,11 +180,13 @@ class WorkflowRunner:
             # record, but the runner MUST leave RUNNING or every later call
             # (advance/cancel/resume) sees a step "in flight" forever.
             with self._lock:
+                self._proc = None
                 self._state = (RunState.CANCELLED if self._cancel_requested
                                else RunState.HALTED)
             raise
 
         with self._lock:
+            self._proc = None
             self._results.append(result)
             self._index += 1
             if self._cancel_requested:
@@ -180,3 +200,15 @@ class WorkflowRunner:
             else:
                 self._state = RunState.PENDING
         return result
+
+
+def _stop(proc: subprocess.Popen) -> None:
+    """Ask ``proc`` to end now; kill it if it is still alive after
+    ``STOP_GRACE_S``. Safe on a process that has already exited."""
+    if proc.poll() is not None:
+        return
+    proc.terminate()
+    timer = threading.Timer(
+        STOP_GRACE_S, lambda: proc.poll() is None and proc.kill())
+    timer.daemon = True
+    timer.start()

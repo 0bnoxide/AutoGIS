@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import sys
 
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QLabel,
@@ -147,8 +147,10 @@ class ResultsPanel(QWidget):
         read as the run's outcome."""
         if cancelled:
             self.status.setText("Cancelled")
-            text = [("Cancelled. The step that was already running finished "
-                     "first; no later step ran.")]
+            text = [("Cancelled. The running step was stopped, so its output "
+                     "may be partial, and no later step ran. If it was an "
+                     "ArcGIS step, check its geodatabase for a leftover lock "
+                     "before you use it again.")]
         else:
             self.status.setText(_DECISION_LABEL[result.decision])
             text = [f"Decision: {_DECISION_LABEL[result.decision]}"]
@@ -167,6 +169,14 @@ class ResultsPanel(QWidget):
             text += ["", "-- stderr --", result.stderr]
         self.output.setHtml(_colorize_output("\n".join(text)))
         self.show_qa(result.qa_rows)
+
+    def append_line(self, line: str) -> None:
+        """Add one live output line while a step runs (G3). show_result
+        replaces this raw text with the formatted result when the step
+        ends."""
+        self.output.moveCursor(QTextCursor.MoveOperation.End)
+        self.output.insertPlainText(line + "\n")
+        self.output.ensureCursorVisible()
 
     def show_failure(self, message: str) -> None:
         self.output.setHtml(_colorize_output(message))

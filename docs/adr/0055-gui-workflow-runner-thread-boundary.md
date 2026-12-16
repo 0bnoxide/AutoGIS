@@ -74,6 +74,9 @@ isn't this task's job to invent speculatively.
      hung LOCAL (arcpy) step turns out to need hard termination in
      practice, that is the upgrade path.
 
+   *Superseded by [ADR-0146](0146-gui-live-output-and-stop.md) (2026-12-16):*
+   *`run_step` now exposes the `Popen` and `cancel()` stops a running step.*
+
 5. **Per-step job directories are `job_root/step_{index:02d}`**, assigned by
    the runner (not the caller), matching `run_step`'s existing
    reused-`job_dir` handling (ADR-0053's stale-`qa.csv` fix) — each step
