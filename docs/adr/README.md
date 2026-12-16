@@ -163,6 +163,7 @@ Each ADR follows this structure:
 | [142](0142-workflow-engine-package.md) | The workflow engine lives in `autogis.adapters.workflow` | Accepted | 2026-12-15 |
 | [143](0143-cli-package.md) | The CLI is the package `autogis.adapters.cli` | Accepted | 2026-12-15 |
 | [144](0144-gui-window-split.md) | The GUI window is split into panels and a run controller | Accepted | 2026-12-15 |
+| [145](0145-pyt-bodies-in-toolbox-core.md) | The six longest `.pyt` tool bodies live in `toolbox_core` | Accepted | 2026-12-15 |
 
 ## File naming
 
