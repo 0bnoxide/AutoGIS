@@ -35,10 +35,10 @@ def _arcpy_present() -> bool:
 def require_runtime(name: str) -> None:
     if requires_arcpy(name) and not _arcpy_present():
         pyt = PYT_TOOLS.get(name)
-        where = (f"or use the {pyt} tool in the .pyt toolbox inside Pro."
+        where = (f", or use the {pyt} tool in the .pyt toolbox inside Pro."
                  if pyt else
-                 "This tool has no .pyt toolbox entry (ADR-0039), so the "
+                 ". This tool has no .pyt toolbox entry (ADR-0039), so the "
                  "cloned env is the only way to run it.")
         raise RuntimeUnavailable(
             f"Tool '{name}' needs arcpy (ArcGIS Pro). Run this CLI command "
-            f"inside a cloned arcgispro-py3 env, {where}")
+            f"inside a cloned arcgispro-py3 env{where}")
