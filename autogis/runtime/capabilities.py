@@ -7,120 +7,15 @@ class Runtime(Enum):
     HYBRID = "hybrid"
 
 
-# Per MERGE_PLAN §4. Names are CLI subcommand names.
-TOOLS: dict[str, Runtime] = {
-    "harvest": Runtime.HYBRID,
-    "inspect": Runtime.CLOUD,          # tool 1
-    "parser-profile": Runtime.CLOUD,   # tool 9
-    "figure-spec": Runtime.CLOUD,      # tool 10
-    "import-gdb": Runtime.LOCAL,       # tool 2
-    "build-event": Runtime.LOCAL,      # tool 3
-    "build-callouts": Runtime.LOCAL,   # tool 4
-    "gw-contours": Runtime.LOCAL,      # tool 5
-    "export-figures": Runtime.LOCAL,   # tool 6
-    "full-pipeline": Runtime.LOCAL,    # tool 7
-    "validate-db": Runtime.LOCAL,      # tool 8
-    "qualify": Runtime.LOCAL,          # ADR-0091 Pro qualification runner
-    "validate-config": Runtime.CLOUD,
-    "manage-analyte-dict": Runtime.CLOUD,
-    "validate-units": Runtime.CLOUD,
-    "reconcile-locations": Runtime.HYBRID,
-    "import-edd": Runtime.LOCAL,      # writes to GDB — needs arcpy
-    "upgrade-schema": Runtime.LOCAL,   # tool 10.3
-    "export-snapshot": Runtime.LOCAL,
-    "evaluate-rpd": Runtime.CLOUD,
-    "manage-screening-levels": Runtime.CLOUD,
-    "optimize-callouts": Runtime.LOCAL,        # tool 5.2
-    "manage-callout-overrides": Runtime.LOCAL, # tool 5.3
-    "build-survey-form": Runtime.CLOUD, # tool 7.1a
-    "validate-survey-form": Runtime.CLOUD,  # S123-1.1
-    "diff-survey-schema": Runtime.CLOUD,    # S123-1.2
-    "compare-events": Runtime.CLOUD,   # tool 4.7
-    "process-level-loop": Runtime.CLOUD,  # tool 8.1
-    "identify-data-gaps": Runtime.CLOUD,  # tool 4.10
-    "run-history-report": Runtime.CLOUD,  # post-roadmap extra
-    "validate-schedule": Runtime.CLOUD,   # post-roadmap extra
-    "apply-screening": Runtime.CLOUD,     # post-roadmap extra
-    "compare-schedule-vs-actual": Runtime.CLOUD,  # tool 10.x
-    "drone-checkpoint-qa": Runtime.CLOUD,  # tool 8.7
-    "export-geojson": Runtime.CLOUD,  # post-roadmap extra
-    "generate-arcade-labels": Runtime.CLOUD,  # tool 5.4
-    "generate-python-labels": Runtime.CLOUD,  # tool 5.4b
-    "generate-event-changelog": Runtime.CLOUD,  # tool 9.3
-    "export-lab-request": Runtime.CLOUD,  # post-roadmap extra, headless
-    "coc": Runtime.CLOUD,  # Phase 6 chain-of-custody lifecycle (headless group)
-    "lab-qa-trends": Runtime.CLOUD,  # Phase 7 longitudinal lab-QA (headless)
-    "export-wqx": Runtime.CLOUD,  # Phase 8 outbound WQX submission (headless)
-    "generate-event-report": Runtime.CLOUD,  # post-roadmap extra
-    "run-history": Runtime.CLOUD,  # post-roadmap extra (query CLI)
-    "import-rtk-survey": Runtime.LOCAL,  # writes to GDB — needs arcpy
-    "route-survey123": Runtime.LOCAL,    # writes to GDB — needs arcpy
-    "sync-survey123": Runtime.CLOUD,     # S123 Phase 2 live read-only pull (arcgis via lazy provider)
-    "trace-survey123": Runtime.CLOUD,    # offline snapshots or optional read-only live layers
-    "build-dashboard-data-mart": Runtime.LOCAL,  # truncates/repopulates GDB
-    "generate-trend-charts": Runtime.CLOUD,  # tool 4.6 headless openpyxl charts
-    "ingest-reviewer-comments": Runtime.CLOUD,  # tool 9.4 headless parser
-    "select-soil-intervals": Runtime.CLOUD,  # tool headless stdlib tiering
-    "export-comparison-excel": Runtime.CLOUD,  # post-roadmap extra, openpyxl
-    "generate-job-queue": Runtime.CLOUD,  # tool 10.4 headless JSON manifest
-    "register-source-doc": Runtime.CLOUD,      # tool 2.5 headless registry
-    "validate-boring-logs": Runtime.CLOUD,     # tool 8.0b headless validate
-    "draft-lithology-from-scan": Runtime.CLOUD,  # tool headless OCR draft
-    "download-msl-dem": Runtime.CLOUD,  # stdlib acquisition; optional rasterio processing
-    "download-dem": Runtime.CLOUD,  # OpenTopography DEM fetch — stdlib urllib, headless
-    "import-boring-logs": Runtime.LOCAL,       # tool 8.0b GDB write
-    "create-boring-log-db": Runtime.CLOUD,     # tool 8.0a headless SQLite scaffold
-    "gen-boring-logs": Runtime.CLOUD,          # tool 8.0c headless Markdown/CSV logs
-    "index-field-attachments": Runtime.CLOUD,  # tool 6.5 envmon-side index, headless
-    "register-drone-flight": Runtime.LOCAL,    # tool 8.6 GDB write
-    "validate-drone-products": Runtime.CLOUD,  # tool 8.8 headless validate
-    "import-drone-products": Runtime.LOCAL,    # tool 8.8 GDB write
-    "condition-dem": Runtime.LOCAL,  # DEMConditioningPipeline raster ops — needs arcpy
-    "compare-drone-surfaces": Runtime.LOCAL,  # CompareDroneSurfaces raster diff — needs arcpy
-    "survey-to-well-elevation": Runtime.LOCAL,  # tool 8.5 GDB write (--gdb path)
-    "rtk-control-check": Runtime.CLOUD,  # RTK control-network check, headless
-    "portfolio-metrics": Runtime.CLOUD,  # cross-site readiness rollup, headless
-    "event-status": Runtime.CLOUD,  # roadmap Phase 2 staleness checker, headless
-    "evaluate-gw-models": Runtime.CLOUD,  # model prediction cross-validation, headless
-    "export-survey-cad": Runtime.CLOUD,  # feature-code CSV/GeoJSON export, headless
-    "well-inspection-report": Runtime.CLOUD,  # Markdown well inspection report, headless
-    "update-well-elevations": Runtime.LOCAL,  # tool 8.2 GDB write (--gdb path)
-    "draft-plume-boundary": Runtime.LOCAL,    # tool 4.5 GDB write (--gdb path)
-    "build-cad-package": Runtime.LOCAL,  # tool 8.9 Export-to-CAD — needs arcpy
-    "export-civil3d": Runtime.CLOUD,     # CLI point outputs headless; Pro .pyt adds TIN LandXML (ADR-0089)
-    "transform-landxml": Runtime.CLOUD,  # LandXML Project-style CRS/Z transform
-    "update-layout-text": Runtime.LOCAL,  # tool 5.8 APRX layout edit — needs arcpy
-    "build-fieldmaps": Runtime.LOCAL,  # tool 7.1 GDB layer/field provisioning — needs arcpy
-    "sync-to-gdb": Runtime.LOCAL,  # tool 6.2 GDB upsert (--gdb path); agol group
-    "generate-inspection-report": Runtime.CLOUD,  # tool 7.4 headless photo workbook (openpyxl + Pillow)
-    "gen-map-series": Runtime.LOCAL,  # tool 5.6 batch figure-packet export — needs arcpy
-    "run-gw-model-pipeline": Runtime.LOCAL,  # Phase-5 slice 1 — TIN/IDW LOO CV, needs arcpy
-    "approve-gw-model": Runtime.LOCAL,  # Phase-5 slice 1 — GW_ModelRun field edit, needs arcpy
-    "build-conc-surface": Runtime.LOCAL,  # Phase-5 slice 2 — raster interpolation, needs arcpy
-    "reconcile-event": Runtime.CLOUD,  # Survey123 Phase 3 five-source event reconciliation (headless)
-    "photos": Runtime.CLOUD,  # harvest photo-metadata suite (headless group)
-}
-
-
-def requires_arcpy(name: str) -> bool:
-    runtime = TOOLS.get(name)
-    if runtime is None:
-        raise KeyError(
-            f"Unknown tool '{name}': not registered in capabilities.TOOLS. "
-            f"Register it before calling requires_arcpy().")
-    return runtime is Runtime.LOCAL
-
-
 # ---------------------------------------------------------------------------
-# Tool discovery registry (Tool 10.1 ListAvailableEnvTools)
+# The tool table (ADR-0069, executed by slice S8)
 # ---------------------------------------------------------------------------
-# This is a SEPARATE, additive source of human-facing metadata for the
-# `envmon list-tools` command. It deliberately does NOT replace TOOLS /
-# requires_arcpy above (those drive the runtime guard and must stay stable).
-# `runtime` here is a display string (CLOUD = headless, HYBRID = headless with
-# an arcpy-guarded branch, LOCAL = needs arcpy) and may differ in spelling
-# from the Runtime enum. Pre-production tools are marked by
-# ToolCapability.status == "draft", never by the runtime column (#468).
+# One row per envmon/agol CLI command. It drives `envmon list-tools`, and the
+# runtime guard reads its `runtime` column through TOOLS / requires_arcpy()
+# below, so a tool's LOCAL-ness is written down exactly once. `runtime` is a
+# Runtime enum name (CLOUD = headless, HYBRID = headless with an
+# arcpy-guarded branch, LOCAL = needs arcpy). Pre-production tools are marked
+# by ToolCapability.status == "draft", never by the runtime column (#468).
 from dataclasses import dataclass as _dataclass
 
 # The only legal values of ToolCapability.runtime — derived from the Runtime
@@ -130,7 +25,7 @@ RUNTIME_CLASSES: tuple[str, ...] = tuple(r.name for r in Runtime)
 
 @_dataclass
 class ToolCapability:
-    """Human-facing metadata for one CLI command (discovery only)."""
+    """One row of the tool table: metadata for one CLI command."""
     command: str
     name: str = ""
     roadmap_id: str = ""
@@ -479,3 +374,52 @@ TOOL_REGISTRY: list = [
                    domain=dom, description=desc)
     for (c, n, rid, rt, st, dom, desc) in _REGISTRY_SEED
 ]
+
+
+# The registered `.pyt` toolbox class for a command, by TOOLS key. Commands
+# with no .pyt entry (ADR-0039) are absent. The guard names the class in its
+# refusal, and a test checks this map against Toolbox.tools in toolbox.pyt.
+PYT_TOOLS: dict[str, str] = {
+    "harvest": "HarvestAttachments",
+    "inspect": "InspectWorkbook",
+    "parser-profile": "ReadParserProfile",
+    "figure-spec": "LoadFigureSpec",
+    "import-gdb": "ImportToGdb",
+    "build-event": "BuildCurrentEvent",
+    "build-callouts": "BuildCallouts",
+    "optimize-callouts": "BuildCallouts",  # folded into it (ADR-0070)
+    "gw-contours": "GroundwaterContours",
+    "run-gw-model-pipeline": "RunGWModelPipeline",
+    "approve-gw-model": "ApproveGWModel",
+    "build-conc-surface": "BuildConcentrationSurface",
+    "export-figures": "ExportFigures",
+    "full-pipeline": "FullPipeline",
+    "validate-db": "ValidateDatabase",
+    "reconcile-locations": "ReconcileSampleLocations",
+    "condition-dem": "ConditionDEM",
+    "compare-drone-surfaces": "CompareDroneSurfaces",
+    "export-civil3d": "ExportContoursForCivil3D",
+    "transform-landxml": "TransformLandXMLSurface",
+    "build-cad-package": "BuildCADExportPackage",
+    "download-msl-dem": "DownloadMSLDEM",
+    "download-dem": "DownloadOpenTopoDEM",
+}
+
+# Runtime class per bare command name -- the guard's view of the table. A
+# group-qualified row ("agol sync-to-gdb") is keyed by its last token, which
+# is the name the CLI passes to _guard(). The root `harvest` command is not
+# an envmon/agol tool, so it is not listed by list-tools and is added here.
+TOOLS: dict[str, Runtime] = {
+    **{t.command.split()[-1]: Runtime[t.runtime] for t in TOOL_REGISTRY},
+    "harvest": Runtime.HYBRID,
+}
+
+
+def requires_arcpy(name: str) -> bool:
+    runtime = TOOLS.get(name)
+    if runtime is None:
+        raise KeyError(
+            f"Unknown tool '{name}': not in the tool table "
+            f"(capabilities.TOOL_REGISTRY). Add a row before calling "
+            f"requires_arcpy().")
+    return runtime is Runtime.LOCAL

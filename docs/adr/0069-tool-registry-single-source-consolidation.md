@@ -1,6 +1,6 @@
-# ADR-0069: Consolidate the hand-maintained tool registries behind one table (PROPOSAL)
+# ADR-0069: Consolidate the hand-maintained tool registries behind one table
 
-**Status:** Proposed (not executed — see Decision)
+**Status:** Accepted (2026-12-16, Greg, decision D4 of the architecture slice plan); executed by slice S8 — see Execution
 
 **Date:** 2026-07-06
 
@@ -74,3 +74,36 @@ should be pruned in the same PR.
   CI-red within one test run.
 - If executed: adding a tool means one table row + the click command; the
   guard, list-tools, and (partially) reachability derive from it.
+
+## Execution (2026-12-16, slice S8)
+
+Greg accepted this ADR on 2026-12-16 (decision D4). What shipped, and where
+it differs from the proposal above:
+
+- `_REGISTRY_SEED` / `TOOL_REGISTRY` is the one table. `TOOLS` is now a view
+  over it, keyed by each row's last token (`agol sync-to-gdb` ->
+  `sync-to-gdb`), plus the root `harvest` command, which is not an
+  envmon/agol tool and so stays out of `list-tools`. `requires_arcpy()`
+  keeps its signature. The hand-written 90-entry dict is gone.
+- The runtime column stays a string holding a `Runtime` enum name rather
+  than becoming an enum field: `TOOLS` builds with `Runtime[rt]`, so an
+  off-vocabulary value now fails at import, which is stricter than the old
+  parity test.
+- `pyt_tool` is a separate `PYT_TOOLS` map (command -> registered `.pyt`
+  class) instead of an eighth tuple column, so the 136 seed rows stay
+  untouched. A parity test pins it to `Toolbox.tools`. The runtime guard now
+  names the class in its refusal, or says the tool has no `.pyt` entry
+  (ADR-0039), instead of a generic "if one exists".
+- Pruned as tautological: the TOOLS/seed runtime-agreement test and a
+  duplicate redirect-target test. Added: unique last tokens, and the
+  `PYT_TOOLS` <-> toolbox check.
+- Side effect: `TOOLS` grew from 90 to 137 keys, because 47 discovery-only
+  CLOUD/HYBRID rows were never in the guard dict. The guard never asks about
+  them (only LOCAL tools are guarded, and every LOCAL row was already
+  there), and no GUI arcpy-env decision changes. The job queue
+  (`core/envmon/job_queue.py`) validates names against `TOOLS`, so it now
+  accepts those 47 tools instead of skipping them with a warning.
+- Not done here: `gui/reachability.UNREACHABLE` is derived in slice G6, and
+  the CLI redirect strings stay hand-written (pinned by
+  `test_capabilities.py::test_pyt_redirect_targets_exist`).
+

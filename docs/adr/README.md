@@ -87,7 +87,7 @@ Each ADR follows this structure:
 | [066](0066-harvest-layer-index-combined-sublayers.md) | `HarvestConfig.layer_index` — harvest sublayer selection over the combined layers+tables list (AGOL `?sublayer=N` numbering); out-of-range raises `ConfigError`; fixes hardcoded `layers[0]` | Accepted | 2026-07-06 |
 | [067](0067-coord-hook-write-coverage-hardening.md) | Coordination hook covers every git write in a command, push-to-main refspecs, history-writing porcelain, links, and NotebookEdit | Accepted | 2026-07-06 |
 | [068](0068-pyt-run-history-recording.md) | Record run history for redirect-only `.pyt` executions through an arcpy-free `toolbox_core` recorder; environment override then target-GDB parent then cwd; functional Pro QA tracked in #231 | Accepted | 2026-07-11 |
-| [069](0069-tool-registry-single-source-consolidation.md) | Consolidate the hand-maintained tool registries behind one table (PROPOSAL) | Proposed (not executed) | 2026-07-06 |
+| [069](0069-tool-registry-single-source-consolidation.md) | Consolidate the hand-maintained tool registries behind one table | Accepted (executed by S8) | 2026-07-06 |
 | [070](0070-callout-placement-cli-wiring.md) | Wire callout-placement tools 5.2 / 5.3 (folded hull-collision flag; override CRUD with a full-row read) | Accepted | 2026-07-07 |
 | [071](0071-export-survey-cad-landxml-format.md) | LandXML as the CAD point-export format for `export-survey-cad` | Accepted | 2026-07-08 |
 | [072](0072-harvest-all-sublayers-mode.md) | `HarvestConfig.all_sublayers` — harvest every attachment-bearing layer/table of an item in one run, each under its own subfolder; mutually exclusive with `url`/`layer_index`/`incremental`; GUI checkbox in the Site Config Builder | Accepted | 2026-07-08 |
