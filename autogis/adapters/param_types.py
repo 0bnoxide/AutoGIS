@@ -123,4 +123,3 @@ class XorOption(click.Option):
     def __init__(self, *args, xor_with: str, **kwargs):
         super().__init__(*args, **kwargs)
         self.xor_with = xor_with
-

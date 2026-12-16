@@ -4,6 +4,10 @@
 
 **Date:** 2026-07-05
 
+> *Note (2026-12-16):* `XOR_PAIRS` was replaced by `XorOption` metadata on the
+> Click options ([ADR-0147](0147-gui-rules-from-one-source.md)). `xor_group`
+> still reaches this adapter unchanged, so the decision below stands.
+
 ## Context
 
 Three toolkit-free GUI-adapter layers exist: `introspect.py` (ADR-0052,

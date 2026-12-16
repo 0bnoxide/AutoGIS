@@ -1,6 +1,6 @@
 """GUI introspection layer (ADR-0052): every leaf command must map to a
-form-field list without errors, and the hardcoded XOR_PAIRS table must
-resolve to real parameter names (drift guard against option renames)."""
+form-field list without errors, and every XorOption must pair with a real
+sibling on its own command (drift guard against option renames)."""
 
 import click
 

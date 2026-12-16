@@ -54,6 +54,9 @@ options, commands that guard-then-raise in every environment).
    do conditional requirements (`--gdb requires --table`) — the CLI's own
    UsageErrors cover them. A drift-guard test asserts every table entry
    resolves to real parameter names.
+   *Superseded by [ADR-0147](0147-gui-rules-from-one-source.md) (2026-12-16):*
+   the pairs are now declared on the Click options (`XorOption`), and
+   `XOR_PAIRS` is gone.
 
 5. **Unreachable commands are the caller's input, not hardcoded.**
    `introspect_cli(unreachable={...})` accepts a space-joined-path → reason
