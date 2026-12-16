@@ -352,6 +352,34 @@ def test_local_python_threaded_into_run_step(qapp, tmp_path, monkeypatch):
     assert captured.get("local_python") == "C:/pro/python.exe"
 
 
+def test_picker_groups_commands_under_domain_headings(qapp, tmp_path):
+    """G5 (D6): domain headings from the tool table sit above their commands;
+    a heading can't be picked, every runnable command is listed once, and
+    a command row carries its tool description as the tooltip."""
+    from autogis.adapters.gui.picker import DOMAIN_TITLES
+
+    win, _ = _win_with_store(tmp_path)
+    box = win._command_box
+    model = box.model()
+    rows = [model.item(i) for i in range(model.rowCount())]
+    headings = [r.text() for r in rows if r.flags() == Qt.NoItemFlags]
+    commands = [r.text() for r in rows if r.flags() != Qt.NoItemFlags]
+    assert headings and set(headings) <= {*DOMAIN_TITLES.values(), "Other"}
+    assert sorted(commands) == sorted(win._forms)
+    assert box.currentText() in win._forms        # never a heading at start
+    by_text = {r.text(): r for r in rows}
+    assert by_text["envmon validate-db"].toolTip().startswith("ValidateDatabase: ")
+    # the heading above validate-db is its tool-table domain (QA)
+    i = [r.text() for r in rows].index("envmon validate-db")
+    above = next(r.text() for r in reversed(rows[:i])
+                 if r.flags() == Qt.NoItemFlags)
+    assert above == "QA"
+    # type-to-search still matches part of a label, and offers no heading
+    completer_rows = box.completer().model().stringList()
+    assert "envmon validate-db" in completer_rows
+    assert not set(headings) & set(completer_rows)
+
+
 def test_window_constructs_and_populates_command_list(qapp):
     win = MainWindow()
     assert win._command_box.count() > 0
