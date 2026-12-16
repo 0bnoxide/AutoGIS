@@ -305,9 +305,9 @@ def _run_child(argv: Sequence[str], env: Mapping[str, str],
     """Run ``argv`` and return ``(returncode, stdout, stderr)``, passing each
     output line to ``on_line`` as it arrives (G3) and the live ``Popen`` to
     ``on_process`` so a caller can stop it. Stdout and stderr each get a
-    reader thread so neither pipe can fill and stall the child. On timeout
-    the child is killed and ``TimeoutExpired`` raised, as ``subprocess.run``
-    did before."""
+    reader thread so neither pipe can fill and stall the child. On a timeout
+    (or any other exception, e.g. Ctrl-C) the child is killed and the
+    exception re-raised, as ``subprocess.run`` did before."""
     proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, encoding="utf-8",
                             errors="replace", env=dict(env))
@@ -329,7 +329,7 @@ def _run_child(argv: Sequence[str], env: Mapping[str, str],
         t.start()
     try:
         proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
+    except BaseException:  # a timeout or Ctrl-C must not leave the child running
         proc.kill()
         proc.wait()
         raise

@@ -1960,3 +1960,25 @@ def test_close_mid_step_yes_stops_the_step_then_closes(qapp, monkeypatch):
     release.set()                   # the stopped child finally exits
     _pump_until(lambda: not win.isVisible())
     assert win._runner is None and win._job_root is None
+
+
+def test_close_yes_after_the_step_ended_meanwhile_closes_now(qapp, monkeypatch):
+    """The question dialog runs its own event loop, so the step can finish
+    while it is open; Yes must then close at once, not arm a later close."""
+    release, box = threading.Event(), []
+    monkeypatch.setattr(runner_mod, "run_step", _stoppable_step(release, box))
+    win = MainWindow()
+
+    def answer(*a, **k):
+        release.set()                               # the step ends meanwhile
+        _pump_until(lambda: win._runner is None)
+        return app_mod.QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(app_mod.QMessageBox, "question", answer)
+    win.show()
+    _fill_required_fields(win, _first_runnable(win))
+    win._on_run()
+    _pump_until(lambda: box)
+    win.close()
+    _pump_until(lambda: not win.isVisible())
+    assert not win._close_when_idle                 # no close left armed

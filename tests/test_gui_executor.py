@@ -471,3 +471,26 @@ def test_run_child_timeout_kills_and_raises(tmp_path):
         ex._run_child([sys.executable, "-c", "import time; time.sleep(30)"],
                       dict(os.environ), 0.3, None, procs.append)
     assert procs[0].poll() is not None              # the child is gone
+
+
+def test_run_child_kills_the_child_on_an_interrupt(tmp_path):
+    """Ctrl-C during a step (run-recipe catches KeyboardInterrupt) must not
+    leave the child running, as subprocess.run guaranteed before."""
+    import autogis.adapters.gui.executor as ex
+    procs = []
+
+    def interrupt_once(proc):
+        procs.append(proc)
+        real_wait, calls = proc.wait, []
+
+        def wait(timeout=None):
+            if not calls:
+                calls.append(1)
+                raise KeyboardInterrupt
+            return real_wait(timeout)
+        proc.wait = wait
+
+    with pytest.raises(KeyboardInterrupt):
+        ex._run_child([sys.executable, "-c", "import time; time.sleep(30)"],
+                      dict(os.environ), None, None, interrupt_once)
+    assert procs[0].poll() is not None              # the child is gone

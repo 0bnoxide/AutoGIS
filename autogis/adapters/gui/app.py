@@ -520,6 +520,12 @@ class MainWindow(QMainWindow):
                 self, "A step is still running",
                 "Stop the running step and close? Its output may be "
                 "partial, and an ArcGIS step can leave a geodatabase lock.")
+            # The dialog runs its own event loop, so the step may have ended
+            # while it was open; then there is nothing left to stop.
+            if not self._run.thread_running():
+                if answer == QMessageBox.StandardButton.Yes:
+                    QTimer.singleShot(0, self.close)
+                return
             if answer != QMessageBox.StandardButton.Yes:
                 self._status.setText(
                     "A step is still running -- wait for it to finish or "
