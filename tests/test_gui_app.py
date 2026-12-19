@@ -21,8 +21,8 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QPalette
+from PySide6.QtCore import QRect, QSettings, Qt
+from PySide6.QtGui import QImage, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QDialog, QLineEdit, QPushButton, QWidget,
@@ -236,11 +236,13 @@ def test_help_label_clears_when_switching_to_command_without_help(qapp):
     after a command that has help must EMPTY the label, not leave the prior
     command's help stale -- pins _rebuild_form's `or ""` clear behavior."""
     win = MainWindow()
-    with_help = next(f for f in win._forms.values() if f.help_text)
+    with_help = win._forms["envmon build-conc-surface"]
     win._command_box.setCurrentText(with_help.label)
-    assert win._help_label.text()  # precondition: label shows something
+    assert win._help_label.text().split() == with_help.help_text.split()
+    assert win._help_label.toolTip() == with_help.help_text
     win._command_box.setCurrentText("harvest")
     assert win._help_label.text() == ""
+    assert win._help_label.toolTip() == ""
 
 
 @pytest.fixture(scope="module")
@@ -1674,30 +1676,48 @@ def _show_at(qapp, win, width=1366, height=768):
     qapp.processEvents()
 
 
-def _bottom_in_window(win, widget):
-    return widget.mapTo(win, widget.rect().bottomLeft()).y()
+def _fully_visible(widget, parent):
+    origin = widget.mapTo(parent, widget.rect().topLeft())
+    return widget.isVisible() and parent.rect().contains(QRect(origin, widget.size()))
 
 
 # 768: the plan's target size; 700: what a 1366x768 laptop leaves after the
 # taskbar and title bar.
 @pytest.mark.parametrize("height", [768, 700])
-def test_form_gets_the_room_on_a_laptop_screen(qapp, height):
-    """G7: with no workflow steps the form is the largest pane, Run and its
-    hint are on screen, and results keep a usable share."""
+@pytest.mark.parametrize("with_step", [False, True])
+def test_form_gets_the_room_on_a_laptop_screen(qapp, height, with_step):
+    """#697: count whole editors before scrolling at the default split."""
     win = MainWindow()
-    win._command_box.setCurrentText("envmon build-conc-surface")  # 15 fields
+    if with_step:
+        _add_step(win, "envmon list-tools")
+    win._command_box.setCurrentText("envmon build-conc-surface")
     _show_at(qapp, win, 1366, height)
     try:
-        assert win.height() == height          # the layout fits; Qt didn't grow it
-        assert not win._steps_body.isVisible()        # workflow collapsed
-        assert win._steps_container.height() < 60     # one header row
+        assert (win.width(), win.height()) == (1366, height)
+        assert win._steps_body.isVisible() == with_step
+        if with_step:
+            assert win._output.height() >= 48
+        else:
+            assert win._steps_container.height() < 60     # one header row
+            assert win._output.height() >= 100
         form_h, lower_h = win._splitter.sizes()
         assert form_h > lower_h
-        assert win._form_scroll.viewport().height() >= 150
-        assert win._output.height() >= 100
-        for w in (win._run_button, win._run_hint, win._output):
-            assert w.isVisible()
-            assert _bottom_in_window(win, w) <= height
+        assert "arcgispro-py3" in win._run_hint.text()
+        assert win._run_hint.width() >= win._run_hint.sizeHint().width()
+        for widget in (win._run_button, win._run_hint, win._output,
+                       win._add_button, win._pause_on_warning, win._load_button):
+            assert _fully_visible(widget, win)
+
+        view = win._form_scroll.viewport()
+        bar = win._form_scroll.verticalScrollBar()
+        fields = list(win._field_widgets.values())
+        assert len(fields) == 15
+        assert bar.value() == 0
+        assert view.height() >= 150
+        if height == 768:
+            assert sum(_fully_visible(field, view) for field in fields) >= 8
+        bar.setValue(bar.maximum())
+        assert _fully_visible(fields[-1], view)
     finally:
         win.close()
 
@@ -1768,8 +1788,7 @@ def test_workflow_panel_expands_with_steps_and_collapses_when_cleared(qapp):
 
 @pytest.mark.parametrize("attr", ["_results", "_workflow"])
 def test_panel_subclasses_paint_their_stylesheet_background(qapp, attr):
-    """The panels are QWidget subclasses (G4a, G4b); check the QWidget#panel
-    stylesheet fill still paints on them (#728)."""
+    """#697: grabbing a panel alone can show a fill missing in the window."""
     win = MainWindow()
     _show_at(qapp, win)
     try:
@@ -1777,17 +1796,15 @@ def test_panel_subclasses_paint_their_stylesheet_background(qapp, attr):
             _add_step(win, "envmon validate-rtk-survey")
             qapp.processEvents()
         panel = getattr(win, attr)
-        image = panel.grab().toImage()
-        # Below the 1px border, above the 4px top content margin, mid-width so
-        # the rounded corners don't matter.
-        assert image.pixelColor(image.width() // 2, 2).name() == "#061427"
-        # Control: off the #panel rule the same pixel is not that colour, so
-        # the check above really reads the panel's own fill.
-        panel.setObjectName("notPanel")
-        panel.style().unpolish(panel)
-        panel.style().polish(panel)
-        image = panel.grab().toImage()
-        assert image.pixelColor(image.width() // 2, 2).name() != "#061427"
+        # Render the full window at one pixel per logical unit so fractional
+        # display scaling cannot blend the 1px border into adjacent pixels.
+        image = QImage(win.size(), QImage.Format_RGB32)
+        win.render(image)
+        origin = panel.mapTo(win, panel.rect().topLeft())
+        middle = origin.x() + panel.width() // 2
+        assert image.pixelColor(middle, origin.y() + 2).name() == "#061427"
+        assert image.pixelColor(middle, origin.y()).name() == "#164a6b"
+        assert image.pixelColor(origin).name() == "#000714"  # rounded corner
     finally:
         win.close()
 
