@@ -79,6 +79,14 @@ greyed appeared in the results pane, away from the button.
 - Offscreen tests check the 1366x768 layout. Look and feel on Windows is
   still checked by hand (#697).
 
+## Amendment (2026-12-18, Windows layout check #697)
+
+The command title and picker share a row. Qt wraps each paragraph of help to
+the available width, with the original text on hover. The window supplies Add
+and pause-on-warning to the always-visible workflow header so the Run hint
+keeps its space. Both lower panels use QFrame to paint their stylesheet fill
+and rounded border in the complete window.
+
 ## Consequences
 
 ### Positive

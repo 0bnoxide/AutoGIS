@@ -18,6 +18,7 @@ from typing import Dict, List, Optional, Sequence
 
 from ..common.logging import get_logger
 from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
+from .build_current_event import parse_event_date
 
 LOG = get_logger(__name__)
 
@@ -216,10 +217,13 @@ def register_exports(gdb, written: Sequence[Path], site_id: str,
                         message="Env_FigureRegistry not found; exports not "
                                 "registered."))
         return
-    stamp = _dt.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-    fields = ["SiteID", "EventDate", "FigureSpecID", "ExportPath",
-              "ExportTimestamp", "Status"]
+    if not written:
+        return
+    event_dt = parse_event_date(event_date, qa)
+    stamp = _dt.datetime.now()
+    fields = ["SiteID", "EventDate", "FigureSpecID", "OutputFileName",
+              "LastExportDate", "ExportStatus"]
     with arcpy.da.InsertCursor(table, fields) as cur:
         for p in written:
-            cur.insertRow([site_id, event_date, figure_spec_id,
-                           str(p), stamp, "EXPORTED"])
+            cur.insertRow([site_id, event_dt, figure_spec_id,
+                           p.name, stamp, "EXPORTED"])
