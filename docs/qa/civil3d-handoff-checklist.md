@@ -151,13 +151,19 @@ Ground rules apply to every step:
    **BLOCKED (harness)**: that is a loading failure, not a product failure.
 2. Run **BuildCADExportPackage** with both layers, `cad_mapping.yaml`, CRS
    `EPSG:2256`, once as `DWG_R2018` and once as `DXF_R2018`, each into its own
-   empty folder.
+   empty folder. Select `fixture_points` first, then `fixture_lines`.
+   `mapping_report.csv` rows follow the selection order, so this order
+   reproduces the fixture copy's hash exactly. Another order is still valid
+   (see step 4).
 3. Before any viewer opens them, run `Get-FileHash -Algorithm SHA256` on both
    files. Save the output to `$Evidence\cad-hashes-before.txt`.
 4. **PASS** only if each folder has exactly one CAD file plus
    `projection_note.txt` and `mapping_report.csv`, and:
-   - `mapping_report.csv` is byte-identical (after LF normalization) to the
-     fixture copy;
+   - `mapping_report.csv`, after LF normalization, has a header line exactly
+     equal to the fixture copy's (`gis_layer,cad_layer,color,linetype`), and
+     its data rows equal the fixture copy's data rows **as a set**. Row order
+     follows layer selection order and is not a criterion. With the step-2
+     order, the LF-normalized hash also matches `expected.json`;
    - `projection_note.txt` matches the fixture copy on every line **except
      `Generated:`**. That line holds the export time (`datetime.now()` in
      `write_projection_note`), while the fixture is frozen at
