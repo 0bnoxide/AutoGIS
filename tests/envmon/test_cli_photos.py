@@ -232,7 +232,9 @@ def test_photos_commands_reject_duplicate_output_paths(
         "envmon", "photos", *args, "--harvest-dir", str(h)])
 
     assert res.exit_code != 0
-    assert "same output path" in res.output
+    # --report vs an output is caught first, by the shared check (#747).
+    assert ("same output path" in res.output
+            or "--report must not overwrite" in res.output)
     assert not out.exists()
 
 

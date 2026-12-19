@@ -243,6 +243,14 @@ def _input_error_message(exc) -> str:
     return " ".join(str(exc).split()) or type(exc).__name__
 
 
+def _strip_paste_quotes(arg):
+    """``'"C:\\x.csv"'`` -> ``'C:\\x.csv'``; a value with an interior quote is kept."""
+    if (isinstance(arg, str) and (inner := arg.strip('"')) != arg and inner
+            and '"' not in inner):
+        return inner
+    return arg
+
+
 class RecordingCommand(click.Command):
     """Leaf command that best-effort writes a RunRecord for every run."""
 
@@ -255,10 +263,7 @@ class RecordingCommand(click.Command):
         # ('"EditDate" > ...') pass through untouched. ponytail: a --where
         # that is nothing but one quoted field name would still be stripped;
         # that's not a meaningful clause, ceiling accepted.
-        args = [inner if (inner := a.strip('"')) != a and inner
-                and '"' not in inner else a
-                for a in args]
-        return super().parse_args(ctx, args)
+        return super().parse_args(ctx, [_strip_paste_quotes(a) for a in args])
 
     def invoke(self, ctx):
         # ponytail: `_dt` alias, not `datetime`. Under arcgispro-py3,
@@ -271,6 +276,7 @@ class RecordingCommand(click.Command):
         # code that ends up as `__main__` safe.
         started = _dt.now()
         try:
+            _reject_report_collision(ctx)  # before the command reads or writes (#747)
             rv = super().invoke(ctx)
         except BaseException as exc:
             self._record(ctx, started, exc)
@@ -453,6 +459,73 @@ def _stat_or_none(path, *, follow_symlinks=True):
         raise
 
 
+def _same_file(a, b) -> bool:
+    """True if paths ``a`` and ``b`` name one file, existing or not.
+
+    When both exist and the volume gives real file IDs, the IDs decide: hard
+    links and case-insensitive volumes match, case-sensitive folders don't.
+    Otherwise the names decide, with ``normcase`` (not ``casefold``): it folds
+    only what Windows folds, so ``Straße``/``Strasse`` stay different (#754).
+    Some Windows shares report inode 0 for every file, so 0 is not an ID.
+    ``realpath``, not ``resolve``: no RuntimeError on a symlink loop before
+    Python 3.13 (#741, #743). A stat error other than "missing" is raised.
+    """
+    sa, sb = _stat_or_none(Path(a)), _stat_or_none(Path(b))
+    if sa is not None and sb is not None and sa.st_ino and sb.st_ino:
+        return os.path.samestat(sa, sb)
+    return (os.path.normcase(os.path.realpath(a))
+            == os.path.normcase(os.path.realpath(b)))
+
+
+# Text options that take a file or something else (a layer name, a list), so
+# they aren't click.Path; any other text (--title) is never a file input.
+_FILE_TEXT_OPTIONS = frozenset({"boundary_fc", "sites", "events"})
+
+
+def _report_collision(command, params):
+    """The error for a ``--report`` that names the same file as another
+    option of ``command`` (click param name -> value), else None (#747).
+
+    The report is written last, so a collision would replace an input or an
+    output with the QA report -- and the run could still print PASS. This
+    compares every ``click.Path`` option (inputs, ``--out`` files,
+    ``--out-dir`` folders), a ``_FILE_TEXT_OPTIONS`` value that names an
+    existing file (``--boundary-fc a.shp``), and the run-history CSV the run
+    appends to.
+    """
+    report = params.get("report")
+    if not report:
+        return None
+    paths = []
+    for param in command.params:
+        value = params.get(param.name)
+        for path in value if isinstance(value, (list, tuple)) else (value,):
+            if param.name == "report" or not path:
+                continue
+            if isinstance(param.type, click.Path):
+                # an --out may not exist yet, so name the option
+                paths.append(("an input file" if param.type.exists
+                              else param.opts[0], path))
+            elif param.name in _FILE_TEXT_OPTIONS and os.path.isfile(path):
+                paths.append((param.opts[0], path))
+    history = os.environ.get("AUTOGIS_RUN_HISTORY", "")
+    if history.lower() != "off":
+        paths.append(("the run history", history or Path.cwd() / "run_history.csv"))
+    try:
+        for what, path in paths:
+            if _same_file(report, path):
+                return f"--report must not overwrite {what}: {path}"
+    except (OSError, ValueError) as exc:  # unreadable: can't prove it's safe
+        return f"cannot write {report}: {exc}"
+    return None
+
+
+def _reject_report_collision(ctx) -> None:
+    """Fail before the command reads or writes anything (#747)."""
+    if (error := _report_collision(ctx.command, ctx.params)) is not None:
+        raise click.ClickException(error)
+
+
 def _check_report_writable(report, inputs=()):
     """Fail before side effects if ``report`` can't be written; creates nothing.
 
@@ -473,16 +546,12 @@ def _check_report_writable(report, inputs=()):
     try:
         st = _stat_or_none(p)
         # lstat, not is_symlink: a broken NTFS junction isn't a symlink to
-        # Path.is_symlink() but still blocks the write. Checked before resolve,
-        # which raises on a loop before Python 3.13 (#743).
+        # Path.is_symlink() but still blocks the write (#743).
         if st is None and _stat_or_none(p, follow_symlinks=False) is not None:
             raise click.ClickException(  # writer opens the link itself
                 f"cannot write {p}: dangling or looping symlink or junction")
-        target = p.resolve(strict=False)
-        for src in map(Path, inputs):
-            if (str(target).casefold() == str(src.resolve(strict=False)).casefold()
-                    or (st is not None and (src_st := _stat_or_none(src)) is not None
-                        and os.path.samestat(st, src_st))):
+        for src in inputs:
+            if _same_file(p, src):
                 raise click.ClickException(
                     f"--report must not overwrite an input file: {src}")
         if st is not None:

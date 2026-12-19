@@ -1,0 +1,35 @@
+# ADR-0150: One --report collision check at the CLI seam
+
+**Status:** Proposed
+
+**Date:** 2026-12-19
+
+## Context
+94 CLI commands take `--report`, and the report is written last. Only a few checked that the path was not one of the command's own inputs or outputs (#661, #662, #614, #742). On the rest, a `--report` naming an input replaced it with the QA report and the run could still print `PASS` (#747: `export-civil3d --points pts.csv --report pts.csv`). Fixing each command in turn repeats the bug class in every new command. The shared comparison also used `str.casefold()`, which refused a different file (`Straße` vs `Strasse` on NTFS, case variants on POSIX) (#754).
+
+## Decision
+`RecordingCommand.invoke` calls `_reject_report_collision(ctx)` before the command body runs; the workflow executor (GUI, `run-recipe`) calls the same `_report_collision(command, values)` before it launches a step, because the child only sees the job-dir `qa.csv` and the user's `--report` is a copy made afterwards. Both refuse a `--report` that is the same file as:
+
+- any other `click.Path` option of the command: `Error: --report must not overwrite an input file: <path>` for an option that must exist (the wording the per-command guards already used), else `Error: --report must not overwrite <option>: <path>` (an `--out` that may not exist yet, an `--out-dir`);
+- a text option whose value is an existing file (`--boundary-fc a.shp`, `gen-map-series --sites list.txt`);
+- the run-history CSV the run appends to (`AUTOGIS_RUN_HISTORY`, default `./run_history.csv`), unless recording is `off`.
+
+The CLI exits 1 and the executor halts the step; nothing is read or written.
+
+"Same file" is `_same_file(a, b)`. When both paths exist and the volume gives real file IDs (inode not 0), `os.path.samestat` decides: hard links and case-insensitive volumes match, distinct files in a case-sensitive folder don't. Otherwise the names decide: equal `os.path.normcase(os.path.realpath(...))`. `normcase` folds only what Windows folds (#754); some Windows shares report inode 0 for every file, so 0 is not an ID; `realpath` does not raise on a symlink loop before Python 3.13 (#741, #743). A stat error other than "missing" fails closed (`cannot write <report>: <error>`). `_check_report_writable` uses the same helper for its `inputs`.
+
+The existing per-command guards stay: they also check writability, inputs that are not options (AGOL mart files), and files inside an output folder.
+
+## Consequences
+- Every current and future command with `--report` and a path option gets the check with no per-command list.
+- Files a command expands from a folder or manifest, and output names it derives (`download-dem` adds `.tif` and a `.json` sidecar), are not option values, so they are not compared (#766). A report written *inside* an `--out-dir` is likewise not compared with the files the command will create there; only commands with their own artifact guard (`export-wqx`, report packages) catch that.
+- On a case-insensitive macOS volume, two case variants of a path that exists for neither are not caught (`normcase` leaves case alone on POSIX; file IDs need both files).
+
+## Alternatives considered
+- Add `_check_report_writable(report, inputs=[...])` to each of the 81 unguarded commands: 81 hand-kept input lists that drift as options change.
+- Keep `casefold()`: refuses valid paths (#754).
+
+## Related decisions
+- [ADR-0054: CLI-seam run recording](0054-cli-seam-run-recording-recording-command.md)
+- [ADR-0141: One CLI error seam for bad-input errors](0141-cli-input-error-seam.md)
+- Issues #747, #754; follow-ups #765, #766
