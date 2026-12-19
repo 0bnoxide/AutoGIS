@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 from typing import List
 from .gdb_schema import AnalyticalResultRecord
+from ..common.config import screening_number
 from ..common.units import same_dimension, convert
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
 
@@ -55,6 +56,20 @@ def apply_screening_levels(
     Returns new AnalyticalResultRecord instances with updated screening fields.
     Records with no matching screening entry are returned unchanged.
     """
+    # Validate the whole file, including levels unmatched by this batch.
+    for analyte, matrices in screening_levels.items():
+        if not isinstance(matrices, dict):
+            continue
+        for matrix, entry in matrices.items():
+            level = entry.get("level") if isinstance(entry, dict) else None
+            if isinstance(level, str):
+                try:
+                    level = float(level)
+                except ValueError:
+                    continue  # Keep the invalid-entry warning below (#650).
+            if isinstance(level, (int, float)):
+                screening_number(level, f"Screening level for {analyte!r} in matrix {matrix!r}")
+
     updated = []
     changed = matched = 0
     for r in results:

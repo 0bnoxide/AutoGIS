@@ -18,6 +18,7 @@ harness ``config_loader`` was retired; this is the only ``load_config`` now).
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -404,6 +405,17 @@ def screening_for(screening_levels: dict, matrix: str,
     return (screening_levels.get(matrix, {}) or {}).get(canonical)
 
 
+def screening_number(value, context: str) -> float:
+    """Reject non-finite screening levels before comparisons or ratios."""
+    try:
+        level = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ConfigError(f"{context} is not a number ({value!r}).") from exc
+    if not math.isfinite(level):
+        raise ConfigError(f"{context} is not a finite number ({value!r}).")
+    return level
+
+
 def load_flat_screening_levels(path: Path) -> Dict[str, float]:
     """Load a ``--screening-levels``/``--sl-path`` YAML for the matrix-agnostic
     report commands, which expect a flat ``{AnalyteName: value}`` mapping.
@@ -446,12 +458,7 @@ def load_flat_screening_levels(path: Path) -> Dict[str, float]:
         for k, v in raw.items():
             if v is None:
                 continue
-            try:
-                out[str(k)] = float(v)
-            except (TypeError, ValueError) as exc:
-                raise ConfigError(
-                    f"{path}: screening level for {k!r} is not a number "
-                    f"({v!r}).") from exc
+            out[str(k)] = screening_number(v, f"{path}: screening level for {k!r}")
         return out
 
     flat: Dict[str, float] = {}
@@ -463,12 +470,8 @@ def load_flat_screening_levels(path: Path) -> Dict[str, float]:
             value = entry.get("value") if isinstance(entry, dict) else entry
             if value is None:
                 continue
-            try:
-                value = float(value)
-            except (TypeError, ValueError) as exc:
-                raise ConfigError(
-                    f"{path}: screening level for {analyte!r} in matrix "
-                    f"{matrix!r} is not a number ({value!r}).") from exc
+            value = screening_number(
+                value, f"{path}: screening level for {analyte!r} in matrix {matrix!r}")
             if analyte in flat and flat[analyte] != value:
                 raise ConfigError(
                     f"{path}: analyte {analyte!r} has conflicting screening "
