@@ -592,8 +592,9 @@ def generate_reg_tables_cmd(results_path, sl_path, gm_path, site_id,
     result = write_regulatory_workbook(rows, specs, Path(out), site_id=site_id,
                                         event_label=event_label, screening_levels=sl,
                                         qa=qa)
-    click.echo(f"Groups: {result.group_count}  Wells: {result.well_count}  "
-               f"Exceedances: {result.exceedance_count}  Output: {out}")
+    if result.workbook_path is not None:
+        click.echo(f"Groups: {result.group_count}  Wells: {result.well_count}  "
+                   f"Exceedances: {result.exceedance_count}  Output: {out}")
     _render_qa(result.qa, report, "warning")
 
 

@@ -12,7 +12,7 @@ from openpyxl.styles import Font, Alignment, PatternFill
 
 from ..common.config import ND_QUALIFIERS
 from .report_input import well_result_rows
-from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
+from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
 _FILL_EXCEED = PatternFill(fill_type="solid", fgColor="FF9999")
@@ -29,7 +29,7 @@ class RegulatoryTableSpec:
 
 @dataclass
 class RegulatoryTableResult:
-    workbook_path: Path
+    workbook_path: Optional[Path]  # None: refused, nothing written
     group_count: int
     well_count: int
     exceedance_count: int
@@ -82,11 +82,38 @@ def write_regulatory_workbook(
     sl = screening_levels or {}
 
     result_rows = well_result_rows(result_rows, qa)
+    # ADR-0149 (#710): each well's own latest event only; an analyte not
+    # tested then stays blank rather than borrowing an older result.
+    latest: dict[str, str] = {}
+    for r in result_rows:
+        loc = r.get("LocationID", "")
+        latest[loc] = max(latest.get(loc, ""), r.get("SampleDate", ""))
+    result_rows = [r for r in result_rows
+                   if r.get("SampleDate", "") == latest[r.get("LocationID", "")]]
     # Index: {(loc, analyte): row}
     data: dict[tuple, dict] = {}
+    candidates: dict[tuple, dict] = defaultdict(dict)
     for r in result_rows:
         key = (r.get("LocationID", ""), r.get("AnalyteName", ""))
         data[key] = r
+        val = r.get("ResultValue", "").strip()
+        num = optional_finite_float(val)
+        reading = (val if num is None else num, r.get("ResultQualifier", "").strip().upper())
+        candidates[key].setdefault(reading, []).append(r.get("SampleID", ""))
+    # ADR-0149: differing results (value or qualifier) for one well, analyte
+    # and latest date refuse the whole table; identical duplicates are fine.
+    conflicts = {k: v for k, v in candidates.items() if len(v) > 1}
+    for (loc, analyte), readings in sorted(conflicts.items()):
+        found = "; ".join(f"{', '.join(sorted(set(sids)))}: {val} {qual}".rstrip()
+                          for (val, qual), sids in sorted(readings.items(), key=str))
+        qa.add(QARecord(SEV_ERROR, "reg_table_conflicting_results",
+                        f"{loc} {analyte} on {latest[loc]} has conflicting "
+                        f"results ({found})", location_id=loc, analyte_name=analyte,
+                        recommended_action="Resolve the duplicate results in the "
+                                           "input; no workbook was written."))
+    if conflicts:
+        return RegulatoryTableResult(workbook_path=None, group_count=len(specs),
+                                     well_count=len(latest), exceedance_count=0, qa=qa)
 
     all_wells = sorted({r.get("LocationID", "") for r in result_rows})
     wb = openpyxl.Workbook()

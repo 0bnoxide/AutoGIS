@@ -3,9 +3,8 @@
 Synthetic data only. Used by `tests/envmon/test_report_latest_event.py`.
 
 - `results.csv`: wells MW-A and MW-B, each with two events on different dates.
-  This file covers only the decided rule.
-- `same_date.csv`: wells MW-C and MW-E, the same-date cases. **The owner
-  has not decided these yet** (see Open questions).
+- `same_date.csv`: wells MW-C and MW-E, the same-date conflict cases. The
+  table refuses them (see "Owner answers").
 - `screening.yaml`: Benzene 5, Toluene 1000, Xylenes 10000 ug/L.
 
 Every QC row (`-TB`, `-MB`, `-FD`) carries the value `777`, which no primary
@@ -45,35 +44,35 @@ Cell tokens are the ones the renderer writes: `—` means no row,
 | MW-B | Xylenes | — | — | — | — | Never tested |
 | | Exceedances | 1 | 1 | **0** | 0 | |
 
-### same_date.csv (OPEN: owner decision needed)
+### same_date.csv
 
 | Well | Analyte | Base, file order | Base, reversed | Rule 1 | Rule 2 | Same-date ambiguity |
 |---|---|---|---|---|---|---|
-| MW-C | Benzene | 7.0** (PM) | 3.0 (AM) | OPEN | OPEN | Two primary samples, MW-C-AM (3.0) and MW-C-PM (7.0), both on 2026-06-15 |
-| MW-C | Toluene | 20 (AM) | 50 (Q1) | 20 if "event" = date; OPEN if "event" = sample | 20 | Only MW-C-AM tested it on 06-15 |
+| MW-C | Benzene | 7.0** (PM) | 3.0 (AM) | REFUSE | (conflict) | Two primary samples, MW-C-AM (3.0) and MW-C-PM (7.0), both on 2026-06-15 |
+| MW-C | Toluene | 20 (AM) | 50 (Q1) | 20 (event = date; reported when nothing conflicts) | 20 | Only MW-C-AM tested it on 06-15 |
 | MW-C | Xylenes | 10 (Q1) | 10 (Q1) | — | 10 | Not tested on 06-15 |
-| MW-E | Benzene | 6.0** | 4.0 | OPEN | OPEN | Same sample MW-E-Q2 has two primary rows: 4.0 and 6.0 |
-| MW-E | Toluene | 2.0 | ND | OPEN | OPEN | Same sample, ND and 2.0 |
+| MW-E | Benzene | 6.0** | 4.0 | REFUSE | (conflict) | Same sample MW-E-Q2 has two primary rows: 4.0 and 6.0 |
+| MW-E | Toluene | 2.0 | ND | REFUSE | (conflict) | Same sample, ND and 2.0 |
 | MW-E | Xylenes | — | — | — | — | Never tested |
-| | Exceedances | 2 | 0 | OPEN | OPEN | |
+| | Exceedances | 2 | 0 | no workbook; exit 1 | n/a | |
 
 `build-max-result-dataset` and `build-compliance-table` give the same output in
 both row orders on both files. They aggregate (maximum and counts) over every
 primary row, so they do not pick one row and #710's rule does not apply to them.
 
-## Open questions (owner)
+## Owner answers (2026-12-18, recorded in ADR-0149)
 
-1. What is an "event": the `SampleDate`, or the `SampleID`? The answer decides
-   whether MW-C on 06-15 is one event or two.
-2. Tie-break when one well's latest date holds two events (MW-C). Every
-   candidate is OPEN:
-   - maximum value
-   - reject as a blocking error
-   - leave the cell blank and flag it
-   - prefer a detect over a non-detect
-   - SampleID order
-   - file order (current behavior)
-3. Two primary rows that conflict for one sample and analyte (MW-E). The same
-   candidates apply.
-4. Should identical duplicate rows (same value and qualifier) count as a
-   conflict? They give the same output whichever row is kept.
+1. An event is defined by the **sample date**. All primary rows on a well's
+   latest `SampleDate` form one event, so MW-C-AM and MW-C-PM merge.
+2. Different values on that date: **the whole table is refused.** The
+   command raises a blocking `reg_table_conflicting_results` error, exits 1
+   and writes no workbook. Every conflict is listed.
+3. Two different values within one sample: handled **the same as the
+   same-date case** (MW-E).
+4. Identical duplicate rows (same value and same qualifier) are **not a
+   conflict**. A difference in qualifier alone (3.0 vs 3.0 J, or ND vs a
+   detect) is a conflict.
+
+`test_samples_on_one_date_form_one_event` uses a variant without the
+conflicting Benzene rows. It shows that MW-C Toluene 20 is reported and that
+Q1 Xylenes is not.
