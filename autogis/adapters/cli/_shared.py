@@ -252,6 +252,7 @@ class RecordingCommand(click.Command):
         # code that ends up as `__main__` safe.
         started = _dt.now()
         try:
+            _reject_report_collision(ctx)  # before the command reads or writes (#747)
             rv = super().invoke(ctx)
         except BaseException as exc:
             self._record(ctx, started, exc)
@@ -434,6 +435,49 @@ def _stat_or_none(path, *, follow_symlinks=True):
         raise
 
 
+def _same_file(a, b) -> bool:
+    """True if paths ``a`` and ``b`` name one file, existing or not.
+
+    ``normcase`` (not ``casefold``) matches only what the OS folds: case on
+    Windows, nothing on POSIX, so ``Straße``/``Strasse`` or ``Data``/``data``
+    on a case-sensitive volume stay different files (#754). ``samefile``
+    catches hard links and case-insensitive POSIX volumes once both exist.
+    ``realpath``, not ``resolve``: it doesn't raise on a symlink loop before
+    Python 3.13 (#741, #743).
+    """
+    try:
+        if (os.path.normcase(os.path.realpath(a))
+                == os.path.normcase(os.path.realpath(b))):
+            return True
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):  # missing, unreadable or a NUL: not provably one file
+        return False
+
+
+def _reject_report_collision(ctx) -> None:
+    """Fail before the command runs if ``--report`` names the same file as
+    any other path option of that command (#747).
+
+    The report is written last, so a collision would replace an input or an
+    output with the QA report -- and the run could still print PASS. Every
+    path option is a ``click.Path``, so this covers inputs, ``--out`` files
+    and ``--out-dir`` folders of every command without a per-command list.
+    """
+    report = ctx.params.get("report")
+    if not report:
+        return
+    for param in ctx.command.params:
+        if param.name == "report" or not isinstance(param.type, click.Path):
+            continue
+        value = ctx.params.get(param.name)
+        for path in value if isinstance(value, (list, tuple)) else (value,):
+            if path and _same_file(report, path):
+                what = ("an input file" if param.type.exists
+                        else param.opts[0])  # an --out may not exist yet
+                raise click.ClickException(
+                    f"--report must not overwrite {what}: {path}")
+
+
 def _check_report_writable(report, inputs=()):
     """Fail before side effects if ``report`` can't be written; creates nothing.
 
@@ -452,12 +496,9 @@ def _check_report_writable(report, inputs=()):
         raise click.ClickException(
             f"cannot write {p}: {bad!r} is not a valid Windows file name")
     try:
-        target = p.resolve(strict=False)
         st = _stat_or_none(p)
-        for src in map(Path, inputs):
-            if (str(target).casefold() == str(src.resolve(strict=False)).casefold()
-                    or (st is not None and (src_st := _stat_or_none(src)) is not None
-                        and os.path.samestat(st, src_st))):
+        for src in inputs:
+            if _same_file(p, src):
                 raise click.ClickException(
                     f"--report must not overwrite an input file: {src}")
         # lstat, not is_symlink: a broken NTFS junction isn't a symlink to
