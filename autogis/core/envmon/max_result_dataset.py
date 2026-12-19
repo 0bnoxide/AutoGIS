@@ -9,7 +9,7 @@ from typing import Optional
 from ..common.config import ND_QUALIFIERS
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
-from .report_input import normalize_report_rows, validate_iso_date
+from .report_input import well_result_rows, validate_iso_date
 
 
 @dataclass
@@ -49,7 +49,7 @@ def build_max_result_dataset(
     validate_iso_date(date_to, "date_to")
 
     # Filters
-    rows = normalize_report_rows(result_rows, qa)
+    rows = well_result_rows(result_rows, qa)
     if analytes:
         rows = [r for r in rows if r.get("AnalyteName") in analytes]
     if wells:

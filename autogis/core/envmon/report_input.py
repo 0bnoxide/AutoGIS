@@ -22,6 +22,7 @@ from datetime import date
 from typing import Dict, List, Optional, Sequence
 
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
+from .sample_id import PRIMARY, report_sample_type
 
 #: Report-family column name -> canonical ``AnalyticalResultRecord`` field.
 #: The report vocabulary stays the one the builders read, so this is a
@@ -87,6 +88,20 @@ def normalize_report_rows(rows: Sequence[dict],
                    "every result will read as an unparseable nondetect. "
                    "Check that this CSV is an analytical-results export.")
     return out
+
+
+def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None) -> List[dict]:
+    """Keep QC available to the QC summary and raw exports, out of well reports."""
+    results = []
+    rows = normalize_report_rows(rows, qa)
+    for row in rows:
+        if row.get("QCType"):
+            continue
+        if report_sample_type(row.get("SampleID"), row.get("SampleType"), metadata=row) == PRIMARY:
+            results.append(row)
+    if rows and not results and qa is not None:
+        qa.add(SEV_WARNING, "no_well_results", "All result rows were QC samples.")
+    return results
 
 
 def validate_iso_date(value: Optional[str], option: str) -> Optional[str]:

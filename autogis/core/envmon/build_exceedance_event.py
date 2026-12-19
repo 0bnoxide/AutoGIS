@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import normalize_report_rows, validate_iso_date
+from .report_input import well_result_rows, validate_iso_date
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
@@ -99,7 +99,7 @@ def build_exceedance_event(
         raise ValueError(f"Unsupported rule {rule!r}; "
                          f"expected one of {SUPPORTED_RULES}")
 
-    rows = normalize_report_rows(result_rows, qa)
+    rows = well_result_rows(result_rows, qa)
     if rule == "specific_event_date":
         if not event_date:
             raise ValueError("specific_event_date requires event_date")

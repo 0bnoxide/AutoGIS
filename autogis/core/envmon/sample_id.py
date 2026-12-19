@@ -20,7 +20,7 @@ from typing import Optional, Union
 LIFECYCLE_FORMAT = "{location}-{YYYYMMDD}-{matrix}[-{qc}]"
 
 #: suffix -> qc_type. Keys stay lowercase and dash-prefixed because
-#: qc_sample_summary._infer_qc_type matches them against lowercased IDs.
+#: report_sample_type matches them against lowercased IDs.
 QC_SUFFIXES = {
     "-mb": "method_blank", "-fb": "field_blank", "-tb": "trip_blank",
     "-ms": "matrix_spike", "-msd": "matrix_spike_duplicate",
@@ -32,6 +32,41 @@ QC_SUFFIXES = {
 #: qc_class() value for an ID that parses as a lifecycle identity with no QC
 #: suffix. Distinct from None, which means "carries no QC signal at all".
 PRIMARY = "primary"
+
+QC_TYPES = (
+    "method_blank", "field_blank", "trip_blank",
+    "matrix_spike", "matrix_spike_duplicate",
+    "lab_duplicate", "field_duplicate",
+    PRIMARY,
+)
+
+_QC_TYPE_SET = frozenset(QC_TYPES)
+
+
+def report_sample_type(sample_id: str, declared_type: str, *,
+                       metadata: Optional[dict] = None) -> str:
+    """Use the QC summary's declared-type and suffix rules for report rows."""
+    declared = str(declared_type or "").strip().lower()
+    if declared in _QC_TYPE_SET and declared != PRIMARY:
+        return declared
+    sid = str(sample_id or "").strip().lower()
+    if declared != PRIMARY:
+        for suffix in sorted(QC_SUFFIXES, key=len, reverse=True):
+            if sid.endswith(suffix):
+                return QC_SUFFIXES[suffix]
+    # A real well name (e.g. MW-DEEP) can contain a lab duplicate marker.
+    if metadata:
+        flags = {str(metadata.get(k, "")).strip().lower()
+                 for k in ("IsDuplicate", "IsFieldDuplicate")}
+        if flags & {"1", "true"} or str(metadata.get("ParentSampleID") or "").strip():
+            return "field_duplicate"
+        if flags & {"0", "false"}:
+            return PRIMARY
+    if declared == PRIMARY:
+        return PRIMARY
+    # Retain legacy report rows without a QC signal, including blank IDs.
+    return qc_class(sid) or PRIMARY
+
 
 #: Fallback duplicate markers, used only when a parser profile declares no
 #: ``duplicate_markers`` of its own (the shipped profiles declare

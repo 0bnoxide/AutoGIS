@@ -18,6 +18,7 @@ harness ``config_loader`` was retired; this is the only ``load_config`` now).
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -404,6 +405,34 @@ def screening_for(screening_levels: dict, matrix: str,
     return (screening_levels.get(matrix, {}) or {}).get(canonical)
 
 
+def validate_screening_numbers(levels: dict, *, path=None) -> None:
+    """Check raw thresholds before either YAML layout is flattened or transposed."""
+    def check(key, value):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return  # Existing shape checks handle non-numbers (#650).
+        except OverflowError:
+            number = math.inf
+        if not math.isfinite(number):
+            prefix = f"{path}: " if path is not None else ""
+            raise ConfigError(
+                f"{prefix}screening level for {key} is not a finite number ({value!r}).")
+
+    for outer, entries in levels.items():
+        if not isinstance(entries, dict):
+            check(repr(outer), entries)
+            continue
+        for inner, entry in entries.items():
+            key = f"{outer!r}/{inner!r}"
+            if isinstance(entry, dict):
+                for field in ("value", "level"):
+                    if field in entry:
+                        check(key, entry[field])
+            else:
+                check(key, entry)
+
+
 def load_flat_screening_levels(path: Path) -> Dict[str, float]:
     """Load a ``--screening-levels``/``--sl-path`` YAML for the matrix-agnostic
     report commands, which expect a flat ``{AnalyteName: value}`` mapping.
@@ -427,6 +456,7 @@ def load_flat_screening_levels(path: Path) -> Dict[str, float]:
     (``Benzene:``) and an empty matrix (``SO:``) stay legal in either shape.
     """
     raw = load_screening_levels(path)
+    validate_screening_numbers(raw, path=path)
     if not raw:
         return {}
 
