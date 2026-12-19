@@ -236,7 +236,24 @@ Two separate records — easy to conflate, keep both:
   `git -C C:/…` form always resolves. The hook also emits a **soft, non-blocking
   warning** on an in-repo write when another live session shares this main tree
   and the write targets it — a re-nudge to isolate (it never blocks).
-- **Worktrees live under `.claude/worktrees/`** (gitignored), not the
+- **On Greg's PC, scratch worktrees live under
+  `D:\dev\scratch-worktrees\autogis\<task>\`.** Create each with the launcher,
+  which makes a registered, detached worktree:
+
+  ```powershell
+  & 'D:\dev\scratch-worktrees\New-ScratchWorktree.ps1' `
+      -Repo <main checkout> -Project autogis -Task <task> -StartRef origin/main
+  ```
+
+  Check out a feature branch in it before writing. Keep the task's evidence and
+  replay output inside its task folder, never in `C:\Users\ichbi\dev`. Once the
+  work is merged, remove it with `git worktree remove` (junction rule below).
+  Cleanup reports and recovery archives go in `D:\dev\housekeeping\`. The hook
+  and claim registry resolve worktrees via `git rev-parse --git-common-dir`, so
+  D: worktrees share the main tree's claims; after moving into one mid-session,
+  run `resync` (below).
+- **Elsewhere (no launcher, e.g. cloud), worktrees live under
+  `.claude/worktrees/`** (gitignored), not the
   `superpowers:using-git-worktrees` default `.worktrees/`. Prefer the native
   `EnterWorktree` tool (Step 1a); if you ever fall back to `git worktree add`,
   target `.claude/worktrees/<branch>`.
