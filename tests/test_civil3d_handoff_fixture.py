@@ -59,6 +59,8 @@ def test_tin_landxml():
     assert meta.crs == (crs["name"],)
     assert (meta.linear_unit, meta.elevation_unit) == (crs["linear_unit"], crs["elevation_unit"])
     assert meta.surface_names == (exp["surface_name"],)
+    definitions = ET.parse(FIX / exp["file"]).getroot().findall(".//{*}Surface/{*}Definition")
+    assert [d.get("surfType") for d in definitions] == [exp["surf_type"]]
     surface = parse_landxml_surface(FIX / exp["file"])
     assert (len(surface.points), len(surface.faces)) == (exp["points"], exp["faces"])
     # The TIN reuses the CgPoints locations: same 9 vertices, deduplicated.
@@ -95,8 +97,9 @@ def test_extent_matches_every_geometry_file():
         pts = [c for f in json.loads((FIX / name).read_text(encoding="utf-8"))["features"]
                for c in coords(f["geometry"])]
         n, e = zip(*pts)
-        assert {"northing_min": min(n), "northing_max": max(n),
-                "easting_min": min(e), "easting_max": max(e)} == xy, name
+        actual = {"northing_min": min(n), "northing_max": max(n),
+                  "easting_min": min(e), "easting_max": max(e)}
+        assert actual == xy, name
 
 
 def test_cad_sources_and_mapping():

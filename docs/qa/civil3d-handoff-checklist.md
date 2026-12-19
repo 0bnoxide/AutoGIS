@@ -87,8 +87,10 @@ Ground rules apply to every step:
 1. Confirm Civil 3D starts with a usable license. Record the product name and
    version from Help > About. If the license is expired (as on 2026-09-20),
    stop: the result is **BLOCKED**, not FAIL.
-2. Copy the fixture directory into `$Evidence\fixture\`. Check that every
-   file's LF-normalized hash matches `expected.json`. Pass only if all match.
+2. Copy the fixture directory into `$Evidence\fixture\`. For each file listed
+   in `expected.json` -> `sha256_lf_normalized` (every file except
+   `expected.json` itself), check that its LF-normalized hash matches.
+   Pass only if all listed files match.
 
 ### N1. CgPoints import and EPSG:2256 (gate 542-1)
 
@@ -153,8 +155,14 @@ Ground rules apply to every step:
 3. Before any viewer opens them, run `Get-FileHash -Algorithm SHA256` on both
    files. Save the output to `$Evidence\cad-hashes-before.txt`.
 4. **PASS** only if each folder has exactly one CAD file plus
-   `projection_note.txt` and a `mapping_report.csv` byte-identical (after LF
-   normalization) to the fixture copy.
+   `projection_note.txt` and `mapping_report.csv`, and:
+   - `mapping_report.csv` is byte-identical (after LF normalization) to the
+     fixture copy;
+   - `projection_note.txt` matches the fixture copy on every line **except
+     `Generated:`**. That line holds the export time (`datetime.now()` in
+     `write_projection_note`), while the fixture is frozen at
+     `2026-01-01T00:00:00`, so ignore it. The `Coordinate system: EPSG:2256`
+     line must match.
 
 ### N3. DWG in the native viewer (gate 542-2)
 
