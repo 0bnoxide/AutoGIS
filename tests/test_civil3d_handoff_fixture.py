@@ -63,6 +63,9 @@ def test_tin_landxml():
     assert [d.get("surfType") for d in definitions] == [exp["surf_type"]]
     surface = parse_landxml_surface(FIX / exp["file"])
     assert (len(surface.points), len(surface.faces)) == (exp["points"], exp["faces"])
+    faces = [list(f) for f in surface.faces]
+    assert faces == exp["face_triples"]
+    assert len({frozenset(f) for f in faces}) == len(faces), "duplicate TIN face"
     # The TIN reuses the CgPoints locations: same 9 vertices, deduplicated.
     with open(FIX / "points.csv", newline="", encoding="utf-8") as fh:
         source = {(float(r["y"]), float(r["x"]), float(r["z"])) for r in csv.DictReader(fh)}
