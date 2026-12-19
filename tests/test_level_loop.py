@@ -2,6 +2,10 @@
 import math
 from datetime import date
 
+import pytest
+
+from autogis.core.common.tabular import InputError
+
 from autogis.core.common.qa import QACollector
 from autogis.core.common.schema.survey import LevelLoopObservation, LevelLoopRun
 from autogis.core.envmon.level_loop import (
@@ -203,3 +207,16 @@ def test_select_elevations_empty_observations():
     plan = select_elevations_for_update(run, [], well_ids={"MW-1"})
     assert plan.updates == {}
     assert plan.skipped == []
+
+
+@pytest.mark.parametrize("known,tolerance,bs", [
+    (math.nan, None, 1), (1, math.inf, 1), (1e308, None, 1e308),
+])
+def test_reject_nonfinite_loop_before_completion(known, tolerance, bs):
+    qa = QACollector()
+    with pytest.raises(InputError, match="finite"):
+        process_level_loop(
+            [_obs(1, "BM", bs=bs)], run_id="L1", site_id="S",
+            survey_date=date(2026, 4, 1), benchmark_id="BM",
+            known_elevation=known, tolerance=tolerance, qa=qa)
+    assert not any(r.category == "level_loop_complete" for r in qa.records)
