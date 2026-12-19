@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import List, Optional, Tuple
 
+from ..common.tabular import InputError
 from ..common.schema.survey import (
     ElevationHistory, LevelLoopObservation, LevelLoopRun)
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING, SEV_ERROR
@@ -35,6 +36,11 @@ def process_level_loop(
     See ADR-0026 for locked design decisions (HI rules, equal-per-setup
     adjustment, QA flag set).
     """
+    if not math.isfinite(known_elevation):
+        raise InputError("Known elevation must be finite")
+    if tolerance is not None and not math.isfinite(tolerance):
+        raise InputError("Closure tolerance must be finite")
+
     # 1. Validate readings: flag negative values.
     for obs in observations:
         for reading_name, reading_val in (
@@ -139,6 +145,8 @@ def process_level_loop(
         misclosure = None
     else:
         misclosure = (closing_elev - known_elevation)  # type: ignore[operator]
+        if not math.isfinite(misclosure):
+            raise InputError("Level loop misclosure must be finite")
 
     # 4. Default tolerance: 0.05 * sqrt(n_setups).
     if tolerance is None:
@@ -179,6 +187,10 @@ def process_level_loop(
                 if row.elevation is not None:
                     row.elevation = row.elevation + active_correction
         adjusted = True
+
+    for row in out_rows:
+        if any(x is not None and not math.isfinite(x) for x in (row.hi, row.elevation)):
+            raise InputError(f"Non-finite level at setup={row.setup_id} point={row.point_id}")
 
     # 7. Info complete record.
     misc_str = f"{misclosure:.6f}" if misclosure is not None else "N/A"

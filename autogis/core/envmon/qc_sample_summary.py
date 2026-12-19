@@ -12,16 +12,7 @@ from ..common.config import ND_QUALIFIERS
 from .report_input import normalize_report_rows
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
-from .sample_id import QC_SUFFIXES as _SUFFIX_MAP
-
-QC_TYPES = (
-    "method_blank", "field_blank", "trip_blank",
-    "matrix_spike", "matrix_spike_duplicate",
-    "lab_duplicate", "field_duplicate",
-    "primary",
-)
-
-_QC_TYPE_SET = frozenset(QC_TYPES)
+from .sample_id import QC_TYPES, report_sample_type as _infer_qc_type
 
 _FILL_FAIL = PatternFill(fill_type="solid", fgColor="FF9999")
 _FILL_WARN = PatternFill(fill_type="solid", fgColor="FFFF99")
@@ -51,16 +42,6 @@ class QCSummaryResult:
     qa: QACollector
 
 
-def _infer_qc_type(sample_id: str, declared_type: str) -> str:
-    if declared_type and declared_type.lower() in _QC_TYPE_SET:
-        return declared_type.lower()
-    sid_lower = sample_id.lower()
-    for suffix, qtype in sorted(_SUFFIX_MAP.items(), key=lambda x: -len(x[0])):
-        if sid_lower.endswith(suffix):
-            return qtype
-    return "primary"
-
-
 def compute_rpd(val1: float, val2: float) -> Optional[float]:
     """Relative percent difference, or None when the pair mean is zero.
 
@@ -84,7 +65,7 @@ def classify_qc_rows(
     for r in normalize_report_rows(result_rows):
         sid = r.get(sample_id_field, "")
         declared = r.get(qc_type_field, "")
-        qc_type = _infer_qc_type(sid, declared)
+        qc_type = _infer_qc_type(sid, declared, metadata=r)
         if qc_type == "primary":
             continue
         qual = r.get("ResultQualifier", "").upper().strip()

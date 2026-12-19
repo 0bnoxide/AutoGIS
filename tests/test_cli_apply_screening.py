@@ -1,5 +1,6 @@
 """CLI tests for apply-screening."""
 import csv
+import pytest
 import yaml
 from click.testing import CliRunner
 from pathlib import Path
@@ -132,3 +133,42 @@ def test_unwrapped_canonical_screening_file_flags_exceedance(tmp_path):
     assert r.exit_code == 0, r.output
     with open(out, encoding="utf-8") as fh:
         assert next(csv.DictReader(fh))["ExceedsScreeningLevel"] == "1"
+
+
+@pytest.mark.parametrize("body", [
+    "Benzene: {GW: {unit: ug/L, level: .nan}}",
+    "screening_levels: {GW: {Benzene: .nan}}",
+    "Benzene: {GW: .inf}",
+    "Benzene: {GW: {level: .nan}}\nGW: {X: {value: 5}}",
+    "GW: {Benzene: {units: ug/L, value: .inf}}",
+    "screening_levels: {GW: {Benzene: {value: -.inf}}}",
+    "Other: {GW: {level: 5}, SOIL: {level: .nan}}",
+    "Benzene: {GW: {level: 'NaN'}}",
+    "Benzene: {GW: {level: '1e999'}}",
+])
+def test_nonfinite_screening_rejected_before_apply(tmp_path, body):
+    src, levels, out = tmp_path / "in.csv", tmp_path / "sl.yaml", tmp_path / "out.csv"
+    _write_csv(src, [_result_row()])
+    levels.write_text(body, encoding="utf-8")
+    out.write_bytes(b"prior")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "apply-screening", "--results-csv", str(src),
+        "--screening", str(levels), "--output", str(out)])
+    assert result.exit_code == 1, result.output
+    assert ("Other" if "Other" in body else "Benzene") in result.output
+    assert "finite" in result.output and "Traceback" not in result.output
+    assert out.read_bytes() == b"prior"
+
+
+@pytest.mark.parametrize("body", ["Benzene: .nan", "Benzene: {GW: {level: .inf}}"])
+def test_nonfinite_report_level_preserves_existing_output(tmp_path, body):
+    src = Path(__file__).parent / "fixtures" / "report_golden" / "results.csv"
+    levels, out = tmp_path / "sl.yaml", tmp_path / "out.csv"
+    levels.write_text(body, encoding="utf-8")
+    out.write_bytes(b"prior")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "build-max-result-dataset", "--results", str(src),
+        "--screening-levels", str(levels), "--out", str(out)])
+    assert result.exit_code == 1, result.output
+    assert "Benzene" in result.output and "finite" in result.output
+    assert out.read_bytes() == b"prior"
