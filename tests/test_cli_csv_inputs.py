@@ -641,6 +641,20 @@ def test_windows_1252_report_input_is_read_with_a_warning(tmp_path, argv):
     assert "input_encoding" in result.output, result.output
 
 
+def test_nonfinite_extended_first_point_cannot_turn_precision_into_elevation(tmp_path):
+    survey = tmp_path / "extended.csv"
+    survey.write_text(
+        "PointID,nan,inf,-inf,Northing,Easting,Elevation_ft,PDOP,Satellites,FixType,CollectedAt\n"
+        "MW-1,500010,2000010,11,4,0.01,0.02,2,9,RTK_FIXED,2026\n", encoding="utf-8")
+    wells = tmp_path / "wells.csv"
+    wells.write_text("LocationID\nMW-1\n", encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "survey-to-well-elevation", str(survey), "--site", "S",
+        "--wells-csv", str(wells)])
+    assert result.exit_code == 1 and "row 1: Coord1" in result.output
+    assert "Updates:" not in result.output
+
+
 def test_all_invalid_rtk_points_are_identified_before_writing(tmp_path):
     survey = tmp_path / "rtk.csv"
     survey.write_text(_RTK_HEADER + _RTK_BAD + "MW-3,1,2,inf,MW\n", encoding="utf-8")

@@ -42,9 +42,10 @@ class RTKColumnMap:
 
 ### 2. `RTKPoint` — pure-Python domain object
 
-A simple dataclass with typed fields.  Rows where any of Northing/Easting/
-Elevation_ft cannot be parsed to float are silently skipped (bad GPS lock
-produces empty cells, not sentinel values).
+A simple dataclass with typed fields. The original silent skip for invalid
+coordinates was superseded by [ADR-0049](0049-headerless-rtk-survey-format-detection.md)
+for #714. Headered surveys now identify rejected points and fail when no
+valid points remain.
 
 ### 3. `parse_rtk_csv` — stdlib only
 
