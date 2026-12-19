@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import (
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -28,13 +29,14 @@ _LOCAL_PYTHON_REQUIRED = (
     "LOCAL (arcpy) tool: set the arcgispro-py3 python.exe above to run it.")
 
 
-class WorkflowPanel(QWidget):
+class WorkflowPanel(QFrame):
     """Owns the workflow being built: ``steps`` (edited in place) and
-    ``workflow_name``. The window supplies ``is_busy`` (a run is active),
+    ``workflow_name``. The window supplies the Add controls for the header,
+    ``is_busy`` (a run is active),
     ``set_status`` (the results status line), ``local_python`` (its current
     value) and ``on_run`` (the Run workflow button)."""
 
-    def __init__(self, *, is_busy, set_status, local_python, on_run,
+    def __init__(self, *, add_row, is_busy, set_status, local_python, on_run,
                  parent=None):
         super().__init__(parent)
         self._is_busy = is_busy
@@ -55,6 +57,8 @@ class WorkflowPanel(QWidget):
         self.empty_label.setObjectName("statusLabel")
         header_row.addWidget(self.empty_label)
         header_row.addStretch()
+        header_row.addLayout(add_row)
+        header_row.addSpacing(18)
         self.load_button = QPushButton("Load recipe…")
         self.load_button.clicked.connect(self.load_recipe)
         self.save_button = QPushButton("Save recipe…")

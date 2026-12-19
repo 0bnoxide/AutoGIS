@@ -141,7 +141,6 @@ class MainWindow(QMainWindow):
 
         command_title = QLabel("COMMAND")
         command_title.setObjectName("sectionTitle")
-        outer.addWidget(command_title)
         self._command_box = QComboBox()
         # G5 (D6): commands under domain headings from the tool table, with
         # the tool's name and description as the tooltip. A heading row has
@@ -179,8 +178,10 @@ class MainWindow(QMainWindow):
         completer.setCompletionMode(QCompleter.PopupCompletion)
         self._command_box.setCompleter(completer)
         self._command_box.currentTextChanged.connect(self._rebuild_form)
-        outer.addWidget(QLabel("Command:"))
-        outer.addWidget(self._command_box)
+        command_row = QHBoxLayout()
+        command_row.addWidget(command_title)
+        command_row.addWidget(self._command_box, 1)
+        outer.addLayout(command_row)
 
         # G7: the form, the workflow panel and the results share one vertical
         # splitter, form first. The form gets the room; the workflow panel
@@ -232,8 +233,6 @@ class MainWindow(QMainWindow):
         self._pause_on_warning = QCheckBox("pause on warning")
         add_row.addWidget(self._add_button)
         add_row.addWidget(self._pause_on_warning)
-        add_row.addStretch()
-        form_area_layout.addLayout(add_row)
 
         results_container = ResultsPanel()
         self._results = results_container
@@ -242,6 +241,7 @@ class MainWindow(QMainWindow):
         self._output = results_container.output
 
         steps_container = WorkflowPanel(
+            add_row=add_row,
             is_busy=lambda: self._runner is not None,
             set_status=self._status.setText,
             local_python=lambda: self._local_python,
@@ -272,7 +272,7 @@ class MainWindow(QMainWindow):
         splitter.addWidget(lower)
         splitter.setStretchFactor(0, 3)
         splitter.setStretchFactor(1, 2)
-        splitter.setSizes([420, 300])
+        splitter.setSizes([450, 300])
         self._splitter = splitter
         outer.addWidget(splitter, 1)
 
