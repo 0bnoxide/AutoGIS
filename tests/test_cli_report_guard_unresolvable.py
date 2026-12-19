@@ -60,6 +60,30 @@ def test_photos_output_guard_unresolvable_path(tmp_path, loop_resolve):
     _assert_clean_error(result)
 
 
+def test_export_wqx_out_dir_unresolvable_path(tmp_path, loop_resolve):
+    # The report passes _check_report_writable; resolving --out-dir is what raises.
+    results, locs = tmp_path / "r.csv", tmp_path / "l.csv"
+    results.write_text("", encoding="utf-8")
+    locs.write_text("", encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "export-wqx", "--results", str(results), "--locations",
+        str(locs), "--out-dir", str(tmp_path / LOOP),
+        "--report", str(tmp_path / "r.md")])
+    _assert_clean_error(result)
+    assert "Error: cannot resolve: " in result.output, result.output
+    assert not (tmp_path / LOOP).exists() and not (tmp_path / "r.md").exists()
+
+
+def test_photos_out_unresolvable_path(tmp_path, loop_resolve):
+    (tmp_path / "manifest.json").write_text(json.dumps([]), encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "photos", "points", "--harvest-dir", str(tmp_path),
+        "--out-csv", str(tmp_path / LOOP), "--report", str(tmp_path / "r.md")])
+    _assert_clean_error(result)
+    assert "Error: cannot resolve: " in result.output, result.output
+    assert not (tmp_path / LOOP).exists() and not (tmp_path / "r.md").exists()
+
+
 def test_download_msl_dem_report_guard_unresolvable_path(tmp_path, loop_resolve):
     # _reject_msl_report_collision: its call site already maps RuntimeError.
     result = CliRunner().invoke(autogis, [
