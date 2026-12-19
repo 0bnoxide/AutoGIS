@@ -18,6 +18,7 @@ from autogis.adapters.cli._shared import (
     _read_yaml,
     _reject_report_path_in_artifact,
     _render_qa,
+    _resolve_or_fail,
     envmon,
     qa_report_options,
 )
@@ -875,15 +876,15 @@ def _reject_harvest_input_overwrite(harvest_dir, *out_paths):
     """Refuse an output path that resolves onto any harvested input."""
     from autogis.core.envmon.photo_metadata import load_harvest_input_paths
 
-    root = Path(harvest_dir).resolve(strict=False)
-    manifest_paths = tuple((root / n).resolve(strict=False)
+    root = _resolve_or_fail(harvest_dir)
+    manifest_paths = tuple(_resolve_or_fail(root / n)
                            for n in ("manifest.json", "manifest.csv"))
     def identity(value):
         return str(value).replace("\\", "/").casefold()
 
     input_paths = manifest_paths + load_harvest_input_paths(root)
     inputs = {identity(p) for p in input_paths}
-    outputs = [(p, Path(p), identity(Path(p).resolve(strict=False)))
+    outputs = [(p, Path(p), identity(_resolve_or_fail(p)))
                for p in out_paths if p]
     if len({key for _, _, key in outputs}) != len(outputs):
         raise click.ClickException(

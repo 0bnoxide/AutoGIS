@@ -76,14 +76,23 @@ def connection_profile_option(func):
     )(func)
 
 
+def _resolve_or_fail(path) -> Path:
+    """``Path.resolve``, but a symlink loop is a clean CLI error: before
+    Python 3.13 ``resolve`` raises RuntimeError on one (#743)."""
+    try:
+        return Path(path).resolve(strict=False)
+    except RuntimeError as exc:
+        raise click.ClickException(f"cannot resolve {path}: {exc}") from None
+
+
 def _reject_report_path_in_artifact(report, artifact_dir) -> None:
     """Reject QA report paths that alias files inside an artifact directory."""
     if not report:
         return
     from autogis.core.envmon.report_figure_package import _is_link_or_reparse
 
-    artifact_path = Path(artifact_dir).resolve(strict=False)
-    report_path = Path(report).resolve(strict=False)
+    artifact_path = _resolve_or_fail(artifact_dir)
+    report_path = _resolve_or_fail(report)
     if ":" in report_path.name:
         raise click.ClickException(
             "--report must not name an alternate data stream")

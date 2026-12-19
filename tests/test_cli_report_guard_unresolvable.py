@@ -1,0 +1,79 @@
+"""Report/output guards fail cleanly on a path ``Path.resolve`` cannot resolve (#743).
+
+Before Python 3.13 ``Path.resolve`` raises ``RuntimeError`` on a symlink loop.
+The dev venv is newer, so these tests make ``resolve`` raise the same way for
+one path name and run on every Python version.
+"""
+import json
+import os
+import pathlib
+
+import pytest
+from click.testing import CliRunner
+
+from autogis.adapters.cli import autogis
+
+LOOP = "q1"
+
+
+@pytest.fixture
+def loop_resolve(monkeypatch):
+    real = pathlib.Path.resolve
+
+    def resolve(self, strict=False):
+        if self.name == LOOP:
+            raise RuntimeError(f"Symlink loop from {str(self)!r}")
+        return real(self, strict=strict)
+
+    monkeypatch.setattr(pathlib.Path, "resolve", resolve)
+
+
+def _assert_clean_error(result):
+    assert isinstance(result.exception, SystemExit), repr(result.exception)
+    assert result.exit_code != 0, result.output
+    assert "Traceback" not in result.output
+    assert "Error:" in result.output, result.output
+
+
+def _wqx(tmp_path, report):
+    results, locs = tmp_path / "r.csv", tmp_path / "l.csv"
+    results.write_text("", encoding="utf-8")
+    locs.write_text("", encoding="utf-8")
+    return CliRunner().invoke(autogis, [
+        "envmon", "export-wqx", "--results", str(results), "--locations",
+        str(locs), "--out-dir", str(tmp_path / "out"), "--report", str(report)])
+
+
+def test_export_wqx_report_guard_unresolvable_path(tmp_path, loop_resolve):
+    # _reject_report_path_in_artifact (also used by the reporting/intake commands)
+    result = _wqx(tmp_path, tmp_path / LOOP)
+    _assert_clean_error(result)
+    assert not (tmp_path / "out").exists()
+
+
+def test_photos_output_guard_unresolvable_path(tmp_path, loop_resolve):
+    # _reject_harvest_input_overwrite
+    (tmp_path / "manifest.json").write_text(json.dumps([]), encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "photos", "qa", "--harvest-dir", str(tmp_path),
+        "--report", str(tmp_path / LOOP)])
+    _assert_clean_error(result)
+
+
+def test_download_msl_dem_report_guard_unresolvable_path(tmp_path, loop_resolve):
+    # _reject_msl_report_collision: its call site already maps RuntimeError.
+    result = CliRunner().invoke(autogis, [
+        "envmon", "download-msl-dem", "--bbox", "0", "0", "1", "1",
+        "--out", str(tmp_path / "dem.tif"), "--report", str(tmp_path / LOOP)])
+    _assert_clean_error(result)
+    assert not (tmp_path / "dem.tif").exists()
+
+
+def test_export_wqx_report_real_symlink_loop(tmp_path):
+    loop1, loop2 = tmp_path / LOOP, tmp_path / "q2"
+    try:
+        os.symlink(loop2, loop1)
+        os.symlink(loop1, loop2)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not supported here")
+    _assert_clean_error(_wqx(tmp_path, loop1))
