@@ -3,13 +3,15 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Optional
 
 from ..common.config import ND_QUALIFIERS
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
-from .report_input import well_result_rows, validate_iso_date
+from .report_input import (require_sample_days, sample_day, validate_iso_date,
+                           well_result_rows)
 
 
 @dataclass
@@ -54,10 +56,15 @@ def build_max_result_dataset(
         rows = [r for r in rows if r.get("AnalyteName") in analytes]
     if wells:
         rows = [r for r in rows if r.get("LocationID") in wells]
+    def day(r):
+        return sample_day(r.get("SampleDate"))
+
+    if date_from or date_to:
+        require_sample_days(rows)
     if date_from:
-        rows = [r for r in rows if r.get("SampleDate", "") >= date_from]
+        rows = [r for r in rows if day(r) >= date.fromisoformat(date_from)]
     if date_to:
-        rows = [r for r in rows if r.get("SampleDate", "") <= date_to]
+        rows = [r for r in rows if day(r) <= date.fromisoformat(date_to)]
 
     # Group
     groups: dict[tuple, list] = {}
@@ -74,8 +81,10 @@ def build_max_result_dataset(
 
         if not detected and not include_nd:
             continue
+        # Dates order the detections, or pick the latest row of an all-ND group.
+        require_sample_days(detected or grp)
 
-        detection_dates = sorted(r.get("SampleDate", "") for r in detected)
+        detection_dates = [r.get("SampleDate", "") for r in sorted(detected, key=day)]
         first_det = detection_dates[0] if detection_dates else ""
         last_det  = detection_dates[-1] if detection_dates else ""
 
@@ -83,13 +92,13 @@ def build_max_result_dataset(
             best = max(detected, key=lambda r: optional_finite_float(r.get("ResultValue", "")) or 0)
             val = optional_finite_float(best.get("ResultValue", ""))
             qual = best.get("ResultQualifier", "")
-            date = best.get("SampleDate", "")
+            sdate = best.get("SampleDate", "")
             sid  = best.get("SampleID", "")
         else:
-            best = max(grp, key=lambda r: r.get("SampleDate", ""))
+            best = max(grp, key=day)
             val = None
             qual = best.get("ResultQualifier", "ND")
-            date = best.get("SampleDate", "")
+            sdate = best.get("SampleDate", "")
             sid  = best.get("SampleID", "")
 
         screening = sl.get(analyte)
@@ -100,7 +109,7 @@ def build_max_result_dataset(
             location_id=loc, analyte_name=analyte,
             max_result_value=val, max_result_qualifier=qual,
             reported_units=best.get("ReportedUnits", ""),
-            max_sample_date=date, max_sample_id=sid,
+            max_sample_date=sdate, max_sample_id=sid,
             detection_count=len(detected), total_sample_count=total,
             screening_level=screening,
             exceedance_ratio=round(ratio, 4) if ratio is not None else None,

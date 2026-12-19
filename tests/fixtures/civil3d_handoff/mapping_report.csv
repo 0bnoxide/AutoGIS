@@ -1,0 +1,3 @@
+gis_layer,cad_layer,color,linetype
+fixture_points,AUTOGIS-FIX-PT,1,Continuous
+fixture_lines,AUTOGIS-FIX-LN,3,Continuous

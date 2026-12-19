@@ -12,7 +12,8 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import well_result_rows, validate_iso_date
+from .report_input import (require_sample_days, sample_day, validate_iso_date,
+                           well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
 
@@ -115,10 +116,14 @@ def build_compliance_summary(
         rows = [r for r in rows if r.get("AnalyteName") in analytes]
     if wells:
         rows = [r for r in rows if r.get("LocationID") in wells]
+    if date_from or date_to:
+        require_sample_days(rows)
     if date_from:
-        rows = [r for r in rows if r.get("SampleDate", "") >= date_from]
+        rows = [r for r in rows
+                if sample_day(r.get("SampleDate")) >= date.fromisoformat(date_from)]
     if date_to:
-        rows = [r for r in rows if r.get("SampleDate", "") <= date_to]
+        rows = [r for r in rows
+                if sample_day(r.get("SampleDate")) <= date.fromisoformat(date_to)]
 
     groups: dict[tuple, list] = defaultdict(list)
     for r in rows:
@@ -175,8 +180,10 @@ def build_compliance_summary(
                 val = optional_finite_float(r.get("ResultValue", ""))
                 if val is None:
                     continue
+            # ISO text for compute_trend; a slash date reads as a date, not a dropped point (#756).
+            d = sample_day(r.get("SampleDate"))
             trend_vals.append(val)
-            trend_dates.append(r.get("SampleDate", ""))
+            trend_dates.append(d.isoformat() if d else r.get("SampleDate", ""))
         if nd_no_limit:
             qa.add(SEV_INFO, "trend_nondetect_no_limit",
                    f"{loc}/{analyte}: {nd_no_limit} nondetect(s) without a positive "
