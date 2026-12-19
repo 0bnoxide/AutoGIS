@@ -91,21 +91,16 @@ def _to_int(v: str) -> Optional[int]:
     return None if f is None else int(f)
 
 
-def _parse_required_float(raw: str, row_num: int, label: str, path: Path) -> float:
-    try:
-        return parse_finite_float(raw)
-    except InputError as exc:   # row_num counts data rows; blank lines are skipped
-        raise InputError(f"row {row_num}: {label}: {exc.reason}", path=path) from None
-
-
 def _csv_rows(path: Path, text: str):
-    """csv.reader over ``text``; an unterminated quote or huge field is an InputError."""
+    """Yield each CSV record with its starting physical line."""
     reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    line = 1
     try:
-        yield from reader
+        for row in reader:
+            yield line, row
+            line = reader.line_num + 1
     except csv.Error as exc:
-        raise InputError(f"unreadable CSV: {exc}", path=path,
-                         row=reader.line_num + 1) from None
+        raise InputError(f"unreadable CSV: {exc}", path=path, row=line) from None
 
 
 def _digit_count(avg_magnitude: float) -> int:
@@ -146,22 +141,20 @@ def _parse_headered_csv(path: Path, cm: RTKColumnMap, qa: Optional[QACollector])
     # The format probe already reported any encoding fallback.
     rows = read_rows(path, required=cm.required, lines=lines)
     out: list[RTKPoint] = []
-    first_rejection = None
+    rejected = []
     for row, line in zip(rows, lines):
         point_id = row[cm.point_id].strip()
         try:
             n, e, z = (parse_finite_float(row[col], path=path, row=line, column=col)
                        for col in (cm.northing, cm.easting, cm.elevation_ft))
         except InputError as exc:
-            if qa is None:
-                raise
             point = f"{cm.point_id} {point_id!r}"
+            if qa is None:
+                raise InputError(f"{point}: {exc.reason}", path=path, row=line,
+                                 column=exc.column) from None
             qa.add(SEV_WARNING, "invalid_rtk_coordinate", f"Skipped {point}: {exc}",
                    source_row=line, source_column=exc.column)
-            if first_rejection is None:
-                first_rejection = InputError(
-                    f"RTK survey contains no valid points. Skipped {point}: {exc.reason}",
-                    path=path, row=line, column=exc.column)
+            rejected.append((line, exc.column, f"{point}: {exc.reason}"))
             continue
         out.append(RTKPoint(
             point_id=point_id,
@@ -175,8 +168,12 @@ def _parse_headered_csv(path: Path, cm: RTKColumnMap, qa: Optional[QACollector])
             operator=row.get(cm.operator, "").strip(),
         ))
     if not out:
-        if first_rejection is not None:
-            raise first_rejection
+        if rejected:
+            line, column, reason = rejected[0]
+            details = "".join(f"; line {n}, column {col!r}: {msg}"
+                              for n, col, msg in rejected[1:])
+            raise InputError(f"RTK survey contains no valid points. {reason}{details}",
+                             path=path, row=line, column=column)
         raise InputError("RTK survey contains no valid points (header only)", path=path)
     return out
 
@@ -188,12 +185,12 @@ def _parse_headerless_csv(
     extra_columns: Optional[list[str]],
     qa: Optional[QACollector],
 ) -> list[RTKPoint]:
-    rows = [r for r in _csv_rows(path, text) if any(c.strip() for c in r)]
+    rows = [(line, r) for line, r in _csv_rows(path, text) if any(c.strip() for c in r)]
     if not rows:
         raise InputError("RTK survey contains no valid points", path=path)
-    width = len(rows[0])
+    width = len(rows[0][1])
 
-    ragged = [(i, len(r)) for i, r in enumerate(rows, start=1) if len(r) != width]
+    ragged = [(i, len(r)) for i, r in rows if len(r) != width]
     if ragged:
         i, n = ragged[0]
         raise InputError(
@@ -237,16 +234,22 @@ def _parse_headerless_csv(
         )
 
     coord1_vals, coord2_vals, elevations = [], [], []
-    for i, row in enumerate(rows, start=1):
-        coord1_vals.append(_parse_required_float(row[1], i, "Coord1", path))
-        coord2_vals.append(_parse_required_float(row[2], i, "Coord2", path))
-        elevations.append(_parse_required_float(row[3], i, "Elevation", path))
+    for line, row in rows:
+        for raw, label, target in ((row[1], "Coord1", coord1_vals),
+                                   (row[2], "Coord2", coord2_vals),
+                                   (row[3], "Elevation", elevations)):
+            try:
+                target.append(parse_finite_float(raw))
+            except InputError as exc:
+                raise InputError(
+                    f"PointID {row[0].strip()!r}, row {line}: {label}: {exc.reason}",
+                    path=path, row=line, column=label) from None
     northing_vals, easting_vals, warning = _resolve_coord_order(coord1_vals, coord2_vals, fmt)
     if warning and qa is not None:
         qa.add(SEV_WARNING, "guessed_coord_order", warning)
 
     out: list[RTKPoint] = []
-    for idx, r in enumerate(rows):
+    for idx, (_, r) in enumerate(rows):
         kwargs = {}
         for field_idx, field_name in enumerate(extra_fields):
             col_idx = 5 + field_idx
@@ -279,21 +282,23 @@ def parse_rtk_csv(
 ) -> list[RTKPoint]:
     """Keep valid headered points and warn for each rejection, or fail without QA.
 
-    Headerless coordinate errors are always fatal. Only an empty file returns [].
+    Headerless errors are fatal. Only an empty file without QA returns [].
     """
     cm = column_map or RTKColumnMap()
     path = Path(path)
     text = read_text(path, qa)
-    first_row = next(_csv_rows(path, text), None)
+    _, first_row = next(_csv_rows(path, text), (None, None))
     if first_row is None:
+        if qa is not None:
+            raise InputError("RTK survey contains no valid points (empty file)", path=path)
         return []
 
     # Allow one missing required name so read_rows can diagnose it. A point ID,
-    # description and extra fields can match even all four names, so look for
-    # a mapped label in a coordinate slot as well.
+    # description and extra fields can match even all four names, so numeric
+    # coordinates still identify data regardless of the surrounding metadata.
     names = [cell.strip() for cell in first_row]
-    if len(set(cm.required).intersection(names)) >= 3 and any(
-            name in vars(cm).values() for name in names[1:4]):
+    if len(set(cm.required).intersection(names)) >= 3 and all(
+            optional_finite_float(name) is None for name in names[1:4]):
         if (coord_format != "auto" or extra_columns) and qa is not None:
             qa.add(SEV_WARNING, "format_options_ignored",
                    "--format/--extra-columns are no-ops on headered CSV input.")

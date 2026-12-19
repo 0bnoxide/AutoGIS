@@ -227,7 +227,7 @@ def test_rtk_duplicate_point_ids_still_reach_validation(tmp_path):
 
 
 @pytest.mark.parametrize("body", [_RTK_BAD + _RTK_GOOD, _RTK_HEADER + _RTK_BAD,
-                                  _RTK_HEADER, "name,value\nA,1\n"])
+                                  _RTK_HEADER, "", "name,value\nA,1\n"])
 @pytest.mark.parametrize("command", ["validate-rtk-survey", "export-survey-cad"])
 def test_invalid_rtk_file_never_passes_or_creates_export(tmp_path, command, body):
     survey = tmp_path / "rtk.csv"
@@ -639,3 +639,37 @@ def test_windows_1252_report_input_is_read_with_a_warning(tmp_path, argv):
     assert not isinstance(result.exception, Exception) or isinstance(
         result.exception, SystemExit), result.output
     assert "input_encoding" in result.output, result.output
+
+
+def test_all_invalid_rtk_points_are_identified_before_writing(tmp_path):
+    survey = tmp_path / "rtk.csv"
+    survey.write_text(_RTK_HEADER + _RTK_BAD + "MW-3,1,2,inf,MW\n", encoding="utf-8")
+    report = tmp_path / "qa.csv"
+    result = CliRunner().invoke(autogis, [
+        "envmon", "validate-rtk-survey", str(survey), "--report", str(report)])
+    assert result.exit_code == 1 and not report.exists()
+    for detail in ("MW-2", "line 2", "Northing", "MW-3", "line 3", "Elevation_ft"):
+        assert detail in result.output
+
+
+@pytest.mark.parametrize("valid,exit_code", [(True, 0), (False, 1)])
+def test_rtk_recipe_validation_step(tmp_path, valid, exit_code):
+    import yaml
+    recipe = Path(__file__).resolve().parents[1] / "autogis/config/recipes/rtk_to_cad.yaml"
+    data = yaml.safe_load(recipe.read_text(encoding="utf-8"))
+    data["steps"] = data["steps"][:1]  # Only run validation, never the local writes.
+    survey = tmp_path / "rtk.csv"
+    survey.write_text(_RTK_HEADER + _RTK_BAD + (_RTK_GOOD if valid else ""), encoding="utf-8")
+    data["steps"][0]["values"]["csv_path"] = str(survey)
+    workflow = tmp_path / "check.yaml"
+    workflow.write_text(yaml.safe_dump(data), encoding="utf-8")
+    jobs = tmp_path / "jobs"
+    result = CliRunner().invoke(autogis, [
+        "envmon", "run-recipe", str(workflow), "--job-root", str(jobs)])
+    assert result.exit_code == exit_code, result.output
+    if valid:
+        assert "Final: done" in result.output
+        [qa] = jobs.rglob("qa.csv")
+        assert "invalid_rtk_coordinate" in qa.read_text(encoding="utf-8")
+    else:
+        assert "halt" in result.output.lower()

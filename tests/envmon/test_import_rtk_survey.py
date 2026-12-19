@@ -379,6 +379,13 @@ def test_headerless_metadata_can_match_all_four_column_names(tmp_path):
         parse_rtk_csv(p)
 
 
+def test_invalid_first_coordinate_with_header_names_in_metadata(tmp_path):
+    p = _write_csv(tmp_path, "PointID,abc,2000000,10,Northing,Easting,Elevation_ft\n"
+                   "2,500010,2000010,11,4,5,6\n")
+    with pytest.raises(InputError, match="row 1: Coord1"):
+        parse_rtk_csv(p, extra_columns=["operator", "feature_code"])
+
+
 def test_reordered_header_can_have_only_optional_labels_in_columns_2_to_4(tmp_path):
     p = _write_csv(tmp_path, "PointID,Description,Operator,FeatureCode,Easting,Northing,Elevation_ft\n"
                    "A,Well,Sam,MW,1,2,3\n")
@@ -482,3 +489,17 @@ def test_bad_survey_stops_before_gdb_access(tmp_path, monkeypatch, command, body
         "--gdb", str(tmp_path / "x.gdb")])
     assert result.exit_code == 1 and "Error:" in result.output
     assert "abc" in result.output
+
+
+def test_headerless_rejection_reports_id_and_physical_line(tmp_path):
+    p = _write_csv(tmp_path, 'A,1,2,3,"two\nlines"\n\nB,4,abc,6,MW\n')
+    with pytest.raises(InputError, match="PointID 'B'") as err:
+        parse_rtk_csv(p, qa=QACollector())
+    assert (err.value.row, err.value.column) == (4, "Coord2")
+
+
+def test_headered_extra_metadata_does_not_hide_required_columns(tmp_path):
+    p = _write_csv(tmp_path, "PointID,Job,Crew,Zone,Northing,Easting,Elevation_ft\n"
+                   "A,west,1,2,11,22,33\n")
+    [point] = parse_rtk_csv(p)
+    assert (point.point_id, point.elevation_ft) == ("A", 33)

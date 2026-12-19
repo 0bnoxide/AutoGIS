@@ -29,17 +29,17 @@ Full design: `docs/superpowers/specs/2026-07-03-headerless-rtk-survey-format-det
 - **Header detection (amended for #714).** Converting the first coordinates
   to numbers mistook malformed data for a header and could yield a false
   pass. Recognize a header by at least three distinct required names
-  from `RTKColumnMap` and a mapped label in columns 2–4. The latter check
-  keeps a point ID, description and extra text fields that happen to match
-  header names from swallowing a data row. If columns 2–4 are all unmapped
-  metadata, move one mapped column into those positions. The shared reader
+  from `RTKColumnMap` unless any column in positions 2-4 is a finite number.
+  This preserves reordered headers and allows point IDs and metadata to
+  match column names without swallowing valid data. The shared reader
   requires all four mapped columns (point ID, northing, easting and elevation).
 - **Rejected coordinates (#714, ADR-0140 and ADR-0141).** A bad headerless
   coordinate stops parsing. With a QA collector, a headered survey retains
   valid points and records one `invalid_rtk_coordinate` warning per rejected
   row with its point ID, physical line, column and reason. Without a collector,
   the first invalid coordinate raises `InputError`. A nonempty file with no
-  valid points also raises, including a header-only file. RTK reports show
+  valid points also raises, including a header-only file. The CLI rejects
+  empty files before any write. RTK reports show
   `WARNING` for partial input. The CLI still fails on blocking warnings
   under `--fail-on warning`, the validation default.
 - **Column-width dispatch:** 5 columns → PNEZD/PENZD; 11 columns → the
