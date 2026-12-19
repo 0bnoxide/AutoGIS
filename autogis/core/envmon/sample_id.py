@@ -20,7 +20,7 @@ from typing import Optional, Union
 LIFECYCLE_FORMAT = "{location}-{YYYYMMDD}-{matrix}[-{qc}]"
 
 #: suffix -> qc_type. Keys stay lowercase and dash-prefixed because
-#: qc_sample_summary._infer_qc_type matches them against lowercased IDs.
+#: report_sample_type matches them against lowercased IDs.
 QC_SUFFIXES = {
     "-mb": "method_blank", "-fb": "field_blank", "-tb": "trip_blank",
     "-ms": "matrix_spike", "-msd": "matrix_spike_duplicate",
@@ -32,6 +32,28 @@ QC_SUFFIXES = {
 #: qc_class() value for an ID that parses as a lifecycle identity with no QC
 #: suffix. Distinct from None, which means "carries no QC signal at all".
 PRIMARY = "primary"
+
+QC_TYPES = (
+    "method_blank", "field_blank", "trip_blank",
+    "matrix_spike", "matrix_spike_duplicate",
+    "lab_duplicate", "field_duplicate",
+    PRIMARY,
+)
+
+_QC_TYPE_SET = frozenset(QC_TYPES)
+
+
+def report_sample_type(sample_id: str, declared_type: str) -> str:
+    """Use the QC summary's declared-type and suffix rules for report rows."""
+    declared = str(declared_type or "").strip().lower()
+    if declared in _QC_TYPE_SET:
+        return declared
+    sid = str(sample_id or "").strip().lower()
+    for suffix in sorted(QC_SUFFIXES, key=len, reverse=True):
+        if sid.endswith(suffix):
+            return QC_SUFFIXES[suffix]
+    return PRIMARY
+
 
 #: Fallback duplicate markers, used only when a parser profile declares no
 #: ``duplicate_markers`` of its own (the shipped profiles declare

@@ -160,3 +160,38 @@ def test_valid_date_filter_still_selects_rows():
                                        date_from="2026-01-01",
                                        date_to="2026-12-31")
     assert len(records) == 1
+
+
+def test_qc_identity_is_excluded_before_well_counts_and_trends():
+    from autogis.core.envmon.sample_id import QC_SUFFIXES
+
+    rows = [dict(CANONICAL_ROW, ResultNumeric="99", SampleID="event" + suffix.upper())
+            for suffix in QC_SUFFIXES]
+    rows.extend([dict(CANONICAL_ROW, QCType="SURROGATE"),
+                 dict(CANONICAL_ROW, SampleType="field_blank"),
+                 dict(CANONICAL_ROW, IsDuplicate="1"),
+                 dict(CANONICAL_ROW, IsFieldDuplicate=True),
+                 dict(CANONICAL_ROW, SampleID="QC-only", QCType="LAB_DUP",
+                      LocationID="Blank", AnalyteName="Other")])
+    for batch in ([*rows, CANONICAL_ROW], [CANONICAL_ROW, *reversed(rows)]):
+        [maximum] = build_max_result_dataset(batch)
+        assert maximum.detection_count == maximum.total_sample_count == 1
+        assert maximum.max_result_value == 50
+        [summary] = build_compliance_summary(batch, screening_levels={"Benzene": 5}).records
+        assert summary.detection_count == summary.exceedance_count == summary.total_event_count == 1
+    assert "ResultValue" not in CANONICAL_ROW
+
+
+def test_only_qc_is_not_a_well_or_an_analyte(tmp_path):
+    from autogis.core.envmon.regulatory_table_builder import (
+        build_regulatory_table_specs, write_regulatory_workbook)
+    from autogis.core.envmon.qc_sample_summary import classify_qc_rows
+
+    rows = [dict(CANONICAL_ROW, SampleID="MW-1-Q2-tB ")]
+    specs = build_regulatory_table_specs(rows)
+    assert specs == []
+    report = write_regulatory_workbook(rows, specs, tmp_path / "reg.xlsx")
+    assert report.well_count == report.exceedance_count == 0
+    assert any(r.category == "no_well_results" for r in report.qa.records)
+    [blank] = classify_qc_rows(rows)
+    assert blank.qc_type == "trip_blank"

@@ -7,6 +7,7 @@ with ``AUTOGIS_REGEN_GOLDEN=1``.
 """
 from __future__ import annotations
 
+import csv
 import json
 import os
 import re
@@ -14,6 +15,7 @@ from datetime import date, datetime, timezone
 import sqlite3
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from autogis.adapters.cli import autogis
@@ -114,3 +116,43 @@ def test_nan_and_inf_are_not_results(tmp_path):
         # the raw-text cells (gpkg results table, reg-table text) echo the input
         snap = snap.replace('"nan"', "").replace('"inf"', "")
         assert "nan" not in snap and "inf" not in snap, (out, snap)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_regulatory_exceedance_survives_qc_order(tmp_path, reverse):
+    from openpyxl import load_workbook
+    header, *rows = (FIX / "results.csv").read_text(encoding="utf-8").splitlines()
+    event = [row for row in rows if "2026-06-15" in row]
+    if reverse:
+        event.reverse()
+    src, out = tmp_path / "event.csv", tmp_path / "reg.xlsx"
+    src.write_text("\n".join([header, *event]), encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "generate-reg-tables", "--results", str(src),
+        "--screening-levels", str(FIX / "screening.yaml"), "--out", str(out)])
+    assert result.exit_code == 0 and "Exceedances: 1" in result.output, result.output
+    cell = load_workbook(out)["All Analytes"]["B4"]
+    assert cell.value == "12.5**" and cell.fill.patternType == "solid"
+
+
+@pytest.mark.parametrize("options,expected", [
+    (["--rule", "latest_per_location"], "MW-1-Q2"),
+    (["--rule", "specific_event_date", "--event-date", "2026-06-15"], "MW-1-Q2"),
+    (["--rule", "date_range_latest", "--date-from", "2026-03-01",
+      "--date-to", "2026-03-31"], "MW-1-Q1"),
+    (["--rule", "max_exceedance_per_location"], "MW-1-Q2"),
+])
+def test_exceedance_event_filters_before_selection(tmp_path, options, expected):
+    header, *rows = (FIX / "results.csv").read_text(encoding="utf-8").splitlines()
+    # Put the blank first and make the duplicate the highest concentration.
+    src, out = tmp_path / "events.csv", tmp_path / "exceed.csv"
+    src.write_text("\n".join([header, *reversed(rows)]).replace(",11.0,", ",99.0,"),
+                   encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "build-exceedance-event", "--results", str(src), *options,
+        "--screening-levels", str(FIX / "screening.yaml"), "--out", str(out)])
+    assert result.exit_code == 0, result.output
+    with out.open(encoding="utf-8") as f:
+        [record] = [r for r in csv.DictReader(f)
+                    if r["location_id"] == "MW-1" and r["analyte_name"] == "Benzene"]
+    assert record["sample_id"] == expected and record["has_exceedance"] == "True"
