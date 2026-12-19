@@ -69,9 +69,20 @@ def test_exceedance_latest_and_event_rules_read_slash_dates():
     assert {r.sample_id for r in ranged} == {"A1", "B1"}
 
 
-def test_exceedance_refuses_blank_date():
+def test_exceedance_refuses_blank_date_only_where_it_orders():
+    rows = _ROWS + [_row("MW-3", "C1", "", "9")]
     with pytest.raises(ValueError, match="SampleDate"):
-        build_exceedance_event(_ROWS + [_row("MW-3", "C1", "", "1")], {"Benzene": 2.5})
+        build_exceedance_event(rows, {"Benzene": 2.5}, rule="latest_per_location")
+    # Max-exceedance uses the date only to break a tie, so an untied blank is fine.
+    picked = build_exceedance_event(rows, {"Benzene": 2.5})
+    assert {r.location_id: r.sample_id for r in picked} == {"MW-1": "A2", "MW-2": "B2", "MW-3": "C1"}
+    with pytest.raises(ValueError, match="SampleDate"):
+        build_exceedance_event(rows + [_row("MW-3", "C2", "9/1/2025", "9")], {"Benzene": 2.5})
+
+
+def test_max_result_ignores_dates_it_does_not_use():
+    rows = _ROWS + [_row("MW-3", "C1", "", "1", "U")]  # all-ND group, left out without --include-nd
+    assert {r.location_id for r in build_max_result_dataset(rows)} == {"MW-2"}
 
 
 def test_compliance_date_filter_and_trend_read_slash_dates():

@@ -121,7 +121,7 @@ def build_exceedance_event(
         require_sample_days(rows)
         rows = [r for r in rows
                 if date.fromisoformat(lo) <= day(r) <= date.fromisoformat(hi)]
-    else:
+    elif rule == "latest_per_location":
         require_sample_days(rows)
 
     groups: Dict[Tuple[str, str], List[dict]] = defaultdict(list)
@@ -140,7 +140,14 @@ def build_exceedance_event(
                 recommended_action="Add the analyte to the screening-levels YAML."))
 
         if rule == "max_exceedance_per_location":
-            chosen = max(grp, key=lambda r: (_ratio(r, screening) or -1.0, day(r)))
+            def score(r):
+                return _ratio(r, screening) or -1.0
+            top = max(score(r) for r in grp)
+            tied = [r for r in grp if score(r) == top]
+            # The date only breaks a tie, so only tied rows need a readable one.
+            if len(tied) > 1:
+                require_sample_days(tied)
+            chosen = max(tied, key=day) if len(tied) > 1 else tied[0]
             reason = "max exceedance ratio per location"
         else:  # latest_per_location / specific_event_date / date_range_latest
             chosen = max(grp, key=day)

@@ -56,11 +56,11 @@ def build_max_result_dataset(
         rows = [r for r in rows if r.get("AnalyteName") in analytes]
     if wells:
         rows = [r for r in rows if r.get("LocationID") in wells]
-    require_sample_days(rows)
-
     def day(r):
         return sample_day(r.get("SampleDate"))
 
+    if date_from or date_to:
+        require_sample_days(rows)
     if date_from:
         rows = [r for r in rows if day(r) >= date.fromisoformat(date_from)]
     if date_to:
@@ -81,6 +81,8 @@ def build_max_result_dataset(
 
         if not detected and not include_nd:
             continue
+        # Dates order the detections, or pick the latest row of an all-ND group.
+        require_sample_days(detected or grp)
 
         detection_dates = [r.get("SampleDate", "") for r in sorted(detected, key=day)]
         first_det = detection_dates[0] if detection_dates else ""
