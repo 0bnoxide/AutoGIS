@@ -155,6 +155,19 @@ elevation analysis.
 
 ### CAD package
 
+Rows 1 (DXF), 2, 4 (files present), 5 and 8 (mismatched layer CRS) have a
+repeatable smoke harness for use after refactors (issue #272). It runs the
+real tool on synthetic EPSG:2256 points in fresh temp folders and reads the
+DXF back:
+
+```powershell
+& $QaProPython docs/qa/cad_export_smoke.py --runs 2
+```
+
+Exit 0 means every check passed, 1 means a check failed, and 2 means ArcPy
+was unavailable and nothing ran. It does not replace the viewer, DWG, color,
+linetype or Output Coordinate System checks below.
+
 Run **8.9 Build CAD Export Package** with both selected feature layers.
 
 1. Export once as `DWG_R2018` and once as `DXF_R2018` into a clean directory.
