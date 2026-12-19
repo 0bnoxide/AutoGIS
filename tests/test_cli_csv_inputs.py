@@ -684,6 +684,58 @@ def test_draft_plume_boundary_out_symlink_alias_and_loop(tmp_path):
     assert "cannot write" in loop.output, loop.output
 
 
+def _plume_report_case(tmp_path, flag):
+    pts = tmp_path / "pts.csv"
+    pts.write_text("location_id,x,y\nA,0,0\nB,1,0\nC,0,1\n", encoding="utf-8")
+    res = tmp_path / "res.csv"
+    res.write_text("LocationID,ExceedsScreeningLevel\nA,1\n", encoding="utf-8")
+    inputs = (["--points", "pts.csv"] if flag == "--points"
+              else ["--results", "res.csv", "--coords", "pts.csv"])
+    return inputs, (res if flag == "--results" else pts)
+
+
+@pytest.mark.parametrize("flag", ["--points", "--coords", "--results"])
+def test_draft_plume_boundary_report_must_not_overwrite_an_input(
+        tmp_path, monkeypatch, flag):
+    import hashlib
+    import os
+    monkeypatch.chdir(tmp_path)
+    inputs, victim = _plume_report_case(tmp_path, flag)
+    digest = hashlib.sha256(victim.read_bytes()).hexdigest()
+    aliases = [victim.name, f"./{victim.name}", str(victim)]
+    upper = tmp_path / victim.name.upper()
+    if os.path.exists(upper):  # case-insensitive filesystem (Windows, macOS)
+        aliases.append(str(upper))
+    for report in aliases:
+        out = tmp_path / "out.json"
+        result = CliRunner().invoke(autogis, [
+            "envmon", "draft-plume-boundary", *inputs, "--out", str(out),
+            "--report", report])
+        assert isinstance(result.exception, SystemExit), result.output
+        assert result.exit_code != 0, result.output
+        assert "Traceback" not in result.output
+        assert "--report must not overwrite an input file" in result.output, result.output
+        assert hashlib.sha256(victim.read_bytes()).hexdigest() == digest, report
+        assert not out.exists(), report  # rejected before the GeoJSON write
+
+
+def test_draft_plume_boundary_report_must_not_replace_the_out_geojson(
+        tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    inputs, _ = _plume_report_case(tmp_path, "--points")
+    for out, report in (("same.json", "same.json"), ("same.json", "./same.json"),
+                        ("sub/same.json", str(tmp_path / "sub" / "same.json"))):
+        result = CliRunner().invoke(autogis, [
+            "envmon", "draft-plume-boundary", *inputs, "--out", out,
+            "--report", report])
+        assert isinstance(result.exception, SystemExit), result.output
+        assert result.exit_code != 0, result.output
+        assert "Traceback" not in result.output
+        assert "--report must not overwrite" in result.output, result.output
+        assert not (tmp_path / out).exists(), (out, report)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["pts.csv", "res.csv"]
+
+
 def test_nonfinite_extended_first_point_cannot_turn_precision_into_elevation(tmp_path):
     survey = tmp_path / "extended.csv"
     survey.write_text(

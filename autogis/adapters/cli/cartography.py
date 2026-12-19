@@ -10,6 +10,7 @@ import click
 from autogis.adapters.param_types import CommaList
 from autogis.core.envmon.soil_interval_selector import IntervalTier
 from autogis.adapters.cli._shared import (
+    _check_report_writable,
     _guard,
     _render_qa,
     autogis,
@@ -796,6 +797,9 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
                                "during the GDB write).")
     if out_path:
         _reject_out_overwriting_input(out_path, (points_csv, coords_csv, results_csv))
+    # Before any read or write: the report is written last, after the GeoJSON (#742).
+    _check_report_writable(report, [p for p in (points_csv, coords_csv, results_csv,
+                                                out_path) if p])
     if gdb:
         _guard("draft-plume-boundary")
 
