@@ -529,3 +529,19 @@ def test_run_step_halts_before_launch_when_report_names_an_input(
     assert res.reason == f"--report must not overwrite an input file: {src}"
     assert launched == [] and not (tmp_path / "job").exists()
     assert src.read_bytes() == b"point_id,x,y\nP1,0,0\n"
+
+
+def test_run_step_halts_on_a_quoted_input_path_too(tmp_path, monkeypatch):
+    """The child strips paste quotes from '"survey.csv"', so the check must too."""
+    import autogis.adapters.gui.executor as ex
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")
+    src = tmp_path / "survey.csv"
+    src.write_bytes(b"point_id,x,y\nP1,0,0\n")
+    launched = []
+    monkeypatch.setattr(ex, "_run_child", lambda *a, **k: launched.append(a))
+    res = ex.run_step(
+        Step(command=("envmon", "validate-rtk-survey"),
+             values={"csv_path": f'"{src}"', "report": str(src)}),
+        job_dir=tmp_path / "job")
+    assert res.decision is Decision.HALT and launched == []
+    assert src.read_bytes() == b"point_id,x,y\nP1,0,0\n"

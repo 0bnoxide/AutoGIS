@@ -224,6 +224,14 @@ def _input_error_message(exc) -> str:
     return " ".join(str(exc).split()) or type(exc).__name__
 
 
+def _strip_paste_quotes(arg):
+    """``'"C:\\x.csv"'`` -> ``'C:\\x.csv'``; a value with an interior quote is kept."""
+    if (isinstance(arg, str) and (inner := arg.strip('"')) != arg and inner
+            and '"' not in inner):
+        return inner
+    return arg
+
+
 class RecordingCommand(click.Command):
     """Leaf command that best-effort writes a RunRecord for every run."""
 
@@ -236,10 +244,7 @@ class RecordingCommand(click.Command):
         # ('"EditDate" > ...') pass through untouched. ponytail: a --where
         # that is nothing but one quoted field name would still be stripped;
         # that's not a meaningful clause, ceiling accepted.
-        args = [inner if (inner := a.strip('"')) != a and inner
-                and '"' not in inner else a
-                for a in args]
-        return super().parse_args(ctx, args)
+        return super().parse_args(ctx, [_strip_paste_quotes(a) for a in args])
 
     def invoke(self, ctx):
         # ponytail: `_dt` alias, not `datetime`. Under arcgispro-py3,
@@ -453,6 +458,11 @@ def _same_file(a, b) -> bool:
             == os.path.normcase(os.path.realpath(b)))
 
 
+# Text options that take a file or something else (a layer name, a list), so
+# they aren't click.Path; any other text (--title) is never a file input.
+_FILE_TEXT_OPTIONS = frozenset({"boundary_fc", "sites", "events"})
+
+
 def _report_collision(command, params):
     """The error for a ``--report`` that names the same file as another
     option of ``command`` (click param name -> value), else None (#747).
@@ -460,8 +470,9 @@ def _report_collision(command, params):
     The report is written last, so a collision would replace an input or an
     output with the QA report -- and the run could still print PASS. This
     compares every ``click.Path`` option (inputs, ``--out`` files,
-    ``--out-dir`` folders), any text option that names an existing file
-    (``--boundary-fc a.shp``), and the run-history CSV the run appends to.
+    ``--out-dir`` folders), a ``_FILE_TEXT_OPTIONS`` value that names an
+    existing file (``--boundary-fc a.shp``), and the run-history CSV the run
+    appends to.
     """
     report = params.get("report")
     if not report:
@@ -476,7 +487,7 @@ def _report_collision(command, params):
                 # an --out may not exist yet, so name the option
                 paths.append(("an input file" if param.type.exists
                               else param.opts[0], path))
-            elif isinstance(path, str) and os.path.isfile(path):
+            elif param.name in _FILE_TEXT_OPTIONS and os.path.isfile(path):
                 paths.append((param.opts[0], path))
     history = os.environ.get("AUTOGIS_RUN_HISTORY", "")
     if history.lower() != "off":

@@ -231,6 +231,16 @@ def test_text_option_naming_an_existing_file_is_checked(tmp_path, monkeypatch):
         cmd, {"boundary_fc": "Site_Boundary", "report": "Site_Boundary"}) is None
 
 
+def test_display_text_matching_an_existing_report_is_not_an_input(
+        tmp_path, monkeypatch):
+    """--title is only text: a title equal to an existing report path is fine."""
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")
+    monkeypatch.chdir(tmp_path)
+    Path("qa.md").write_text("old report\n", encoding="utf-8")
+    cmd = autogis.commands["envmon"].commands["photos"].commands["log"]
+    assert _shared._report_collision(cmd, {"title": "qa.md", "report": "qa.md"}) is None
+
+
 def test_report_must_not_replace_the_run_history(tmp_path, monkeypatch):
     """The run appends to the history CSV, so --report must not truncate it."""
     history = tmp_path / "history.csv"
