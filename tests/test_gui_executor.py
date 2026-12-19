@@ -509,3 +509,23 @@ def test_run_child_kills_the_child_if_on_process_raises(tmp_path):
         ex._run_child([sys.executable, "-c", "import time; time.sleep(30)"],
                       dict(os.environ), None, None, interrupt)
     assert procs[0].poll() is not None              # the child is gone
+
+
+def test_run_step_halts_before_launch_when_report_names_an_input(
+        tmp_path, monkeypatch):
+    """#747: the child writes the job-dir qa.csv, so the executor checks the
+    user's own --report; the copy-out must never replace an input."""
+    import autogis.adapters.gui.executor as ex
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")
+    src = tmp_path / "survey.csv"
+    src.write_bytes(b"point_id,x,y\nP1,0,0\n")
+    launched = []
+    monkeypatch.setattr(ex, "_run_child", lambda *a, **k: launched.append(a))
+    res = ex.run_step(
+        Step(command=("envmon", "validate-rtk-survey"),
+             values={"csv_path": str(src), "report": str(src)}),
+        job_dir=tmp_path / "job")
+    assert res.decision is Decision.HALT
+    assert res.reason == f"--report must not overwrite an input file: {src}"
+    assert launched == [] and not (tmp_path / "job").exists()
+    assert src.read_bytes() == b"point_id,x,y\nP1,0,0\n"

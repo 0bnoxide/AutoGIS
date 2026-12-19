@@ -173,3 +173,81 @@ def test_same_file_survives_a_symlink_loop(tmp_path):
     except OSError:
         pytest.skip("cannot create symlinks here")
     assert not _same_file(loop, tmp_path / "other.csv")   # no RuntimeError
+
+
+def test_same_file_case_variants_that_both_exist_are_decided_by_file_id(tmp_path):
+    """A case-sensitive folder can hold Data.json and data.json at once."""
+    (tmp_path / "Data.json").write_text("{}", encoding="utf-8")
+    lower = tmp_path / "data.json"
+    if lower.exists():
+        pytest.skip("case-insensitive volume")
+    lower.write_text("[]", encoding="utf-8")
+    assert not _same_file(lower, tmp_path / "Data.json")
+
+
+def test_same_file_ignores_zero_file_ids(tmp_path, monkeypatch):
+    """Some Windows shares report inode 0 for every file: names decide."""
+    a, b = tmp_path / "pts.csv", tmp_path / "qa.md"
+    a.write_text("x\n", encoding="utf-8")
+    b.write_text("y\n", encoding="utf-8")
+    fake = os.stat_result((0o100644, 0, 7, 1, 0, 0, 2, 0, 0, 0))   # st_ino 0
+    monkeypatch.setattr(_shared, "_stat_or_none", lambda p, **kw: fake)
+    assert not _same_file(a, b)
+    assert _same_file(a, tmp_path / "x" / ".." / "pts.csv")
+
+
+def test_unreadable_input_metadata_fails_closed(tmp_path, monkeypatch):
+    """A stat error other than "missing" must not read as "not the same"."""
+    src = tmp_path / "spec.yaml"
+    src.write_text("a: 1\n", encoding="utf-8")
+    real = _shared._stat_or_none
+
+    def stat(path, **kw):
+        if Path(path).name == "spec.yaml":
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path, **kw)
+
+    monkeypatch.setattr(_shared, "_stat_or_none", stat)
+    with pytest.raises(PermissionError):
+        _same_file(tmp_path / "qa.md", src)
+    with pytest.raises(click.ClickException, match="cannot write"):
+        _shared._check_report_writable(str(tmp_path / "qa.md"), [str(src)])
+    cmd = autogis.commands["envmon"].commands["export-civil3d"]
+    assert "cannot write" in _shared._report_collision(
+        cmd, {"points_csv": str(src), "report": str(tmp_path / "qa.md")})
+
+
+def test_text_option_naming_an_existing_file_is_checked(tmp_path, monkeypatch):
+    """--boundary-fc is text (a layer or a file); a file it names is guarded."""
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")
+    shp = tmp_path / "boundary.shp"
+    shp.write_bytes(b"shape")
+    cmd = autogis.commands["envmon"].commands["draft-plume-boundary"]
+    assert _shared._report_collision(
+        cmd, {"boundary_fc": str(shp), "report": str(shp)}
+    ) == f"--report must not overwrite --boundary-fc: {shp}"
+    # a layer name that isn't a file is not compared
+    assert _shared._report_collision(
+        cmd, {"boundary_fc": "Site_Boundary", "report": "Site_Boundary"}) is None
+
+
+def test_report_must_not_replace_the_run_history(tmp_path, monkeypatch):
+    """The run appends to the history CSV, so --report must not truncate it."""
+    history = tmp_path / "history.csv"
+    history.write_text("run_id,tool_name\nold,earlier\n", encoding="utf-8")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(history))
+    monkeypatch.chdir(tmp_path)
+    Path("pts.csv").write_bytes(b"location_id,x,y,z\nA,0,0,1\n")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "export-civil3d", "--points", "pts.csv", "--crs", "EPSG:2256",
+        "--out-dir", "o", "--units", "foot", "--report", str(history)])
+    assert result.exit_code == 1, result.output
+    assert "--report must not overwrite the run history" in result.output
+    # still the history: the old row kept, the refusal appended
+    assert history.read_text(encoding="utf-8").startswith(
+        "run_id,tool_name\nold,earlier\n")
+    assert not (tmp_path / "o").exists()
+    # with recording off, the same path is just a report path
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")
+    cmd = autogis.commands["envmon"].commands["export-civil3d"]
+    assert _shared._report_collision(cmd, {"report": str(history)}) is None

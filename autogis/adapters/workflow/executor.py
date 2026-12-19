@@ -372,6 +372,11 @@ def run_step(step: Step, job_dir: str | Path, *,
                 f"{' '.join(command)} is a LOCAL (arcpy) tool: pass "
                 "local_python (python.exe of an arcgispro-py3 clone).")
         python = local_python
+    # The child writes to the job-dir qa.csv, so it can't see the user's own
+    # --report; check it here, before the copy-out could replace an input (#747).
+    from autogis.adapters.cli._shared import _report_collision
+    if (error := _report_collision(_resolve_command(command), step.values)):
+        return StepResult(Decision.HALT, error)
     job_dir = Path(job_dir)
     job_dir.mkdir(parents=True, exist_ok=True)
     qa_csv = job_dir / "qa.csv"

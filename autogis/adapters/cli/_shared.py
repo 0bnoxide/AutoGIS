@@ -438,44 +438,62 @@ def _stat_or_none(path, *, follow_symlinks=True):
 def _same_file(a, b) -> bool:
     """True if paths ``a`` and ``b`` name one file, existing or not.
 
-    ``normcase`` (not ``casefold``) matches only what the OS folds: case on
-    Windows, nothing on POSIX, so ``Straße``/``Strasse`` or ``Data``/``data``
-    on a case-sensitive volume stay different files (#754). ``samefile``
-    catches hard links and case-insensitive POSIX volumes once both exist.
-    ``realpath``, not ``resolve``: it doesn't raise on a symlink loop before
-    Python 3.13 (#741, #743).
+    When both exist and the volume gives real file IDs, the IDs decide: hard
+    links and case-insensitive volumes match, case-sensitive folders don't.
+    Otherwise the names decide, with ``normcase`` (not ``casefold``): it folds
+    only what Windows folds, so ``Straße``/``Strasse`` stay different (#754).
+    Some Windows shares report inode 0 for every file, so 0 is not an ID.
+    ``realpath``, not ``resolve``: no RuntimeError on a symlink loop before
+    Python 3.13 (#741, #743). A stat error other than "missing" is raised.
     """
+    sa, sb = _stat_or_none(Path(a)), _stat_or_none(Path(b))
+    if sa is not None and sb is not None and sa.st_ino and sb.st_ino:
+        return os.path.samestat(sa, sb)
+    return (os.path.normcase(os.path.realpath(a))
+            == os.path.normcase(os.path.realpath(b)))
+
+
+def _report_collision(command, params):
+    """The error for a ``--report`` that names the same file as another
+    option of ``command`` (click param name -> value), else None (#747).
+
+    The report is written last, so a collision would replace an input or an
+    output with the QA report -- and the run could still print PASS. This
+    compares every ``click.Path`` option (inputs, ``--out`` files,
+    ``--out-dir`` folders), any text option that names an existing file
+    (``--boundary-fc a.shp``), and the run-history CSV the run appends to.
+    """
+    report = params.get("report")
+    if not report:
+        return None
+    paths = []
+    for param in command.params:
+        value = params.get(param.name)
+        for path in value if isinstance(value, (list, tuple)) else (value,):
+            if param.name == "report" or not path:
+                continue
+            if isinstance(param.type, click.Path):
+                # an --out may not exist yet, so name the option
+                paths.append(("an input file" if param.type.exists
+                              else param.opts[0], path))
+            elif isinstance(path, str) and os.path.isfile(path):
+                paths.append((param.opts[0], path))
+    history = os.environ.get("AUTOGIS_RUN_HISTORY", "")
+    if history.lower() != "off":
+        paths.append(("the run history", history or Path.cwd() / "run_history.csv"))
     try:
-        if (os.path.normcase(os.path.realpath(a))
-                == os.path.normcase(os.path.realpath(b))):
-            return True
-        return os.path.samefile(a, b)
-    except (OSError, ValueError):  # missing, unreadable or a NUL: not provably one file
-        return False
+        for what, path in paths:
+            if _same_file(report, path):
+                return f"--report must not overwrite {what}: {path}"
+    except (OSError, ValueError) as exc:  # unreadable: can't prove it's safe
+        return f"cannot write {report}: {exc}"
+    return None
 
 
 def _reject_report_collision(ctx) -> None:
-    """Fail before the command runs if ``--report`` names the same file as
-    any other path option of that command (#747).
-
-    The report is written last, so a collision would replace an input or an
-    output with the QA report -- and the run could still print PASS. Every
-    path option is a ``click.Path``, so this covers inputs, ``--out`` files
-    and ``--out-dir`` folders of every command without a per-command list.
-    """
-    report = ctx.params.get("report")
-    if not report:
-        return
-    for param in ctx.command.params:
-        if param.name == "report" or not isinstance(param.type, click.Path):
-            continue
-        value = ctx.params.get(param.name)
-        for path in value if isinstance(value, (list, tuple)) else (value,):
-            if path and _same_file(report, path):
-                what = ("an input file" if param.type.exists
-                        else param.opts[0])  # an --out may not exist yet
-                raise click.ClickException(
-                    f"--report must not overwrite {what}: {path}")
+    """Fail before the command reads or writes anything (#747)."""
+    if (error := _report_collision(ctx.command, ctx.params)) is not None:
+        raise click.ClickException(error)
 
 
 def _check_report_writable(report, inputs=()):
