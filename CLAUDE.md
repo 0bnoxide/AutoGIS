@@ -240,6 +240,15 @@ Two separate records — easy to conflate, keep both:
   `superpowers:using-git-worktrees` default `.worktrees/`. Prefer the native
   `EnterWorktree` tool (Step 1a); if you ever fall back to `git worktree add`,
   target `.claude/worktrees/<branch>`.
+- **Junctions inside worktrees are a serious deletion hazard.** A recursive
+  delete that crosses an NTFS junction or symlink can delete the link's
+  *target*, outside the worktree. Before removing any worktree or folder, list
+  its reparse points (`Get-ChildItem -Recurse -Force -Attributes ReparsePoint`,
+  or `dir /AL /S`; `find <dir> -type l` on POSIX). Never delete recursively
+  through one (`rm -rf`, `Remove-Item -Recurse -Force`, `rmdir /s`). Remove each
+  link itself first (`cmd /c rmdir <link>` without `/s`, or
+  `(Get-Item <link>).Delete()`), then the folder. Prefer `git worktree remove`;
+  if links are found and you're unsure what they point to, stop and ask.
 - **One shared claim registry.** The session-coordination registry
   (`.claude/coordination/claims.json`, gitignored) always lives at the **main**
   working tree's root. `registry.claims_path()` resolves it via
