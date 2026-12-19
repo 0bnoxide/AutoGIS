@@ -82,17 +82,17 @@ sample dates.
   has no conflicting primaries.
 - `build-exceedance-event` and `build-max-result-dataset` still pick tied
   rows by file order. That is tracked separately in #755.
+- **Fraction and depth (owner, 2026-12-18: "Keep refusing for now"):** the
+  canonical results CSV carries `ResultFraction` and `DepthTop_ft` /
+  `DepthBottom_ft`, but the table is keyed only by well and analyte. A Total
+  and a Dissolved result, or two depths, for one well, analyte and event
+  therefore refuse the table. Before this change, the last row silently won.
+  How to report fractions and depths is follow-up #759.
 
 ## Open questions (owner)
 
 - **Units:** a reading compares value and qualifier but not units, so
   `3.0 ug/L` and `3.0 mg/L` count as identical (#757).
-- **Fraction and depth:** the canonical results CSV carries `ResultFraction`
-  and `DepthTop_ft` / `DepthBottom_ft`, but the table is keyed only by well
-  and analyte. A Total and a Dissolved result, or two depths, for one well,
-  analyte and date therefore now refuse the table. Before this change, the
-  last row silently won. Whether those should become separate columns or
-  rows, or be filtered by an option, is undecided.
 
 ## Alternatives considered
 
