@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -12,7 +13,8 @@ from openpyxl.styles import Font, Alignment, PatternFill
 
 from ..common.config import ND_QUALIFIERS
 from .report_input import well_result_rows
-from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
+from .result_parser import parse_excel_date
+from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
 _FILL_EXCEED = PatternFill(fill_type="solid", fgColor="FF9999")
@@ -29,7 +31,7 @@ class RegulatoryTableSpec:
 
 @dataclass
 class RegulatoryTableResult:
-    workbook_path: Path
+    workbook_path: Optional[Path]  # None: refused, nothing written
     group_count: int
     well_count: int
     exceedance_count: int
@@ -65,6 +67,25 @@ def build_regulatory_table_specs(
     return specs
 
 
+_ISO_DAY = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?)?")
+
+
+def _event_date(text: str) -> Optional[date]:
+    """Calendar date of a SampleDate, time of day dropped (owner, ADR-0149):
+    strict ISO first, then the importers' parser (ArcGIS Pro writes
+    ``6/15/2026 0:00:00``); None when blank or unparseable."""
+    text = text.strip()
+    m = _ISO_DAY.fullmatch(text)
+    if m:
+        try:
+            if m[2]:
+                datetime.strptime(m[2], "%H:%M:%S" if m[2].count(":") == 2 else "%H:%M")
+            return datetime.strptime(m[1], "%Y-%m-%d").date()
+        except ValueError:
+            pass
+    return parse_excel_date(text)
+
+
 def write_regulatory_workbook(
     result_rows: list,
     specs: list,
@@ -82,11 +103,61 @@ def write_regulatory_workbook(
     sl = screening_levels or {}
 
     result_rows = well_result_rows(result_rows, qa)
-    # Index: {(loc, analyte): row}
-    data: dict[tuple, dict] = {}
+    # ADR-0149 (#710): each well's own latest event (sample date) only; an
+    # analyte not tested then stays blank rather than borrowing an older result.
+    by_well: dict[str, list] = defaultdict(list)
     for r in result_rows:
-        key = (r.get("LocationID", ""), r.get("AnalyteName", ""))
-        data[key] = r
+        by_well[r.get("LocationID", "")].append(r)
+    latest: dict[str, str] = {}
+    checked: list = []  # (row, event label) pairs to check for conflicts
+    result_rows, refused = [], False
+    for loc, rows in by_well.items():
+        raw = {r.get("SampleDate", "").strip() for r in rows}
+        days = {_event_date(t) for t in raw}
+        if len(raw) == 1:
+            latest[loc] = raw.pop()
+            result_rows += rows
+            checked += [(r, latest[loc]) for r in rows]
+        elif None in days:
+            refused = True
+            qa.add(QARecord(SEV_ERROR, "reg_table_unordered_dates",
+                            f"{loc}: cannot tell the latest event from SampleDate "
+                            f"values {sorted(raw)}", location_id=loc,
+                            recommended_action="Fix the blank or unreadable sample "
+                                               "dates; no workbook was written."))
+            # Still report conflicts within each readable date (all in one run).
+            checked += [(r, d.isoformat()) for r in rows
+                        if (d := _event_date(r.get("SampleDate", ""))) is not None]
+        else:
+            last = max(days)
+            latest[loc] = last.isoformat()
+            kept = [r for r in rows if _event_date(r.get("SampleDate", "")) == last]
+            result_rows += kept
+            checked += [(r, latest[loc]) for r in kept]
+    # Index: {(loc, analyte): row}
+    data: dict[tuple, dict] = {
+        (r.get("LocationID", ""), r.get("AnalyteName", "")): r for r in result_rows}
+    candidates: dict[tuple, dict] = defaultdict(dict)
+    for r, label in checked:
+        val = r.get("ResultValue", "").strip()
+        num = optional_finite_float(val)
+        reading = (val if num is None else num, r.get("ResultQualifier", "").strip().upper())
+        key = (r.get("LocationID", ""), r.get("AnalyteName", ""), label)
+        candidates[key].setdefault(reading, []).append(r.get("SampleID", ""))
+    # ADR-0149: differing results (value or qualifier) for one well, analyte
+    # and event refuse the whole table; identical duplicates are fine.
+    conflicts = {k: v for k, v in candidates.items() if len(v) > 1}
+    for (loc, analyte, label), readings in sorted(conflicts.items()):
+        found = "; ".join(f"{', '.join(sorted(set(sids)))}: {val} {qual}".rstrip()
+                          for (val, qual), sids in sorted(readings.items(), key=str))
+        qa.add(QARecord(SEV_ERROR, "reg_table_conflicting_results",
+                        f"{loc} {analyte} on {label} has conflicting "
+                        f"results ({found})", location_id=loc, analyte_name=analyte,
+                        recommended_action="Resolve the duplicate results in the "
+                                           "input; no workbook was written."))
+    if conflicts or refused:
+        return RegulatoryTableResult(workbook_path=None, group_count=len(specs),
+                                     well_count=len(by_well), exceedance_count=0, qa=qa)
 
     all_wells = sorted({r.get("LocationID", "") for r in result_rows})
     wb = openpyxl.Workbook()

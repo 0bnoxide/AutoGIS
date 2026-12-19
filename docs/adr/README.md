@@ -167,6 +167,7 @@ Each ADR follows this structure:
 | [146](0146-gui-live-output-and-stop.md) | The GUI streams a step's output and Cancel stops a running step | Accepted | 2026-12-16 |
 | [147](0147-gui-rules-from-one-source.md) | The GUI's command rules come from the tool table and the Click options | Accepted | 2026-12-16 |
 | [148](0148-grouped-command-picker.md) | The GUI command picker groups commands by domain | Accepted | 2026-12-16 |
+| [149](0149-reg-table-latest-event-per-well.md) | The regulatory table shows each well's latest event; conflicting same-date results refuse the table (#710) | Accepted | 2026-12-18 |
 
 ## File naming
 
