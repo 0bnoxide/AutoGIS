@@ -18,10 +18,12 @@ Both helpers are arcpy-free and operate on plain dicts/strings.
 """
 from __future__ import annotations
 
-from datetime import date
+import re
+from datetime import date, datetime
 from typing import Dict, List, Optional, Sequence
 
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
+from .result_parser import parse_excel_date
 from .sample_id import PRIMARY, report_sample_type
 
 #: Report-family column name -> canonical ``AnalyticalResultRecord`` field.
@@ -123,6 +125,46 @@ def validate_iso_date(value: Optional[str], option: str) -> Optional[str]:
     if not ok:
         raise ValueError(
             f"{option}: {text!r} is not a valid ISO date (YYYY-MM-DD). "
-            "Date filters compare against SampleDate as text, so a malformed "
-            "value silently matches no rows instead of failing.")
+            "A malformed filter date would silently match no rows instead "
+            "of failing.")
     return value
+
+
+_ISO_DAY = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?)?")
+
+
+def sample_day(value) -> Optional[date]:
+    """Calendar date of a ``SampleDate`` cell, time of day dropped; None when
+    blank or unreadable.
+
+    Strict ISO first (an optional valid time is ignored), then the importers'
+    ``parse_excel_date``, which reads slash dates as month/day: ArcGIS Pro's
+    CSV export writes ``6/15/2026 0:00:00`` (#756). Same rule as ADR-0149.
+    """
+    text = "" if value is None else str(value).strip()
+    m = _ISO_DAY.fullmatch(text)
+    if m:
+        try:
+            if m[2]:
+                datetime.strptime(m[2], "%H:%M:%S" if m[2].count(":") == 2 else "%H:%M")
+            return datetime.strptime(m[1], "%Y-%m-%d").date()
+        except ValueError:
+            pass
+    return parse_excel_date(text)
+
+
+def require_sample_days(rows: Sequence[dict]) -> None:
+    """Raise ``ValueError`` if any row's ``SampleDate`` is blank or unreadable.
+
+    Builders that order or filter by date call this first, so a date that
+    cannot be read stops the run instead of being guessed at or compared as
+    text (#756).
+    """
+    bad = sorted({str(r.get("SampleDate") or "").strip() for r in rows
+                  if sample_day(r.get("SampleDate")) is None})
+    if bad:
+        shown = ", ".join(repr(b) for b in bad[:5])
+        more = f" and {len(bad) - 5} more" if len(bad) > 5 else ""
+        raise ValueError(
+            f"SampleDate is blank or not a readable date: {shown}{more}. "
+            "Use YYYY-MM-DD or month/day/year (as ArcGIS Pro exports it).")
