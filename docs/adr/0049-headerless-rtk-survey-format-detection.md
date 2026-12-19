@@ -29,7 +29,9 @@ Full design: `docs/superpowers/specs/2026-07-03-headerless-rtk-survey-format-det
 - **Header detection (amended for #714).** Converting the first coordinates
   to numbers mistook malformed data for a header and could yield a false
   pass. Recognize a header by at least three distinct required names
-  from `RTKColumnMap` unless any column in positions 2-4 is a finite number.
+  from `RTKColumnMap` and a mapped label or only nonnumeric text in
+  positions 2-4. Unmapped numeric values (including NaN and infinity)
+  in these positions indicate data when no mapped label is present.
   This preserves reordered headers and allows point IDs and metadata to
   match column names without swallowing valid data. The shared reader
   requires all four mapped columns (point ID, northing, easting and elevation).

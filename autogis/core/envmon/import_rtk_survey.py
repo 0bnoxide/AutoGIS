@@ -273,6 +273,23 @@ def _parse_headerless_csv(
     return out
 
 
+def _is_header(row: list[str], cm: RTKColumnMap) -> bool:
+    # Allow one missing name so read_rows can diagnose it. Metadata can match
+    # all four names, so also check the three headerless coordinate slots.
+    names = [cell.strip() for cell in row]
+    if len(set(cm.required).intersection(names)) < 3:
+        return False
+    if any(name in vars(cm).values() for name in names[1:4]):
+        return True
+    for name in names[1:4]:
+        try:
+            float(name)  # NaN and infinity are bad data, not column labels.
+        except ValueError:
+            continue
+        return False
+    return True
+
+
 def parse_rtk_csv(
     path: Path,
     column_map: Optional[RTKColumnMap] = None,
@@ -293,12 +310,7 @@ def parse_rtk_csv(
             raise InputError("RTK survey contains no valid points (empty file)", path=path)
         return []
 
-    # Allow one missing required name so read_rows can diagnose it. A point ID,
-    # description and extra fields can match even all four names, so numeric
-    # coordinates still identify data regardless of the surrounding metadata.
-    names = [cell.strip() for cell in first_row]
-    if len(set(cm.required).intersection(names)) >= 3 and all(
-            optional_finite_float(name) is None for name in names[1:4]):
+    if _is_header(first_row, cm):
         if (coord_format != "auto" or extra_columns) and qa is not None:
             qa.add(SEV_WARNING, "format_options_ignored",
                    "--format/--extra-columns are no-ops on headered CSV input.")

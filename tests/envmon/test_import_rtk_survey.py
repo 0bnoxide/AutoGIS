@@ -379,8 +379,9 @@ def test_headerless_metadata_can_match_all_four_column_names(tmp_path):
         parse_rtk_csv(p)
 
 
-def test_invalid_first_coordinate_with_header_names_in_metadata(tmp_path):
-    p = _write_csv(tmp_path, "PointID,abc,2000000,10,Northing,Easting,Elevation_ft\n"
+@pytest.mark.parametrize("coords", ["abc,2000000,10", "nan,inf,bad", "nan,inf,-inf"])
+def test_invalid_first_coordinate_with_header_names_in_metadata(tmp_path, coords):
+    p = _write_csv(tmp_path, f"PointID,{coords},Northing,Easting,Elevation_ft\n"
                    "2,500010,2000010,11,4,5,6\n")
     with pytest.raises(InputError, match="row 1: Coord1"):
         parse_rtk_csv(p, extra_columns=["operator", "feature_code"])
@@ -496,6 +497,18 @@ def test_headerless_rejection_reports_id_and_physical_line(tmp_path):
     with pytest.raises(InputError, match="PointID 'B'") as err:
         parse_rtk_csv(p, qa=QACollector())
     assert (err.value.row, err.value.column) == (4, "Coord2")
+
+
+def test_header_can_include_numeric_extra_label(tmp_path):
+    p = _write_csv(tmp_path, "PointID,1,Northing,Easting,Elevation_ft\nA,job,11,22,33\n")
+    [pt] = parse_rtk_csv(p)
+    assert pt.northing == 11
+
+
+def test_explicit_numeric_column_label_is_honored(tmp_path):
+    p = _write_csv(tmp_path, "PointID,1,Easting,Elevation_ft\nA,11,22,33\n")
+    [pt] = parse_rtk_csv(p, column_map=RTKColumnMap(northing="1"))
+    assert pt.northing == 11
 
 
 def test_headered_extra_metadata_does_not_hide_required_columns(tmp_path):
