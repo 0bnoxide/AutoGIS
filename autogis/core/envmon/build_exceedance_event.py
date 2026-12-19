@@ -15,11 +15,13 @@ import csv
 import dataclasses
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import well_result_rows, validate_iso_date
+from .report_input import (require_sample_days, sample_day, validate_iso_date,
+                           well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
@@ -100,18 +102,27 @@ def build_exceedance_event(
                          f"expected one of {SUPPORTED_RULES}")
 
     rows = well_result_rows(result_rows, qa)
+
+    def day(r):
+        return sample_day(r.get("SampleDate"))
+
     if rule == "specific_event_date":
         if not event_date:
             raise ValueError("specific_event_date requires event_date")
         validate_iso_date(event_date, "event_date")
-        rows = [r for r in rows if r.get("SampleDate", "") == event_date]
+        require_sample_days(rows)
+        rows = [r for r in rows if day(r) == date.fromisoformat(event_date)]
     elif rule == "date_range_latest":
         if not date_range:
             raise ValueError("date_range_latest requires date_range")
         lo, hi = date_range
         validate_iso_date(lo, "date_range[0]")
         validate_iso_date(hi, "date_range[1]")
-        rows = [r for r in rows if lo <= r.get("SampleDate", "") <= hi]
+        require_sample_days(rows)
+        rows = [r for r in rows
+                if date.fromisoformat(lo) <= day(r) <= date.fromisoformat(hi)]
+    else:
+        require_sample_days(rows)
 
     groups: Dict[Tuple[str, str], List[dict]] = defaultdict(list)
     for r in rows:
@@ -129,11 +140,10 @@ def build_exceedance_event(
                 recommended_action="Add the analyte to the screening-levels YAML."))
 
         if rule == "max_exceedance_per_location":
-            chosen = max(grp, key=lambda r: (_ratio(r, screening) or -1.0,
-                                             r.get("SampleDate", "")))
+            chosen = max(grp, key=lambda r: (_ratio(r, screening) or -1.0, day(r)))
             reason = "max exceedance ratio per location"
         else:  # latest_per_location / specific_event_date / date_range_latest
-            chosen = max(grp, key=lambda r: r.get("SampleDate", ""))
+            chosen = max(grp, key=day)
             reason = {"latest_per_location": "latest sample per location",
                       "specific_event_date": f"event date {event_date}",
                       "date_range_latest": "latest within date range"}[rule]
