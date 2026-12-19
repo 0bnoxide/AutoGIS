@@ -71,7 +71,8 @@ def test_export_wqx_out_dir_unresolvable_path(tmp_path, loop_resolve):
         "--report", str(tmp_path / "r.md")])
     _assert_clean_error(result)
     assert "Error: cannot resolve: " in result.output, result.output
-    assert not (tmp_path / LOOP).exists() and not (tmp_path / "r.md").exists()
+    assert not (tmp_path / LOOP).exists()
+    assert not (tmp_path / "r.md").exists()
 
 
 def test_photos_out_unresolvable_path(tmp_path, loop_resolve):
@@ -81,7 +82,8 @@ def test_photos_out_unresolvable_path(tmp_path, loop_resolve):
         "--out-csv", str(tmp_path / LOOP), "--report", str(tmp_path / "r.md")])
     _assert_clean_error(result)
     assert "Error: cannot resolve: " in result.output, result.output
-    assert not (tmp_path / LOOP).exists() and not (tmp_path / "r.md").exists()
+    assert not (tmp_path / LOOP).exists()
+    assert not (tmp_path / "r.md").exists()
 
 
 def test_download_msl_dem_report_guard_unresolvable_path(tmp_path, loop_resolve):
