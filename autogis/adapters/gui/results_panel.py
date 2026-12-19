@@ -8,12 +8,12 @@ import sys
 from PySide6.QtGui import QColor, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QFrame,
     QLabel,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
-    QWidget,
 )
 
 from ..workflow.executor import _SEV_ORDER, Decision, StepResult, _stderr_tail
@@ -61,7 +61,7 @@ def _colorize_output(text: str) -> str:
             + "</pre>")
 
 
-class ResultsPanel(QWidget):
+class ResultsPanel(QFrame):
     """Shows one step's outcome. ``status``, ``qa_table`` and ``output`` are
     public so the window can write the status line for non-result events."""
 

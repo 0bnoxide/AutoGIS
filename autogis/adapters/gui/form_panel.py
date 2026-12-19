@@ -204,10 +204,12 @@ class FormPanel(QWidget):
         self.field_browse_buttons: dict[str, QPushButton] = {}
 
         self.help_label = QLabel()
+        self.help_label.setTextFormat(Qt.PlainText)
         self.help_label.setWordWrap(True)
         layout.addWidget(self.help_label)
 
         self.form_layout = QFormLayout()
+        self.form_layout.setSpacing(3)
         form_container = QWidget()
         form_container.setLayout(self.form_layout)
         # Without a scroll area the layout minimum pins the window at ~874x871
@@ -226,10 +228,14 @@ class FormPanel(QWidget):
             self.form_layout.removeRow(0)
         self.field_widgets.clear()
         self.field_browse_buttons.clear()
+        # Reflow CLI paragraphs to the window width. Keep the original help
+        # available even when a narrow splitter clips a long description.
+        help_text = (form.help_text or "") if form else ""
+        self.help_label.setToolTip(help_text)
+        paragraphs = help_text.strip().split("\n\n")
+        self.help_label.setText("\n".join(" ".join(p.splitlines()) for p in paragraphs))
         if form is None:
-            self.help_label.clear()
             return
-        self.help_label.setText(form.help_text or "")
         for field in form.fields:
             # Must precede every kind-specific branch below (#350): a
             # repeatable path/choice field would otherwise be captured by

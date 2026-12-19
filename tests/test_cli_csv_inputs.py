@@ -641,6 +641,49 @@ def test_windows_1252_report_input_is_read_with_a_warning(tmp_path, argv):
     assert "input_encoding" in result.output, result.output
 
 
+@pytest.mark.parametrize("flag", ["--points", "--coords", "--results"])
+def test_draft_plume_boundary_out_must_not_overwrite_an_input(tmp_path, flag):
+    pts = tmp_path / "pts.csv"
+    pts.write_text("location_id,x,y\nA,0,0\nB,1,0\nC,0,1\n", encoding="utf-8")
+    res = tmp_path / "res.csv"
+    res.write_text("LocationID,ExceedsScreeningLevel\nA,1\n", encoding="utf-8")
+    inputs = (["--points", str(pts)] if flag == "--points"
+              else ["--results", str(res), "--coords", str(pts)])
+    victim = res if flag == "--results" else pts
+    before = victim.read_bytes()
+    # The second spelling goes through a folder the writer would create.
+    for out in (victim, tmp_path / "nodir" / ".." / victim.name):
+        result = CliRunner().invoke(autogis, [
+            "envmon", "draft-plume-boundary", *inputs, "--out", str(out)])
+        assert result.exit_code != 0, result.output
+        assert "must not overwrite an input file" in result.output, result.output
+        assert victim.read_bytes() == before
+
+
+def test_draft_plume_boundary_out_symlink_alias_and_loop(tmp_path):
+    import os
+    pts = tmp_path / "pts.csv"
+    pts.write_text("location_id,x,y\nA,0,0\nB,1,0\nC,0,1\n", encoding="utf-8")
+    link, loop1, loop2 = tmp_path / "link.json", tmp_path / "l1", tmp_path / "l2"
+    try:
+        os.symlink(pts, link)
+        os.symlink(loop2, loop1)
+        os.symlink(loop1, loop2)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not supported here")
+    before = pts.read_bytes()
+    alias = CliRunner().invoke(autogis, [
+        "envmon", "draft-plume-boundary", "--points", str(pts), "--out", str(link)])
+    assert alias.exit_code == 1, alias.output
+    assert "must not overwrite an input file" in alias.output
+    assert pts.read_bytes() == before
+    # A symlink-loop --out is a clean write error, never a raw traceback (#741).
+    loop = CliRunner().invoke(autogis, [
+        "envmon", "draft-plume-boundary", "--points", str(pts), "--out", str(loop1)])
+    assert isinstance(loop.exception, SystemExit) and loop.exit_code != 0, loop.output
+    assert "cannot write" in loop.output, loop.output
+
+
 def test_nonfinite_extended_first_point_cannot_turn_precision_into_elevation(tmp_path):
     survey = tmp_path / "extended.csv"
     survey.write_text(

@@ -18,6 +18,22 @@ from autogis.adapters.cli._shared import (
 )
 
 
+def _reject_out_overwriting_input(out_path, inputs):
+    """Fail before any write if ``out_path`` is the same file as an input.
+
+    ``realpath`` collapses ``..`` through folders the writer will create and
+    follows symlinks; ``samefile`` then covers hard links and case-insensitive
+    filesystems. ``Path.resolve()`` is avoided: it raises on a symlink loop
+    before Python 3.13 (#741).
+    """
+    target = os.path.realpath(out_path)
+    if os.path.exists(target):
+        for src in filter(None, inputs):
+            if os.path.samefile(target, src):
+                raise click.ClickException(
+                    f"--out must not overwrite an input file: {src}")
+
+
 @autogis.command("handoff")
 @click.option("--input", "input_path", required=True,
               type=click.Path(exists=True, dir_okay=False),
@@ -118,12 +134,7 @@ def build_analytical_key_cmd(analyte_dict, screening_levels, matrix, out_path,
     if not out_path:
         click.echo(format_key_markdown(rows, matrix=matrix, site_id=site_id))
         return
-    target = Path(out_path).resolve(strict=False)
-    for src in (analyte_dict, screening_levels):
-        if (str(target).casefold() == str(Path(src).resolve()).casefold()
-                or (target.exists() and target.samefile(src))):
-            raise click.ClickException(
-                f"--out must not overwrite an input file: {src}")
+    _reject_out_overwriting_input(out_path, (analyte_dict, screening_levels))
     suffix = Path(out_path).suffix.lower()
     try:
         if suffix == ".csv":
@@ -783,6 +794,8 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
     if boundary_fc and not gdb:
         raise click.UsageError("--boundary-fc requires --gdb (the clip happens "
                                "during the GDB write).")
+    if out_path:
+        _reject_out_overwriting_input(out_path, (points_csv, coords_csv, results_csv))
     if gdb:
         _guard("draft-plume-boundary")
 
