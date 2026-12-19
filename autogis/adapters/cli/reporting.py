@@ -11,6 +11,7 @@ import click
 
 from autogis.core.common.tabular import InputError
 from autogis.adapters.cli._shared import (
+    _check_report_writable,
     _guard,
     _read_csv_rows,
     _read_records,
@@ -947,6 +948,8 @@ def photos_points_cmd(harvest_dir, out_csv, out_geojson, report, fail_on):
         write_points_csv, write_points_geojson)
     qa = QACollector()
     records = _load_photo_records_or_fail(harvest_dir, qa)
+    if report:
+        _check_report_writable(report)  # a looping --report fails before any write (#743)
     _reject_harvest_input_overwrite(
         harvest_dir, out_csv, out_geojson, report)
     n = 0
@@ -978,6 +981,8 @@ def photos_qa_cmd(harvest_dir, max_offset_m, report, fail_on):
     from autogis.core.envmon.photo_metadata import evaluate_photo_qa
     qa = QACollector()
     records = _load_photo_records_or_fail(harvest_dir, qa)
+    if report:
+        _check_report_writable(report)  # a looping --report fails before any write (#743)
     _reject_harvest_input_overwrite(harvest_dir, report)
     s = evaluate_photo_qa(records, qa, max_offset_m=max_offset_m)
     click.echo(f"Photo QA: {s['n_photos']} photo(s); "
@@ -1005,6 +1010,8 @@ def photos_log_cmd(harvest_dir, out_path, fmt, title, report, fail_on):
     from autogis.core.envmon.photo_log import write_log
     qa = QACollector()
     records = _load_photo_records_or_fail(harvest_dir, qa)
+    if report:
+        _check_report_writable(report)  # a looping --report fails before any write (#743)
     _reject_harvest_input_overwrite(harvest_dir, out_path, report)
     try:
         n = write_log(records, Path(out_path), fmt=fmt, title=title)
@@ -1030,6 +1037,8 @@ def photos_kmz_cmd(harvest_dir, out_path, thumb_px, report, fail_on):
     from autogis.core.envmon.photo_points import write_kmz
     qa = QACollector()
     records = _load_photo_records_or_fail(harvest_dir, qa)
+    if report:
+        _check_report_writable(report)  # a looping --report fails before any write (#743)
     _reject_harvest_input_overwrite(harvest_dir, out_path, report)
     n = write_kmz(records, Path(out_path), thumb_px=thumb_px)
     click.echo(f"KMZ: {n} placemark(s) -> {out_path}")

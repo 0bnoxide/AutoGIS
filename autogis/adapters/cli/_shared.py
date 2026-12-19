@@ -82,7 +82,7 @@ def _resolve_or_fail(path) -> Path:
     try:
         return Path(path).resolve(strict=False)
     except RuntimeError as exc:
-        raise click.ClickException(f"cannot resolve {path}: {exc}") from None
+        raise click.ClickException(f"cannot resolve: {exc}") from None
 
 
 def _reject_report_path_in_artifact(report, artifact_dir) -> None:
@@ -96,6 +96,8 @@ def _reject_report_path_in_artifact(report, artifact_dir) -> None:
     if ":" in report_path.name:
         raise click.ClickException(
             "--report must not name an alternate data stream")
+    # Before any artifact write: on 3.13+ resolve no longer raises on a loop (#743).
+    _check_report_writable(report)
     conflicts = report_path.is_relative_to(artifact_path)
     if report_path.exists() and artifact_path.is_dir() and not conflicts:
         for current, dirnames, filenames in os.walk(

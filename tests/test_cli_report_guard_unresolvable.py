@@ -69,11 +69,52 @@ def test_download_msl_dem_report_guard_unresolvable_path(tmp_path, loop_resolve)
     assert not (tmp_path / "dem.tif").exists()
 
 
-def test_export_wqx_report_real_symlink_loop(tmp_path):
+def _loop(tmp_path):
     loop1, loop2 = tmp_path / LOOP, tmp_path / "q2"
     try:
         os.symlink(loop2, loop1)
         os.symlink(loop1, loop2)
     except (OSError, NotImplementedError):
         pytest.skip("symlinks not supported here")
-    _assert_clean_error(_wqx(tmp_path, loop1))
+    return loop1
+
+
+def _photos_points(tmp_path, report):
+    (tmp_path / "manifest.json").write_text(json.dumps([]), encoding="utf-8")
+    return CliRunner().invoke(autogis, [
+        "envmon", "photos", "points", "--harvest-dir", str(tmp_path),
+        "--out-csv", str(tmp_path / "o.csv"), "--report", str(report)])
+
+
+def test_export_wqx_report_real_symlink_loop(tmp_path):
+    # 3.13+: resolve no longer raises, so the loop must still fail before any write.
+    _assert_clean_error(_wqx(tmp_path, _loop(tmp_path)))
+    assert not (tmp_path / "out").exists()
+
+
+def test_photos_report_real_symlink_loop(tmp_path):
+    _assert_clean_error(_photos_points(tmp_path, _loop(tmp_path)))
+    assert not (tmp_path / "o.csv").exists()
+
+
+@pytest.fixture
+def unwritable_report(monkeypatch):
+    """The report writability check refuses, as it does for a loop on 3.13+."""
+    import click
+    from autogis.adapters.cli import _shared, reporting
+
+    def refuse(report, inputs=()):
+        raise click.ClickException(f"cannot write {report}: looping symlink")
+
+    monkeypatch.setattr(_shared, "_check_report_writable", refuse)
+    monkeypatch.setattr(reporting, "_check_report_writable", refuse, raising=False)
+
+
+def test_export_wqx_checks_report_before_any_write(tmp_path, unwritable_report):
+    _assert_clean_error(_wqx(tmp_path, tmp_path / "r.md"))
+    assert not (tmp_path / "out").exists()
+
+
+def test_photos_checks_report_before_any_write(tmp_path, unwritable_report):
+    _assert_clean_error(_photos_points(tmp_path, tmp_path / "r.md"))
+    assert not (tmp_path / "o.csv").exists()
