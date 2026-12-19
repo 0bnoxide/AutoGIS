@@ -405,15 +405,32 @@ def screening_for(screening_levels: dict, matrix: str,
     return (screening_levels.get(matrix, {}) or {}).get(canonical)
 
 
-def screening_number(value, context: str) -> float:
-    """Reject non-finite screening levels before comparisons or ratios."""
-    try:
-        level = float(value)
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ConfigError(f"{context} is not a number ({value!r}).") from exc
-    if not math.isfinite(level):
-        raise ConfigError(f"{context} is not a finite number ({value!r}).")
-    return level
+def validate_screening_numbers(levels: dict, *, path=None) -> None:
+    """Check raw thresholds before either YAML layout is flattened or transposed."""
+    def check(key, value):
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return  # Existing shape checks handle non-numbers (#650).
+        except OverflowError:
+            number = math.inf
+        if not math.isfinite(number):
+            prefix = f"{path}: " if path is not None else ""
+            raise ConfigError(
+                f"{prefix}screening level for {key} is not a finite number ({value!r}).")
+
+    for outer, entries in levels.items():
+        if not isinstance(entries, dict):
+            check(repr(outer), entries)
+            continue
+        for inner, entry in entries.items():
+            key = f"{outer!r}/{inner!r}"
+            if isinstance(entry, dict):
+                for field in ("value", "level"):
+                    if field in entry:
+                        check(key, entry[field])
+            else:
+                check(key, entry)
 
 
 def load_flat_screening_levels(path: Path) -> Dict[str, float]:
@@ -439,6 +456,7 @@ def load_flat_screening_levels(path: Path) -> Dict[str, float]:
     (``Benzene:``) and an empty matrix (``SO:``) stay legal in either shape.
     """
     raw = load_screening_levels(path)
+    validate_screening_numbers(raw, path=path)
     if not raw:
         return {}
 
@@ -458,7 +476,12 @@ def load_flat_screening_levels(path: Path) -> Dict[str, float]:
         for k, v in raw.items():
             if v is None:
                 continue
-            out[str(k)] = screening_number(v, f"{path}: screening level for {k!r}")
+            try:
+                out[str(k)] = float(v)
+            except (TypeError, ValueError) as exc:
+                raise ConfigError(
+                    f"{path}: screening level for {k!r} is not a number "
+                    f"({v!r}).") from exc
         return out
 
     flat: Dict[str, float] = {}
@@ -470,8 +493,12 @@ def load_flat_screening_levels(path: Path) -> Dict[str, float]:
             value = entry.get("value") if isinstance(entry, dict) else entry
             if value is None:
                 continue
-            value = screening_number(
-                value, f"{path}: screening level for {analyte!r} in matrix {matrix!r}")
+            try:
+                value = float(value)
+            except (TypeError, ValueError) as exc:
+                raise ConfigError(
+                    f"{path}: screening level for {analyte!r} in matrix "
+                    f"{matrix!r} is not a number ({value!r}).") from exc
             if analyte in flat and flat[analyte] != value:
                 raise ConfigError(
                     f"{path}: analyte {analyte!r} has conflicting screening "

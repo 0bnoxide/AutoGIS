@@ -137,6 +137,9 @@ def test_unwrapped_canonical_screening_file_flags_exceedance(tmp_path):
 
 @pytest.mark.parametrize("body", [
     "Benzene: {GW: {unit: ug/L, level: .nan}}",
+    "screening_levels: {GW: {Benzene: .nan}}",
+    "Benzene: {GW: .inf}",
+    "Benzene: {GW: {level: .nan}}\nGW: {X: {value: 5}}",
     "GW: {Benzene: {units: ug/L, value: .inf}}",
     "screening_levels: {GW: {Benzene: {value: -.inf}}}",
     "Other: {GW: {level: 5}, SOIL: {level: .nan}}",
@@ -157,10 +160,11 @@ def test_nonfinite_screening_rejected_before_apply(tmp_path, body):
     assert out.read_bytes() == b"prior"
 
 
-def test_nonfinite_report_level_preserves_existing_output(tmp_path):
+@pytest.mark.parametrize("body", ["Benzene: .nan", "Benzene: {GW: {level: .inf}}"])
+def test_nonfinite_report_level_preserves_existing_output(tmp_path, body):
     src = Path(__file__).parent / "fixtures" / "report_golden" / "results.csv"
     levels, out = tmp_path / "sl.yaml", tmp_path / "out.csv"
-    levels.write_text("Benzene: .nan", encoding="utf-8")
+    levels.write_text(body, encoding="utf-8")
     out.write_bytes(b"prior")
     result = CliRunner().invoke(autogis, [
         "envmon", "build-max-result-dataset", "--results", str(src),
