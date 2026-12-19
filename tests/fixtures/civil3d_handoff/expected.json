@@ -1,0 +1,60 @@
+{
+  "_about": "Synthetic Civil 3D handoff fixture for #542 / #238. Invented coordinates, no survey or client data. Regenerate with: python tests/fixtures/make_civil3d_handoff_fixture.py. Checklist: docs/qa/civil3d-handoff-checklist.md.",
+  "frozen_clock": "2026-01-01T00:00:00",
+  "sha256_lf_normalized": {
+    "_covers": "sha256 of each committed file after replacing CRLF with LF (writers use platform line endings).",
+    "points.csv": "92444921f64761ea336ed919f3f70ac5dbf53733baa2584c0d0b4d78e0e2b921",
+    "points.json": "5fdce772b04e28326af97002c08a3c763713532f9b479461298ae24278338a93",
+    "lines.json": "c67266f714ee6d4696c0dcc64ad5768827e9544bd06936b1988142cb4ae3265d",
+    "cad_mapping.yaml": "c0e9873736457de7fb7bbb34174892c3a2f321ff991c6814e5eaf9b4b3195028",
+    "points_pnezd.xml": "27ebd593c360745b97f545de264c091f37ecf8670b1adf139605d8641a6acd43",
+    "projection_note.txt": "3e88c0d1e5feba74f7946e74ab8a5a260c0e69c8f6f0739bb9a28960145b331c",
+    "tin_surface.xml": "ebf2f05c9c435b1d99b2615350684ac10bab72699cc76c4758918c11538f46c3",
+    "mapping_report.csv": "15700d1aefc95f10eb5e4d505e758884b77c32b2444c0ef33c78601646c9b1ad"
+  },
+  "crs": {
+    "epsg": 2256,
+    "name": "EPSG:2256",
+    "linear_unit": "foot",
+    "elevation_unit": "feet",
+    "extent": {"easting_min": 1968500.0, "easting_max": 1968700.0,
+               "northing_min": 500000.0, "northing_max": 500200.0,
+               "elevation_min": 3200.0, "elevation_max": 3210.0}
+  },
+  "cgpoints": {
+    "file": "points_pnezd.xml",
+    "produced_by": "autogis envmon export-civil3d --points points.csv --crs EPSG:2256 --out-dir <dir> --landxml --units foot",
+    "count": 9,
+    "point_numbers": ["1", "2", "3", "4", "5", "6", "7", "8", "9"],
+    "first": {"number": "1", "northing": 500000.0, "easting": 1968500.0, "elevation": 3200.0},
+    "last": {"number": "9", "northing": 500200.0, "easting": 1968700.0, "elevation": 3210.0}
+  },
+  "tin": {
+    "file": "tin_surface.xml",
+    "produced_by": "toolbox_core.surface_from_triangle_json -> landxml.write_landxml_surface (the arcpy-free tail of the .pyt TIN export)",
+    "surface_name": "AutoGIS_Fixture_TIN",
+    "surf_type": "TIN",
+    "points": 9,
+    "faces": 8,
+    "face_triples": [[1, 2, 3], [1, 3, 4], [2, 5, 6], [2, 6, 3],
+                     [4, 3, 7], [4, 7, 8], [3, 6, 9], [3, 9, 7]]
+  },
+  "cad": {
+    "mapping_file": "cad_mapping.yaml",
+    "mapping_report": "mapping_report.csv",
+    "layers": {
+      "AUTOGIS-FIX-PT": {"gis_layer": "fixture_points", "geometry": "point",
+                         "source_file": "points.json", "entities": 9,
+                         "color": 1, "linetype": "Continuous"},
+      "AUTOGIS-FIX-LN": {"gis_layer": "fixture_lines", "geometry": "polyline",
+                         "source_file": "lines.json", "entities": 5,
+                         "color": 3, "linetype": "Continuous"}
+    },
+    "total_entities": 14,
+    "dwg_dxf": "Not generated here: ArcPy ExportCAD output must be produced by the single native QA worker (see checklist)."
+  },
+  "blocking_qa": {
+    "unmapped_layer": "unmapped_layers",
+    "blank_crs": "missing_crs"
+  }
+}

@@ -1,0 +1,18 @@
+<?xml version='1.0' encoding='utf-8'?>
+<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2" date="2026-01-01" time="00:00:00">
+  <Units>
+    <Imperial linearUnit="foot" areaUnit="squareFoot" volumeUnit="cubicFeet" temperatureUnit="fahrenheit" pressureUnit="inHG" elevationUnit="feet" />
+  </Units>
+  <CoordinateSystem name="EPSG:2256" epsgCode="2256" />
+  <CgPoints>
+    <CgPoint name="1" desc="synthetic">500000.0 1968500.0 3200.0</CgPoint>
+    <CgPoint name="2" desc="synthetic">500000.0 1968600.0 3202.0</CgPoint>
+    <CgPoint name="3" desc="synthetic">500000.0 1968700.0 3204.0</CgPoint>
+    <CgPoint name="4" desc="synthetic">500100.0 1968500.0 3203.0</CgPoint>
+    <CgPoint name="5" desc="synthetic">500100.0 1968600.0 3210.0</CgPoint>
+    <CgPoint name="6" desc="synthetic">500100.0 1968700.0 3207.0</CgPoint>
+    <CgPoint name="7" desc="synthetic">500200.0 1968500.0 3206.0</CgPoint>
+    <CgPoint name="8" desc="synthetic">500200.0 1968600.0 3208.0</CgPoint>
+    <CgPoint name="9" desc="synthetic">500200.0 1968700.0 3210.0</CgPoint>
+  </CgPoints>
+</LandXML>

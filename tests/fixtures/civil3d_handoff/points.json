@@ -1,0 +1,97 @@
+{
+  "geometryType": "esriGeometryPoint",
+  "spatialReference": {
+    "wkid": 2256
+  },
+  "fields": [
+    {
+      "name": "name",
+      "type": "esriFieldTypeString",
+      "alias": "name",
+      "length": 16
+    }
+  ],
+  "features": [
+    {
+      "attributes": {
+        "name": "FP-1"
+      },
+      "geometry": {
+        "x": 1968500.0,
+        "y": 500000.0
+      }
+    },
+    {
+      "attributes": {
+        "name": "FP-2"
+      },
+      "geometry": {
+        "x": 1968600.0,
+        "y": 500000.0
+      }
+    },
+    {
+      "attributes": {
+        "name": "FP-3"
+      },
+      "geometry": {
+        "x": 1968700.0,
+        "y": 500000.0
+      }
+    },
+    {
+      "attributes": {
+        "name": "FP-4"
+      },
+      "geometry": {
+        "x": 1968500.0,
+        "y": 500100.0
+      }
+    },
+    {
+      "attributes": {
+        "name": "FP-5"
+      },
+      "geometry": {
+        "x": 1968600.0,
+        "y": 500100.0
+      }
+    },
+    {
+      "attributes": {
+        "name": "FP-6"
+      },
+      "geometry": {
+        "x": 1968700.0,
+        "y": 500100.0
+      }
+    },
+    {
+      "attributes": {
+        "name": "FP-7"
+      },
+      "geometry": {
+        "x": 1968500.0,
+        "y": 500200.0
+      }
+    },
+    {
+      "attributes": {
+        "name": "FP-8"
+      },
+      "geometry": {
+        "x": 1968600.0,
+        "y": 500200.0
+      }
+    },
+    {
+      "attributes": {
+        "name": "FP-9"
+      },
+      "geometry": {
+        "x": 1968700.0,
+        "y": 500200.0
+      }
+    }
+  ]
+}

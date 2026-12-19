@@ -1,0 +1,9 @@
+# Synthetic GIS -> CAD mapping for the #542 / #238 handoff fixture.
+fixture_points:
+  cad_layer: AUTOGIS-FIX-PT
+  color: 1
+  linetype: Continuous
+fixture_lines:
+  cad_layer: AUTOGIS-FIX-LN
+  color: 3
+  linetype: Continuous
