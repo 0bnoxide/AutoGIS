@@ -19,7 +19,7 @@ import openpyxl
 from openpyxl.chart import LineChart, Reference
 from openpyxl.utils import get_column_letter
 
-from .report_input import normalize_report_rows
+from .report_input import well_result_rows
 from ..common.tabular import optional_finite_float, read_rows
 
 # Each series block occupies this many rows so stacked charts never overlap.
@@ -56,7 +56,7 @@ def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
     path = Path(path)
     groups: dict[tuple[str, str], TrendSeries] = {}
 
-    for row in normalize_report_rows(read_rows(path, qa=qa)):
+    for row in well_result_rows(read_rows(path, qa=qa), qa):
         loc = row.get("LocationID", "").strip()
         analyte = row.get("AnalyteName", "").strip()
         sample_date = row.get("SampleDate", "").strip()

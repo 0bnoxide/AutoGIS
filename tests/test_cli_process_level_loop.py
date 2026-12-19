@@ -4,6 +4,7 @@ import dataclasses
 from datetime import date
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from autogis.adapters.cli import autogis
@@ -93,3 +94,36 @@ def test_misclosure_error_exits_nonzero(tmp_path):
     ])
     # Should exit 1 because misclosure ERROR with --fail-on error
     assert r.exit_code == 1
+
+
+@pytest.mark.parametrize("option", ["--known-elevation", "--tolerance"])
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "1e999"])
+def test_nonfinite_option_rejected_before_writing(tmp_path, option, value):
+    result = _invoke_loop(tmp_path, value if option == "--known-elevation" else "100",
+                          value if option == "--tolerance" else "0.05")
+    assert result.exit_code == 2, result.output
+    assert option in result.output and "Invalid value" in result.output
+
+
+def test_finite_inputs_overflow_misclosure(tmp_path):
+    # Final elevation -1e308 and benchmark +1e308 are finite, their difference isn't.
+    result = _invoke_loop(tmp_path, "1e308", "1", foresight=1e308)
+    assert result.exit_code == 1, result.output
+    assert "misclosure" in result.output.lower() and "finite" in result.output
+
+
+def _invoke_loop(tmp_path, known, tolerance, foresight=1.0):
+    src, run, adjusted = (tmp_path / f"{name}.csv" for name in ("src", "run", "adj"))
+    _write_obs_csv(src, [_obs(1, "BM", bs=1), _obs(1, "TP", fs=foresight),
+                         _obs(2, "TP", bs=1), _obs(2, "BM", fs=foresight)])
+    run.write_bytes(b"prior run")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "process-level-loop", "--observations-csv", str(src),
+        "--run-id", "L1", "--site-id", "S", "--survey-date", "2026-04-01",
+        "--benchmark-id", "BM", "--known-elevation", known, "--tolerance", tolerance,
+        "--run-output", str(run), "--observations-output", str(adjusted)])
+    assert "Status: PASS" not in result.output and "Adjusted: True" not in result.output
+    assert "Traceback" not in result.output
+    assert run.read_bytes() == b"prior run"
+    assert not adjusted.exists()
+    return result
