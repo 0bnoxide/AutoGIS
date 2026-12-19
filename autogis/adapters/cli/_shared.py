@@ -210,9 +210,16 @@ def _classify_exit(exc):
 # Only input/IO error types -- programming errors (TypeError, KeyError, ...)
 # keep their traceback so real defects stay visible. AUTOGIS_DEBUG=1 re-raises
 # the original for the full traceback.
+# openpyxl parses workbook XML with lxml when installed, else ElementTree (#705).
+from xml.etree.ElementTree import ParseError
+try:
+    from lxml.etree import XMLSyntaxError  # lxml is optional
+except ImportError:
+    XMLSyntaxError = ParseError
 _INPUT_ERRORS = (OSError, UnicodeDecodeError, csv.Error, yaml.YAMLError,
                  json.JSONDecodeError, ConfigError, InputError,
-                 zipfile.BadZipFile, InvalidFileException)  # not-an-xlsx workbook
+                 zipfile.BadZipFile, InvalidFileException,  # not-an-xlsx workbook
+                 ParseError, XMLSyntaxError)  # broken XML inside the workbook
 
 
 def _is_input_error(exc) -> bool:
