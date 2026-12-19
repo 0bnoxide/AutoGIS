@@ -10,6 +10,7 @@ import csv
 import errno
 import json
 import zipfile
+import xml.etree.ElementTree as ET
 
 import click
 import pytest
@@ -44,6 +45,14 @@ def _yaml_error():
     raise AssertionError("YAML parsed")
 
 
+def _xml_error(parse):
+    try:
+        parse("<Types><Def")
+    except Exception as exc:
+        return exc
+    raise AssertionError("XML parsed")
+
+
 INPUT_ERRORS = [
     FileNotFoundError(errno.ENOENT, "No such file or directory", "x.csv"),
     PermissionError(errno.EACCES, "Permission denied", "locked.xlsx"),
@@ -55,7 +64,13 @@ INPUT_ERRORS = [
     InputError("'nan' is not a finite number", path="wells.csv", row=3, column="x"),
     zipfile.BadZipFile("File is not a zip file"),
     InvalidFileException("openpyxl does not support .txt file format"),
+    _xml_error(ET.fromstring),
 ]
+try:  # openpyxl parses with lxml when it is installed (#705)
+    from lxml import etree as _lxml_etree
+    INPUT_ERRORS.append(_xml_error(_lxml_etree.fromstring))
+except ImportError:
+    pass
 
 
 @pytest.mark.parametrize("exc", INPUT_ERRORS, ids=lambda e: type(e).__name__)
@@ -195,3 +210,52 @@ def test_real_command_empty_workbook_is_clean(tmp_path):
 
     assert result.exit_code == 1
     assert result.output.startswith("Error: File is not a zip file")
+
+
+def _truncated_xml_workbook(tmp_path):
+    """Valid zip, broken [Content_Types].xml: the #705 repro."""
+    path = tmp_path / "trunc.xlsx"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml", '<Types xmlns="x"><Def')
+    return path
+
+
+def test_real_command_broken_workbook_xml_is_clean(tmp_path):
+    """openpyxl raises lxml's XMLSyntaxError (lxml installed) or ElementTree's
+    ParseError; either is a one-line error, not a traceback (#705)."""
+    result = CliRunner().invoke(
+        autogis, ["envmon", "inspect", str(_truncated_xml_workbook(tmp_path))])
+
+    assert result.exit_code == 1, repr(result.exception)
+    assert isinstance(result.exception, SystemExit), repr(result.exception)
+    assert result.output.startswith("Error: ")
+    assert "(set AUTOGIS_DEBUG=1 for the traceback)" in result.output
+
+
+def test_real_command_broken_workbook_xml_is_clean_without_lxml(tmp_path):
+    """lxml is optional: with it blocked, openpyxl falls back to ElementTree."""
+    import subprocess
+    import sys
+    code = (
+        "import sys; sys.modules['lxml'] = sys.modules['lxml.etree'] = None\n"
+        "from click.testing import CliRunner\n"
+        "from autogis.adapters.cli import autogis\n"
+        "r = CliRunner().invoke(autogis, ['envmon', 'inspect', sys.argv[1]])\n"
+        "print(r.exit_code, type(r.exception).__name__)\n"
+        "print(r.output)\n")
+    proc = subprocess.run(
+        [sys.executable, "-c", code, str(_truncated_xml_workbook(tmp_path))],
+        capture_output=True, text=True, timeout=120)
+    assert proc.returncode == 0, proc.stderr
+    status, output = proc.stdout.split("\n", 1)
+    assert status == "1 SystemExit", proc.stdout
+    assert output.startswith("Error: ")
+    assert "(set AUTOGIS_DEBUG=1 for the traceback)" in output
+
+
+def test_real_command_broken_workbook_xml_debug_keeps_traceback(tmp_path, monkeypatch):
+    monkeypatch.setenv("AUTOGIS_DEBUG", "1")
+    result = CliRunner().invoke(
+        autogis, ["envmon", "inspect", str(_truncated_xml_workbook(tmp_path))])
+
+    assert isinstance(result.exception, SyntaxError), repr(result.exception)
