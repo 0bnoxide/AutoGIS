@@ -91,13 +91,14 @@ def _reject_report_path_in_artifact(report, artifact_dir) -> None:
         return
     from autogis.core.envmon.report_figure_package import _is_link_or_reparse
 
-    artifact_path = _resolve_or_fail(artifact_dir)
-    report_path = _resolve_or_fail(report)
-    if ":" in report_path.name:
+    if ":" in Path(report).name:
         raise click.ClickException(
             "--report must not name an alternate data stream")
-    # Before any artifact write: on 3.13+ resolve no longer raises on a loop (#743).
+    # Before any artifact write and before resolve: a looping report fails the
+    # same way on every Python (resolve raises on one only before 3.13) (#743).
     _check_report_writable(report)
+    artifact_path = _resolve_or_fail(artifact_dir)
+    report_path = _resolve_or_fail(report)
     conflicts = report_path.is_relative_to(artifact_path)
     if report_path.exists() and artifact_path.is_dir() and not conflicts:
         for current, dirnames, filenames in os.walk(
@@ -463,19 +464,20 @@ def _check_report_writable(report, inputs=()):
         raise click.ClickException(
             f"cannot write {p}: {bad!r} is not a valid Windows file name")
     try:
-        target = p.resolve(strict=False)
         st = _stat_or_none(p)
+        # lstat, not is_symlink: a broken NTFS junction isn't a symlink to
+        # Path.is_symlink() but still blocks the write. Checked before resolve,
+        # which raises on a loop before Python 3.13 (#743).
+        if st is None and _stat_or_none(p, follow_symlinks=False) is not None:
+            raise click.ClickException(  # writer opens the link itself
+                f"cannot write {p}: dangling or looping symlink or junction")
+        target = p.resolve(strict=False)
         for src in map(Path, inputs):
             if (str(target).casefold() == str(src.resolve(strict=False)).casefold()
                     or (st is not None and (src_st := _stat_or_none(src)) is not None
                         and os.path.samestat(st, src_st))):
                 raise click.ClickException(
                     f"--report must not overwrite an input file: {src}")
-        # lstat, not is_symlink: a broken NTFS junction isn't a symlink to
-        # Path.is_symlink() but still blocks the write.
-        if st is None and _stat_or_none(p, follow_symlinks=False) is not None:
-            raise click.ClickException(  # writer opens the link itself
-                f"cannot write {p}: dangling or looping symlink or junction")
         if st is not None:
             if stat.S_ISDIR(st.st_mode):
                 raise click.ClickException(f"cannot write {p}: is a directory")

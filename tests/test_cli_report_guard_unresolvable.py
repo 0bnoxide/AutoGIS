@@ -97,6 +97,25 @@ def test_photos_report_real_symlink_loop(tmp_path):
     assert not (tmp_path / "o.csv").exists()
 
 
+@pytest.mark.parametrize("simulate_311", [False, True], ids=["native", "py311-resolve"])
+@pytest.mark.parametrize("run", [_wqx, _photos_points], ids=["export-wqx", "photos-points"])
+def test_looping_report_message_is_the_same_on_every_python(
+        tmp_path, monkeypatch, run, simulate_311):
+    loop = _loop(tmp_path)
+    if simulate_311:  # resolve raises on the loop, as on 3.10-3.12
+        real = pathlib.Path.resolve
+
+        def resolve(self, strict=False):
+            if self.name == LOOP:
+                raise RuntimeError(f"Symlink loop from {str(self)!r}")
+            return real(self, strict=strict)
+
+        monkeypatch.setattr(pathlib.Path, "resolve", resolve)
+    result = run(tmp_path, loop)
+    _assert_clean_error(result)
+    assert "dangling or looping symlink or junction" in result.output, result.output
+
+
 @pytest.fixture
 def unwritable_report(monkeypatch):
     """The report writability check refuses, as it does for a loop on 3.13+."""
