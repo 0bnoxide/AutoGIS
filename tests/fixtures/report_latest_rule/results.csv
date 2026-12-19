@@ -1,0 +1,13 @@
+SiteID,LocationID,SampleID,SampleDate,AnalyteName,ResultValue,ResultQualifier,ReportedUnits,ReportingLimit,DetectionLimit,ScreeningLevel,ResultNumeric,ExceedsScreeningLevel,Latitude,Longitude
+H281,MW-A,MW-A-Q2,2026-06-15,Benzene,3.0,,ug/L,1.0,0.5,5,3.0,0,40.1,-105.2
+H281,MW-A,MW-A-Q2,2026-06-15,Xylenes,ND,U,ug/L,1.0,0.5,10000,,0,40.1,-105.2
+H281,MW-A,MW-A-Q1,2026-03-15,Benzene,8.0,,ug/L,1.0,0.5,5,8.0,1,40.1,-105.2
+H281,MW-A,MW-A-Q1,2026-03-15,Toluene,100,,ug/L,1.0,0.5,1000,100,0,40.1,-105.2
+H281,MW-A,MW-A-Q1,2026-03-15,Xylenes,40,,ug/L,1.0,0.5,10000,40,0,40.1,-105.2
+H281,MW-B,MW-B-Q1,2026-03-15,Benzene,6.0,,ug/L,1.0,0.5,5,6.0,1,40.2,-105.3
+H281,MW-B,MW-B-Q2,2026-05-01,Benzene,ND,U,ug/L,1.0,0.5,5,,0,40.2,-105.3
+H281,MW-B,MW-B-Q2,2026-05-01,Toluene,2.0,,ug/L,1.0,0.5,1000,2.0,0,40.2,-105.3
+H281,MW-A,MW-A-Q2-TB,2026-06-15,Benzene,777,,ug/L,1.0,0.5,5,777,1,40.1,-105.2
+H281,MW-A,MW-A-Q2-MB,2026-06-15,Toluene,777,,ug/L,1.0,0.5,1000,777,0,40.1,-105.2
+H281,MW-A,MW-A-Q2-FD,2026-06-15,Xylenes,777,,ug/L,1.0,0.5,10000,777,0,40.1,-105.2
+H281,MW-B,MW-B-Q2-FD,2026-05-01,Benzene,777,,ug/L,1.0,0.5,5,777,1,40.2,-105.3
