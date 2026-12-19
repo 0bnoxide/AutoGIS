@@ -560,3 +560,20 @@ def test_windows_1252_report_input_is_read_with_a_warning(tmp_path, argv):
     assert not isinstance(result.exception, Exception) or isinstance(
         result.exception, SystemExit), result.output
     assert "input_encoding" in result.output, result.output
+
+
+@pytest.mark.parametrize("flag", ["--points", "--coords", "--results"])
+def test_draft_plume_boundary_out_must_not_overwrite_an_input(tmp_path, flag):
+    pts = tmp_path / "pts.csv"
+    pts.write_text("location_id,x,y\nA,0,0\nB,1,0\nC,0,1\n", encoding="utf-8")
+    res = tmp_path / "res.csv"
+    res.write_text("LocationID,ExceedsScreeningLevel\nA,1\n", encoding="utf-8")
+    inputs = (["--points", str(pts)] if flag == "--points"
+              else ["--results", str(res), "--coords", str(pts)])
+    victim = res if flag == "--results" else pts
+    before = victim.read_bytes()
+    result = CliRunner().invoke(autogis, [
+        "envmon", "draft-plume-boundary", *inputs, "--out", str(victim)])
+    assert result.exit_code != 0, result.output
+    assert "must not overwrite an input file" in result.output, result.output
+    assert victim.read_bytes() == before

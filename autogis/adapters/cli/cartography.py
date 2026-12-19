@@ -783,6 +783,13 @@ def draft_plume_boundary_cmd(results_csv, coords_csv, points_csv, site_id, analy
     if boundary_fc and not gdb:
         raise click.UsageError("--boundary-fc requires --gdb (the clip happens "
                                "during the GDB write).")
+    if out_path:
+        target = Path(out_path).resolve(strict=False)
+        for src in filter(None, (points_csv, coords_csv, results_csv)):
+            if (str(target).casefold() == str(Path(src).resolve()).casefold()
+                    or (target.exists() and target.samefile(src))):
+                raise click.ClickException(
+                    f"--out must not overwrite an input file: {src}")
     if gdb:
         _guard("draft-plume-boundary")
 
