@@ -21,3 +21,5 @@ Stdlib XML parsing confirmed a well-formed LandXML 1.2 document with nine `CgPoi
 | Run-history CSV | `F81A287CD9D45080E299C381E62D34024FA2B5E61F4889F01BB18D3B3EDD15C7` |
 
 The detailed inputs and outputs are retained in a private task-specific TEMP evidence folder for owner QA. The source has no defined vertical CRS in this evidence, so the meter interpretation was not independently surveyed. This run did not validate LandXML against an XSD or import it into Civil 3D; those checks remain separate.
+
+The remaining native gates (#542) are mapped to evidence, with a synthetic fixture and step-by-step checklist, in [civil3d-handoff-checklist.md](civil3d-handoff-checklist.md).
