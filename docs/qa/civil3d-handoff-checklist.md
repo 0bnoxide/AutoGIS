@@ -22,7 +22,7 @@ there is no qualifying evidence.
 | 542-1 | EPSG:2256 in Civil 3D CgPoints import/drawing settings | LandXML carries `epsgCode="2256"`, `linearUnit="foot"` ([PR #541](https://github.com/0bnoxide/AutoGIS/pull/541), [`issue-238-headless-qa.md`](issue-238-headless-qa.md)). Civil 3D imported 9 COGO points and showed foot units, but the zone was not read ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844478879)). | open |
 | 542-2 | DWG: geometry, 9 points / 5 lines, mapped layers, color indexes, Continuous linetype (after owner confirms the Foreign DWG warning) | ArcPy readback of DWG_R2018 found 9/9 points, 5/5 lines and the mapped layer names ([2026-07-18](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010902769), [2026-09-26](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844244069)). The native open was cancelled at the Foreign DWG warning ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844478879)). No native viewer evidence. | open |
 | 542-3 | DXF in the native viewer: 9/5 split, exact layer/color/linetype, hash recheck after the file handle is released | Civil 3D opened the DXF with visible geometry and SELECT ALL = 14 entities. The split and color indexes were not captured well enough to sign off, and no hash recheck was done ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844478879)). ArcPy readback: 9 + 5 ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844244069)). | partially |
-| 542-4 | LandXML TIN Full Import into a disposable blank drawing; surface and counts | The foot-unit TIN LandXML has 262,302 points and 524,372 faces, and its structure was checked ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844244069)). The z-converted file is `tin_surface_zconv.xml`, surface `AutoGIS_QA_Surface_ftconv` ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010950469)). Never imported; the 2026-09-20 attempt was blocked by an expired trial ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5746268836)). | open |
+| 542-4 | LandXML TIN Full Import into a disposable blank drawing; surface and counts | Two private TIN files exist. (a) 2026-07-18: `tin_surface_zconv.xml`, surface `AutoGIS_QA_Surface_ftconv`, 262,302 points, about 524,372 triangles expected, z 3248.03-3458.01 ft ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010950469)). (b) 2026-09-26 fresh export: 262,302 points and 524,372 faces, structure checked; no public file or surface name ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844244069)). Never imported; the 2026-09-20 attempt was blocked by an expired trial ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5746268836)). | open |
 | 542-5 | Freeze evidence, then independent criterion-by-criterion review | Only the bounded 9-point import and DXF visual check were independently reviewed ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844478879)). | open |
 | 238-a | 8.9 writes a DWG/DXF that opens and contains the geometry | File writing and readback are verified (see 542-2/3). The DXF opened natively. The DWG has not been opened natively. | partially |
 | 238-b | `projection_note.txt` and `mapping_report.csv` land beside the CAD file | Live QA confirmed both sidecars are correct ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010902769)). Arcpy-free reference copies are in the fixture. | verified |
@@ -35,17 +35,19 @@ there is no qualifying evidence.
 
 **Needs an owner decision:** can a run of this checklist on the *synthetic*
 fixture satisfy a gate (for example 542-1, which depends only on the CRS
-setting), or must each gate be re-run on the private 2026-09-26 artifacts?
+setting), or must each gate be re-run on the private artifacts (the 2026-09-26 CAD exports and one of the
+private TIN files in 542-4)?
 Until the owner decides, a synthetic pass counts as rehearsal evidence only.
 
 ## 2. Fixture
 
 | File | Produced by | Expected (from `expected.json`) |
 |---|---|---|
-| `points.csv` | generator (input) | 9 points, EPSG:2256 ft |
-| `lines.json` | generator (input) | 5 polylines, `wkid` 2256 |
+| `points.csv` | generator (input to `export-civil3d`) | 9 points, EPSG:2256 ft |
+| `points.json` | generator (CAD input, Esri JSON FeatureSet) | 9 points, `esriGeometryPoint`, `wkid` 2256 |
+| `lines.json` | generator (CAD input, Esri JSON FeatureSet) | 5 polylines, `esriGeometryPolyline`, `wkid` 2256 |
 | `cad_mapping.yaml` | generator (input) | `fixture_points` -> `AUTOGIS-FIX-PT`, color 1, Continuous; `fixture_lines` -> `AUTOGIS-FIX-LN`, color 3, Continuous |
-| `points_pnezd.xml` / `.csv`, `projection_note.txt` | real `autogis envmon export-civil3d --landxml --units foot` | 9 CgPoints, `epsgCode` 2256, `linearUnit` foot, `elevationUnit` feet |
+| `points_pnezd.xml`, `projection_note.txt` | real `autogis envmon export-civil3d --landxml --units foot` | 9 CgPoints, `epsgCode` 2256, `linearUnit` foot, `elevationUnit` feet |
 | `tin_surface.xml` | `toolbox_core.surface_from_triangle_json` -> `landxml.write_landxml_surface`, the arcpy-free tail of the `.pyt` TIN export | surface `AutoGIS_Fixture_TIN`, 9 points, 8 faces, z 3200-3210 ft |
 | `mapping_report.csv` | `resolve_cad_plan` -> `write_mapping_report` | 2 rows, as in the mapping |
 
@@ -74,7 +76,7 @@ Ground rules apply to every step:
 - An agent must not dismiss, accept or cancel any Autodesk or Esri dialog.
   The **owner** answers every prompt.
 - For the synthetic fixture, screenshots are acceptable evidence. For the
-  private 2026-09-26 artifacts, capture text values only (settings, counts,
+  private artifacts, capture text values only (settings, counts,
   layer table, hashes). Capture no geometry screenshots.
 - Record each result in `$Evidence\checklist-results.md` as
   `step | observed value | PASS/FAIL`. `$Evidence` is a new, empty folder
@@ -125,9 +127,26 @@ Ground rules apply to every step:
 
 ### N2. Produce the DWG and DXF (single native QA worker only)
 
-1. In the `arcgispro-py3-autogis` environment, create a disposable file GDB.
-   Add `fixture_points` (POINT, from `points.csv` x/y) and `fixture_lines`
-   (POLYLINE, from `lines.json` paths), both in EPSG:2256.
+1. In the `arcgispro-py3-autogis` environment, create a disposable file GDB
+   and load the two Esri JSON FeatureSets with the **JSON To Features** tool:
+
+   ```python
+   arcpy.conversion.JSONToFeatures(r"<fixture>\points.json", r"<gdb>\fixture_points")
+   arcpy.conversion.JSONToFeatures(r"<fixture>\lines.json", r"<gdb>\fixture_lines")
+   ```
+
+   The signature is `JSONToFeatures(in_json_file, out_features, {geometry_type})`.
+   `geometry_type` applies only to `.geojson`, so omit it; the `.json`
+   extension selects Esri JSON. The tool is available at Basic and has no
+   deprecation notice. Checked against
+   [Pro 3.6](https://pro.arcgis.com/en/pro-app/3.6/tool-reference/conversion/json-to-features.htm)
+   and the
+   [Pro 3.5 floor](https://pro.arcgis.com/en/pro-app/3.5/tool-reference/conversion/json-to-features.htm)
+   (ADR-0077, 2026-12-18). Neither page documents how the output spatial
+   reference is chosen. Before continuing, confirm that each output feature
+   class reports EPSG 2256 (`arcpy.Describe(fc).spatialReference.factoryCode`)
+   and holds 9 points and 5 polylines respectively. If not, stop and record
+   **BLOCKED (harness)**: that is a loading failure, not a product failure.
 2. Run **BuildCADExportPackage** with both layers, `cad_mapping.yaml`, CRS
    `EPSG:2256`, once as `DWG_R2018` and once as `DXF_R2018`, each into its own
    empty folder.
@@ -152,7 +171,7 @@ Ground rules apply to every step:
    - The layers `AUTOGIS-FIX-PT` and `AUTOGIS-FIX-LN` exist with colors 1 and
      3 respectively and linetype `Continuous`.
    - There are exactly 9 points and 5 polylines (14 objects in total).
-   - The listed X/Y equals a `points.csv` x/y.
+   - The listed X/Y equals a `points.json` x/y.
 7. Close the drawing without saving. The owner answers the save prompt.
 
 ### N4. DXF in the native viewer and hash recheck (gate 542-3)
@@ -185,9 +204,14 @@ Ground rules apply to every step:
    - It has 9 points and 8 triangles.
    - Elevations run from 3200.0 to 3210.0 ft.
    - The extents are E 1968500-1968700 and N 500000-500200.
-5. For the private artifact `tin_surface_zconv.xml`, the expected values are
-   surface `AutoGIS_QA_Surface_ftconv`, 262,302 points and 524,372 triangles,
-   and elevations of about 3248.03-3458.01 ft. Record these as text only.
+5. For the private TIN files (see 542-4), record text only, and say which
+   file was imported:
+   - **2026-07-18 `tin_surface_zconv.xml`:** surface
+     `AutoGIS_QA_Surface_ftconv`, 262,302 points, about 524,372 triangles,
+     elevations about 3248.03-3458.01 ft.
+   - **2026-09-26 fresh export:** 262,302 points and 524,372 triangles. The
+     file name, surface name and elevation range are not in any public record
+     and must be supplied by the owner.
 6. Close without saving. The owner answers the prompt.
 
 ### N6. Freeze and independent review (gate 542-5)

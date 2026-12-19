@@ -4,9 +4,9 @@
   "sha256_lf_normalized": {
     "_covers": "sha256 of each committed file after replacing CRLF with LF (writers use platform line endings).",
     "points.csv": "92444921f64761ea336ed919f3f70ac5dbf53733baa2584c0d0b4d78e0e2b921",
-    "lines.json": "837db3d9857a32d3a4845d820eac861612ccb0ec3013b6dd7d8364595d28c26d",
+    "points.json": "5fdce772b04e28326af97002c08a3c763713532f9b479461298ae24278338a93",
+    "lines.json": "c67266f714ee6d4696c0dcc64ad5768827e9544bd06936b1988142cb4ae3265d",
     "cad_mapping.yaml": "c0e9873736457de7fb7bbb34174892c3a2f321ff991c6814e5eaf9b4b3195028",
-    "points_pnezd.csv": "31d39492b71159d0b0433f7692a452039e6adb6afd79b324f923149711c290ff",
     "points_pnezd.xml": "27ebd593c360745b97f545de264c091f37ecf8670b1adf139605d8641a6acd43",
     "projection_note.txt": "3e88c0d1e5feba74f7946e74ab8a5a260c0e69c8f6f0739bb9a28960145b331c",
     "tin_surface.xml": "ebf2f05c9c435b1d99b2615350684ac10bab72699cc76c4758918c11538f46c3",
@@ -15,7 +15,6 @@
   "crs": {
     "epsg": 2256,
     "name": "EPSG:2256",
-    "description": "NAD83 / Montana (ft), international feet",
     "linear_unit": "foot",
     "elevation_unit": "feet",
     "extent": {"easting_min": 1968500.0, "easting_max": 1968700.0,
@@ -43,7 +42,7 @@
     "mapping_report": "mapping_report.csv",
     "layers": {
       "AUTOGIS-FIX-PT": {"gis_layer": "fixture_points", "geometry": "point",
-                         "source_file": "points.csv", "entities": 9,
+                         "source_file": "points.json", "entities": 9,
                          "color": 1, "linetype": "Continuous"},
       "AUTOGIS-FIX-LN": {"gis_layer": "fixture_lines", "geometry": "polyline",
                          "source_file": "lines.json", "entities": 5,

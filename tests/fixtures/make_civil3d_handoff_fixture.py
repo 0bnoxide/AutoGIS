@@ -45,7 +45,7 @@ GRID = {(i, j): (X0 + i * STEP, Y0 + j * STEP,
 LINES = [[GRID[(i, j)][:2] for i in range(3)] for j in range(3)] + \
         [[GRID[(i, j)][:2] for j in range(3)] for i in (0, 2)]
 
-GENERATED = ("points.csv", "lines.json", "cad_mapping.yaml", "points_pnezd.csv",
+GENERATED = ("points.csv", "points.json", "lines.json", "cad_mapping.yaml",
              "points_pnezd.xml", "projection_note.txt", "tin_surface.xml",
              "mapping_report.csv")
 
@@ -71,6 +71,19 @@ def _triangles():
             for tri in ((a, b, c), (a, c, d)):
                 rows.append({"rings": [[list(v) for v in tri + (tri[0],)]]})
     return rows
+
+
+def _write_featureset(path: Path, geometry_type: str, geometries: list) -> None:
+    """Esri JSON FeatureSet for ArcGIS Pro JSON To Features (2D, attribute ``name``)."""
+    prefix = "FP" if geometry_type == "esriGeometryPoint" else "FL"
+    path.write_text(json.dumps({
+        "geometryType": geometry_type,
+        "spatialReference": {"wkid": 2256},
+        "fields": [{"name": "name", "type": "esriFieldTypeString", "alias": "name",
+                    "length": 16}],
+        "features": [{"attributes": {"name": f"{prefix}-{n}"}, "geometry": g}
+                     for n, g in enumerate(geometries, start=1)],
+    }, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 def lf_sha256(path: Path) -> str:
@@ -110,11 +123,10 @@ def generate(out_dir: Path) -> list:
         fh.write("location_id,x,y,z,description\n")
         for n, (x, y, z) in enumerate(GRID.values(), start=1):
             fh.write(f"FX-{n:02d},{x},{y},{z},synthetic\n")
-    (out_dir / "lines.json").write_text(json.dumps({
-        "spatialReference": {"wkid": 2256},
-        "features": [{"name": f"FL-{n}", "paths": [[list(v) for v in line]]}
-                     for n, line in enumerate(LINES, start=1)],
-    }, indent=2) + "\n", encoding="utf-8", newline="\n")
+    _write_featureset(out_dir / "points.json", "esriGeometryPoint",
+                      [{"x": x, "y": y} for x, y, _ in GRID.values()])
+    _write_featureset(out_dir / "lines.json", "esriGeometryPolyline",
+                      [{"paths": [[list(v) for v in line]]} for line in LINES])
     mapping_path = out_dir / "cad_mapping.yaml"
     mapping_path.write_text(CAD_MAPPING, encoding="utf-8", newline="\n")
 
@@ -125,7 +137,7 @@ def generate(out_dir: Path) -> list:
             "--crs", CRS, "--out-dir", tmp, "--landxml", "--units", UNIT])
         if result.exit_code != 0:
             raise RuntimeError(f"export-civil3d failed:\n{result.output}")
-        for name in ("points_pnezd.csv", "points_pnezd.xml", "projection_note.txt"):
+        for name in ("points_pnezd.xml", "projection_note.txt"):
             shutil.copyfile(Path(tmp) / name, out_dir / name)
 
         write_landxml_surface(surface_from_triangle_json(_triangles(), SURFACE_NAME),

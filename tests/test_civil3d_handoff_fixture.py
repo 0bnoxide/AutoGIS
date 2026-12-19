@@ -67,14 +67,49 @@ def test_tin_landxml():
     assert set(surface.points.values()) == source
 
 
+def _extent(nez):
+    n, e, z = zip(*nez)
+    return {"northing_min": min(n), "northing_max": max(n),
+            "easting_min": min(e), "easting_max": max(e),
+            "elevation_min": min(z), "elevation_max": max(z)}
+
+
+def test_extent_matches_every_geometry_file():
+    """The checklist quotes these extents (N1.5, N5.4); every file must agree."""
+    # Every crs key is asserted somewhere; an unchecked key added later fails here.
+    assert set(EXPECTED["crs"]) == {"epsg", "name", "linear_unit", "elevation_unit", "extent"}
+    assert EXPECTED["crs"]["name"] == f"EPSG:{EXPECTED['crs']['epsg']}"
+    exp = EXPECTED["crs"]["extent"]
+    assert _extent(parse_landxml_surface(FIX / "tin_surface.xml").points.values()) == exp
+    cg = ET.parse(FIX / "points_pnezd.xml").getroot().findall(".//{*}CgPoints/{*}CgPoint")
+    assert _extent(tuple(float(v) for v in p.text.split()) for p in cg) == exp
+    with open(FIX / "points.csv", newline="", encoding="utf-8") as fh:
+        assert _extent((float(r["y"]), float(r["x"]), float(r["z"]))
+                       for r in csv.DictReader(fh)) == exp
+    # The CAD inputs are 2D; their N/E extent must be the same.
+    xy = exp.copy()
+    del xy["elevation_min"], xy["elevation_max"]
+    for name, coords in (
+            ("points.json", lambda g: [(g["y"], g["x"])]),
+            ("lines.json", lambda g: [(y, x) for x, y in g["paths"][0]])):
+        pts = [c for f in json.loads((FIX / name).read_text(encoding="utf-8"))["features"]
+               for c in coords(f["geometry"])]
+        n, e = zip(*pts)
+        assert {"northing_min": min(n), "northing_max": max(n),
+                "easting_min": min(e), "easting_max": max(e)} == xy, name
+
+
 def test_cad_sources_and_mapping():
     exp = EXPECTED["cad"]
     layers = exp["layers"]
-    with open(FIX / "points.csv", newline="", encoding="utf-8") as fh:
-        assert len(list(csv.DictReader(fh))) == layers["AUTOGIS-FIX-PT"]["entities"]
-    lines = json.loads((FIX / "lines.json").read_text(encoding="utf-8"))
-    assert lines["spatialReference"]["wkid"] == EXPECTED["crs"]["epsg"]
-    assert len(lines["features"]) == layers["AUTOGIS-FIX-LN"]["entities"]
+    for layer in layers.values():
+        fs = json.loads((FIX / layer["source_file"]).read_text(encoding="utf-8"))
+        # Esri JSON FeatureSet shape that JSON To Features reads (checklist N2.1).
+        assert fs["geometryType"] == {"point": "esriGeometryPoint",
+                                      "polyline": "esriGeometryPolyline"}[layer["geometry"]]
+        assert fs["spatialReference"] == {"wkid": EXPECTED["crs"]["epsg"]}
+        assert len(fs["features"]) == layer["entities"]
+        assert all(set(f) == {"attributes", "geometry"} for f in fs["features"])
     assert sum(v["entities"] for v in layers.values()) == exp["total_entities"]
 
     mapping = load_cad_mapping(FIX / exp["mapping_file"])
