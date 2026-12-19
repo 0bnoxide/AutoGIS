@@ -27,9 +27,9 @@ there is no qualifying evidence.
 | 238-a | 8.9 writes a DWG/DXF that opens and contains the geometry | File writing and readback are verified (see 542-2/3). The DXF opened natively. The DWG has not been opened natively. | partially |
 | 238-b | `projection_note.txt` and `mapping_report.csv` land beside the CAD file | Live QA confirmed both sidecars are correct ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010902769)). Arcpy-free reference copies are in the fixture. | verified |
 | 238-c | CAD layer-name behavior | **The premise changed.** The checkbox expected source feature-class names. [ADR-0089](../adr/0089-cad-layer-properties-and-civil3d-tin-landxml.md) now applies the mapped `cad_layer` names through `LyrName`. Live readback showed `V-NODE-TEST` / `V-LINE-TEST` ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010902769)). Native viewer confirmation belongs to 542-2/3. | verified (changed premise) |
-| 238-d | Unmapped layer or blank CRS: blocking QA ERROR, no partial CAD file | Live QA: an unmapped layer, a non-EPSG CRS and a mismatched CRS each left 0 CAD files and 0 sidecars ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010902769)). Blank CRS (`missing_crs`) is covered arcpy-free in `tests/envmon/test_cad_layer_map.py` and the fixture test. | verified |
+| 238-d | Unmapped layer or blank CRS: blocking QA ERROR, no partial CAD file | Live QA: an unmapped layer, a non-EPSG CRS and a mismatched CRS each left 0 CAD files and 0 sidecars ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010902769)). A blank CRS was not run live. It raises `missing_crs` in `resolve_cad_plan` (`tests/envmon/test_cad_layer_map.py::test_missing_crs_is_qa_error`, plus the fixture test), and `run_build_cad_package` returns on that before writing anything. A blank CRS also fails `parse_epsg`, the same return that `tests/test_toolbox_core_bodies.py::test_cad_package_refuses_a_crs_that_is_not_an_epsg_code` pins with `ExportCAD.assert_not_called()`. | verified |
 | 238-e | One `DWG_*` and one `DXF_*` family both produce valid files | DWG_R2018 and DXF_R2018 were written and read back ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5010902769)). Native validity of the DWG is still pending (542-2). | partially |
-| 238-f | Run history records the `build-cad-package` run | `@toolbox_core.record_pyt_run("build-cad-package")` is wired at `autogis/adapters/toolbox.pyt:1068`. No public evidence shows a recorded row from a native run. | partially |
+| 238-f | Run history records the `build-cad-package` run | `@toolbox_core.record_pyt_run("build-cad-package")` is wired at `autogis/adapters/toolbox.pyt:1068`. No public evidence shows a recorded row from a native run. | open |
 | 238-g | `export-civil3d --landxml` imports into Civil 3D as CgPoints | 9 COGO points were imported ([comment](https://github.com/0bnoxide/AutoGIS/issues/238#issuecomment-5844478879)). The EPSG leg is 542-1. | verified (except 542-1) |
 | 238-h | `export-civil3d --landxml` needs no ArcGIS Pro | Verified by a replay with arcpy unavailable ([PR #541](https://github.com/0bnoxide/AutoGIS/pull/541)). | verified |
 
@@ -98,17 +98,27 @@ Ground rules apply to every step:
    (EPSG:2256). Record the displayed *code*, *description*, *drawing units*
    and *scale objects inserted from other drawings* verbatim.
 3. Insert > LandXML, then choose `points_pnezd.xml`. In the Import LandXML
-   dialog, record the units and coordinate-system fields it shows. Use Edit
-   LandXML Settings > Import tab if they are not on the main dialog.
+   dialog, record verbatim the coordinate system and units it reports **for
+   the file**, which come from the file's `epsgCode` and `<Units>`, not from
+   the drawing. Use Edit LandXML Settings > Import tab if they are not on the
+   main dialog.
 4. Import. In Prospector > Points, record the point count and the N/E/Z of
    points 1 and 9.
 5. **PASS** only if all of the following hold:
-   - The zone description identifies NAD83 / Montana State Plane in
-     International Feet (not US Survey Feet, not meters).
-   - The drawing units are feet.
+   - The file coordinate system from step 3 identifies EPSG:2256 (NAD83 /
+     Montana State Plane, International Feet). This is the gate criterion.
+     The drawing zone set in step 2 only shows what the operator typed.
+   - The step-2 zone readback is the same coordinate system, and the drawing
+     units are feet.
    - There are exactly 9 points.
    - Point 1 = N 500000.0, E 1968500.0, Z 3200.0.
    - Point 9 = N 500200.0, E 1968700.0, Z 3210.0, with no shift or scaling.
+
+   The Autodesk menu paths and field names on this page are written from
+   recall, not checked against current Autodesk documentation. If a dialog or
+   field differs, record what is actually shown and do not improvise a
+   substitute criterion. If the file's coordinate system is not shown
+   anywhere, the result is **BLOCKED** (no safe inspection path), not PASS.
 6. For the private artifact, repeat steps 2-5 with its 9 points and compare
    against its private PNEZD CSV. Whether this repeat is required is the open
    owner decision above.
