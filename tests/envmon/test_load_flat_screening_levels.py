@@ -152,3 +152,14 @@ def test_null_values_do_not_make_a_file_mixed(tmp_path):
         encoding="utf-8",
     )
     assert load_flat_screening_levels(nested) == {"Benzene": 5.0}
+
+
+@pytest.mark.parametrize("body", [
+    "Benzene: .nan", "Benzene: -.inf", "Benzene: '1e999'",
+    "GW: {Benzene: .inf}", "screening_levels: {GW: {Benzene: {value: .nan}}}",
+])
+def test_nonfinite_level_names_analyte(tmp_path, body):
+    p = tmp_path / "levels.yaml"
+    p.write_text(body, encoding="utf-8")
+    with pytest.raises(ConfigError, match="Benzene.*finite"):
+        load_flat_screening_levels(p)

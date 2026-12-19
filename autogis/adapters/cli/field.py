@@ -5,6 +5,7 @@
 import contextlib
 import dataclasses
 import json
+import math
 import os
 import stat
 import uuid
@@ -99,6 +100,11 @@ def process_level_loop_cmd(observations_csv, run_id, site_id, survey_date,
     from autogis.core.common.schema.survey import (
         LevelLoopObservation, LevelLoopRun)
     from autogis.core.envmon.level_loop import process_level_loop
+
+    if not math.isfinite(known_elevation):
+        raise click.BadParameter("must be finite", param_hint="--known-elevation")
+    if tolerance is not None and not math.isfinite(tolerance):
+        raise click.BadParameter("must be finite", param_hint="--tolerance")
 
     qa = QACollector()
     obs = _read_records(observations_csv, LevelLoopObservation, qa=qa)
