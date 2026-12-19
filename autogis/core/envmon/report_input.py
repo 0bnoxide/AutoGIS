@@ -95,7 +95,9 @@ def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None) -> 
     results = []
     rows = normalize_report_rows(rows, qa)
     for row in rows:
-        if row.get("QCType") or any(
+        if row.get("QCType") or not _blank(row.get("ParentSampleID")):
+            continue
+        if any(
             str(row.get(flag, "")).strip().lower() in ("1", "true")
             for flag in ("IsDuplicate", "IsFieldDuplicate")
         ):

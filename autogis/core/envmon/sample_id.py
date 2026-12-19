@@ -52,7 +52,8 @@ def report_sample_type(sample_id: str, declared_type: str) -> str:
     for suffix in sorted(QC_SUFFIXES, key=len, reverse=True):
         if sid.endswith(suffix):
             return QC_SUFFIXES[suffix]
-    return PRIMARY
+    # Retain legacy report rows without a QC signal, including blank IDs.
+    return qc_class(sid) or PRIMARY
 
 
 #: Fallback duplicate markers, used only when a parser profile declares no

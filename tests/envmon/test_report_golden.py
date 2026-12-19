@@ -156,3 +156,15 @@ def test_exceedance_event_filters_before_selection(tmp_path, options, expected):
         [record] = [r for r in csv.DictReader(f)
                     if r["location_id"] == "MW-1" and r["analyte_name"] == "Benzene"]
     assert record["sample_id"] == expected and record["has_exceedance"] == "True"
+
+
+def test_appendix_qc_only_event_cannot_substitute_another_date(tmp_path):
+    header, *rows = (FIX / "results.csv").read_text(encoding="utf-8").splitlines()
+    selected = [row for row in rows if "2026-03-15" in row or "MW-1-Q2-TB" in row]
+    src, out = tmp_path / "events.csv", tmp_path / "appendix.xlsx"
+    src.write_text("\n".join([header, *selected]), encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "build-report-appendix", "--results", str(src),
+        "--event-dates", "2026-06-15", "--out", str(out)])
+    assert result.exit_code == 1 and "empty_appendix_workbook" in result.output
+    assert set(_snapshot(out)) == {"No Data"}

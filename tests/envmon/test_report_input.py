@@ -170,6 +170,7 @@ def test_qc_identity_is_excluded_before_well_counts_and_trends():
     rows.extend([dict(CANONICAL_ROW, QCType="SURROGATE"),
                  dict(CANONICAL_ROW, SampleType="field_blank"),
                  dict(CANONICAL_ROW, IsDuplicate="1"),
+                 dict(CANONICAL_ROW, SampleID="CODE123", ParentSampleID="MW-1-20260701"),
                  dict(CANONICAL_ROW, IsFieldDuplicate=True),
                  dict(CANONICAL_ROW, SampleID="QC-only", QCType="LAB_DUP",
                       LocationID="Blank", AnalyteName="Other")])
@@ -195,3 +196,28 @@ def test_only_qc_is_not_a_well_or_an_analyte(tmp_path):
     assert any(r.category == "no_well_results" for r in report.qa.records)
     [blank] = classify_qc_rows(rows)
     assert blank.qc_type == "trip_blank"
+
+
+@pytest.mark.parametrize("duplicate", [
+    "MW-1-20260715-GW-DUP", "MW-1-20260715-GW-D", "MW-1-DUP-20260715-GW",
+])
+def test_lab_duplicate_identity_cannot_hide_an_exceedance(tmp_path, duplicate):
+    from openpyxl import load_workbook
+    from autogis.core.envmon.regulatory_table_builder import (
+        build_regulatory_table_specs, write_regulatory_workbook)
+    from autogis.core.envmon.qc_sample_summary import classify_qc_rows
+
+    rows = [dict(CANONICAL_ROW, SampleID="MW-1-20260715-GW", ResultNumeric="12.5"),
+            dict(CANONICAL_ROW, SampleID=duplicate, ResultNumeric="0.6")]
+    specs = build_regulatory_table_specs(rows, screening_levels={"Benzene": 5})
+    out = tmp_path / "reg.xlsx"
+    report = write_regulatory_workbook(rows, specs, out)
+    assert report.exceedance_count == 1 and load_workbook(out).active["B4"].value == "12.5**"
+    [qc] = classify_qc_rows(rows)
+    assert qc.sample_id == duplicate and qc.qc_type == "field_duplicate"
+
+
+def test_declared_primary_beats_a_duplicate_marker_in_the_name():
+    rows = [dict(REPORT_ROW, SampleID="MW-DEEP-20260715-GW", SampleType="primary")]
+    [record] = build_max_result_dataset(rows)
+    assert record.detection_count == 1

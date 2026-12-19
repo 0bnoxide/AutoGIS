@@ -126,7 +126,10 @@ def write_appendix_workbook(
 
     wells = sorted({r.get("LocationID", "") for r in rows if r.get("LocationID")})
     all_dates = sorted({r.get("SampleDate", "") for r in rows if r.get("SampleDate")})
-    dates = [d for d in (event_dates or all_dates) if d in all_dates] or all_dates
+    dates = [d for d in (event_dates or all_dates) if d in all_dates]
+    if event_dates and not dates:
+        # A requested event may have only QC samples. Never substitute another date.
+        specs, wells = [], []
     # (well, date) column ordering: well-major, date within.
     columns = [(w, d) for w in wells for d in dates]
 
