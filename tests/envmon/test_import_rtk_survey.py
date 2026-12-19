@@ -511,8 +511,9 @@ def test_explicit_numeric_column_label_is_honored(tmp_path):
     assert pt.northing == 11
 
 
-def test_headered_extra_metadata_does_not_hide_required_columns(tmp_path):
-    p = _write_csv(tmp_path, "PointID,Job,Crew,Zone,Northing,Easting,Elevation_ft\n"
-                   "A,west,1,2,11,22,33\n")
+@pytest.mark.parametrize("labels", ["Job,Crew,Zone", "1,Job,Crew", "1,2,Crew"])
+def test_headered_extra_metadata_does_not_hide_required_columns(tmp_path, labels):
+    p = _write_csv(tmp_path, f"PointID,{labels},Northing,Easting,Elevation_ft\n"
+                   "A,west,site,sam,11,22,33\n")
     [point] = parse_rtk_csv(p)
     assert (point.point_id, point.elevation_ft) == ("A", 33)

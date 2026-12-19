@@ -273,7 +273,15 @@ def _parse_headerless_csv(
     return out
 
 
-def _is_header(row: list[str], cm: RTKColumnMap) -> bool:
+def _numeric_label(value: str) -> bool:
+    try:
+        float(value)  # NaN and infinity are also numeric tokens during detection.
+    except ValueError:
+        return False
+    return True
+
+
+def _is_header(row: list[str], cm: RTKColumnMap, remaining) -> bool:
     # Allow one missing name so read_rows can diagnose it. Metadata can match
     # all four names, so also check the three headerless coordinate slots.
     names = [cell.strip() for cell in row]
@@ -281,13 +289,15 @@ def _is_header(row: list[str], cm: RTKColumnMap) -> bool:
         return False
     if any(name in vars(cm).values() for name in names[1:4]):
         return True
-    for name in names[1:4]:
-        try:
-            float(name)  # NaN and infinity are bad data, not column labels.
-        except ValueError:
-            continue
+    numeric = [_numeric_label(name) for name in names[1:4]]
+    if all(numeric):
         return False
-    return True
+    if not any(numeric):
+        return True
+    # A numeric metadata heading can resemble a malformed coordinate. Check
+    # whether the next point actually uses these three positions as numbers.
+    following = next((r for _, r in remaining if any(c.strip() for c in r)), [])
+    return len(following) < 4 or not all(_numeric_label(c) for c in following[1:4])
 
 
 def parse_rtk_csv(
@@ -304,13 +314,14 @@ def parse_rtk_csv(
     cm = column_map or RTKColumnMap()
     path = Path(path)
     text = read_text(path, qa)
-    _, first_row = next(_csv_rows(path, text), (None, None))
+    records = _csv_rows(path, text)
+    _, first_row = next(records, (None, None))
     if first_row is None:
         if qa is not None:
             raise InputError("RTK survey contains no valid points (empty file)", path=path)
         return []
 
-    if _is_header(first_row, cm):
+    if _is_header(first_row, cm, records):
         if (coord_format != "auto" or extra_columns) and qa is not None:
             qa.add(SEV_WARNING, "format_options_ignored",
                    "--format/--extra-columns are no-ops on headered CSV input.")
