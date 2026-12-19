@@ -43,15 +43,27 @@ QC_TYPES = (
 _QC_TYPE_SET = frozenset(QC_TYPES)
 
 
-def report_sample_type(sample_id: str, declared_type: str) -> str:
+def report_sample_type(sample_id: str, declared_type: str, *,
+                       metadata: Optional[dict] = None) -> str:
     """Use the QC summary's declared-type and suffix rules for report rows."""
     declared = str(declared_type or "").strip().lower()
-    if declared in _QC_TYPE_SET:
+    if declared in _QC_TYPE_SET and declared != PRIMARY:
         return declared
     sid = str(sample_id or "").strip().lower()
-    for suffix in sorted(QC_SUFFIXES, key=len, reverse=True):
-        if sid.endswith(suffix):
-            return QC_SUFFIXES[suffix]
+    if declared != PRIMARY:
+        for suffix in sorted(QC_SUFFIXES, key=len, reverse=True):
+            if sid.endswith(suffix):
+                return QC_SUFFIXES[suffix]
+    # A real well name (e.g. MW-DEEP) can contain a lab duplicate marker.
+    if metadata:
+        flags = {str(metadata.get(k, "")).strip().lower()
+                 for k in ("IsDuplicate", "IsFieldDuplicate")}
+        if flags & {"1", "true"} or str(metadata.get("ParentSampleID") or "").strip():
+            return "field_duplicate"
+        if flags & {"0", "false"}:
+            return PRIMARY
+    if declared == PRIMARY:
+        return PRIMARY
     # Retain legacy report rows without a QC signal, including blank IDs.
     return qc_class(sid) or PRIMARY
 

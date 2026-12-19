@@ -65,7 +65,7 @@ def classify_qc_rows(
     for r in normalize_report_rows(result_rows):
         sid = r.get(sample_id_field, "")
         declared = r.get(qc_type_field, "")
-        qc_type = _infer_qc_type(sid, declared)
+        qc_type = _infer_qc_type(sid, declared, metadata=r)
         if qc_type == "primary":
             continue
         qual = r.get("ResultQualifier", "").upper().strip()

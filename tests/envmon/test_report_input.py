@@ -170,6 +170,7 @@ def test_qc_identity_is_excluded_before_well_counts_and_trends():
     rows.extend([dict(CANONICAL_ROW, QCType="SURROGATE"),
                  dict(CANONICAL_ROW, SampleType="field_blank"),
                  dict(CANONICAL_ROW, IsDuplicate="1"),
+                 dict(CANONICAL_ROW, SampleType="primary", IsFieldDuplicate="1"),
                  dict(CANONICAL_ROW, SampleID="CODE123", ParentSampleID="MW-1-20260701"),
                  dict(CANONICAL_ROW, IsFieldDuplicate=True),
                  dict(CANONICAL_ROW, SampleID="QC-only", QCType="LAB_DUP",
@@ -221,3 +222,19 @@ def test_declared_primary_beats_a_duplicate_marker_in_the_name():
     rows = [dict(REPORT_ROW, SampleID="MW-DEEP-20260715-GW", SampleType="primary")]
     [record] = build_max_result_dataset(rows)
     assert record.detection_count == 1
+
+
+def test_survey_primary_flag_beats_a_duplicate_marker_in_the_well_name():
+    from autogis.core.envmon.normalize_survey123 import normalize_survey123_submission
+    from autogis.core.envmon.qc_sample_summary import classify_qc_rows
+
+    _, [sample] = normalize_survey123_submission(
+        {"WellID": "MW-DEEP", "SamplingDate": "2026-07-15", "Matrix": "GW"},
+        "site", "batch", QACollector())
+    primary = {**REPORT_ROW, **sample, "ResultValue": "12.5"}
+    assert primary["IsDuplicate"] == 0
+    blank = dict(primary, SampleID=sample["SampleID"] + "-TB", ResultValue="0.6")
+    [maximum] = build_max_result_dataset([primary, blank])
+    assert maximum.max_result_value == 12.5 and maximum.detection_count == 1
+    [qc] = classify_qc_rows([primary, blank])
+    assert qc.qc_type == "trip_blank"

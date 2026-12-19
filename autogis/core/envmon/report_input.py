@@ -95,14 +95,9 @@ def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None) -> 
     results = []
     rows = normalize_report_rows(rows, qa)
     for row in rows:
-        if row.get("QCType") or not _blank(row.get("ParentSampleID")):
+        if row.get("QCType"):
             continue
-        if any(
-            str(row.get(flag, "")).strip().lower() in ("1", "true")
-            for flag in ("IsDuplicate", "IsFieldDuplicate")
-        ):
-            continue
-        if report_sample_type(row.get("SampleID"), row.get("SampleType")) == PRIMARY:
+        if report_sample_type(row.get("SampleID"), row.get("SampleType"), metadata=row) == PRIMARY:
             results.append(row)
     if rows and not results and qa is not None:
         qa.add(SEV_WARNING, "no_well_results", "All result rows were QC samples.")
