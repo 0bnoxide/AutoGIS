@@ -73,6 +73,7 @@ primary row, so they do not pick one row and #710's rule does not apply to them.
    conflict**. A difference in qualifier alone (3.0 vs 3.0 J, or ND vs a
    detect) is a conflict.
 
-`test_samples_on_one_date_form_one_event` uses a variant without the
-conflicting Benzene rows. It shows that MW-C Toluene 20 is reported and that
-Q1 Xylenes is not.
+`test_samples_on_one_date_form_one_event` uses a variant in which MW-C-PM
+Benzene equals MW-C-AM's 3.0, so the readings are identical and there is no
+conflict. The merged event then reports Benzene 3.0 and AM-only Toluene 20,
+and Q1 Xylenes stays `—`.

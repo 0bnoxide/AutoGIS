@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -65,6 +65,16 @@ def build_regulatory_table_specs(
     return specs
 
 
+def _event_date(text: str) -> Optional[date]:
+    """Calendar date of an ISO SampleDate (any time of day dropped), else None."""
+    text = text.strip()
+    try:
+        day = date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+    return day if text[10:11] in ("", " ", "T") else None
+
+
 def write_regulatory_workbook(
     result_rows: list,
     specs: list,
@@ -82,14 +92,31 @@ def write_regulatory_workbook(
     sl = screening_levels or {}
 
     result_rows = well_result_rows(result_rows, qa)
-    # ADR-0149 (#710): each well's own latest event only; an analyte not
-    # tested then stays blank rather than borrowing an older result.
-    latest: dict[str, str] = {}
+    # ADR-0149 (#710): each well's own latest event (sample date) only; an
+    # analyte not tested then stays blank rather than borrowing an older result.
+    by_well: dict[str, list] = defaultdict(list)
     for r in result_rows:
-        loc = r.get("LocationID", "")
-        latest[loc] = max(latest.get(loc, ""), r.get("SampleDate", ""))
-    result_rows = [r for r in result_rows
-                   if r.get("SampleDate", "") == latest[r.get("LocationID", "")]]
+        by_well[r.get("LocationID", "")].append(r)
+    latest: dict[str, str] = {}
+    result_rows, refused = [], False
+    for loc, rows in by_well.items():
+        raw = {r.get("SampleDate", "").strip() for r in rows}
+        days = {_event_date(t) for t in raw}
+        if len(raw) == 1:
+            latest[loc] = raw.pop()
+            result_rows += rows
+        elif None in days:
+            refused = True
+            qa.add(QARecord(SEV_ERROR, "reg_table_unordered_dates",
+                            f"{loc}: cannot tell the latest event from SampleDate "
+                            f"values {sorted(raw)}", location_id=loc,
+                            recommended_action="Use ISO YYYY-MM-DD sample dates; "
+                                               "no workbook was written."))
+        else:
+            last = max(days)
+            latest[loc] = last.isoformat()
+            result_rows += [r for r in rows
+                            if _event_date(r.get("SampleDate", "")) == last]
     # Index: {(loc, analyte): row}
     data: dict[tuple, dict] = {}
     candidates: dict[tuple, dict] = defaultdict(dict)
@@ -111,9 +138,9 @@ def write_regulatory_workbook(
                         f"results ({found})", location_id=loc, analyte_name=analyte,
                         recommended_action="Resolve the duplicate results in the "
                                            "input; no workbook was written."))
-    if conflicts:
+    if conflicts or refused:
         return RegulatoryTableResult(workbook_path=None, group_count=len(specs),
-                                     well_count=len(latest), exceedance_count=0, qa=qa)
+                                     well_count=len(by_well), exceedance_count=0, qa=qa)
 
     all_wells = sorted({r.get("LocationID", "") for r in result_rows})
     wb = openpyxl.Workbook()

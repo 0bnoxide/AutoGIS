@@ -62,15 +62,23 @@ def test_qc_rows_never_reach_well_results(tmp_path, name, reverse, cmd, extra, o
     result = CliRunner().invoke(autogis, ["envmon", cmd, "--results", str(src),
                                           "--screening-levels", SL, *extra, "--out", str(dst)])
     assert QC_SENTINEL not in result.output
-    if dst.exists():  # generate-reg-tables refuses same_date.csv (see below)
-        assert not [c for c in _cells(dst) if QC_SENTINEL in c]
+    if cmd == "generate-reg-tables" and name == "same_date.csv":
+        # The only refusal: conflicting primaries (see below), never a crash.
+        assert result.exit_code == 1, result.output
+        assert not dst.exists(), result.output
+        assert "reg_table_conflicting_results" in result.output
+        return
+    assert result.exit_code == 0, result.output
+    assert dst.exists(), result.output
+    assert not [c for c in _cells(dst) if QC_SENTINEL in c]
 
 
 @pytest.mark.parametrize("reverse", [False, True])
 def test_reg_table_keeps_each_wells_latest_event_only(tmp_path, reverse):
     out = tmp_path / "reg.xlsx"
     result = _reg(_write(tmp_path, "results.csv", reverse=reverse), out)
-    assert result.exit_code == 0 and "Exceedances: 0" in result.output, result.output
+    assert result.exit_code == 0, result.output
+    assert "Exceedances: 0" in result.output, result.output
     # MW-A latest = 2026-06-15: Toluene untested there stays blank, never the
     # older 100; MW-B latest = 2026-05-01 (its own, not the site's latest).
     assert _table(out) == {"MW-A": (3, "—", "ND"), "MW-B": ("ND", 2, "—")}
@@ -88,7 +96,8 @@ def test_qualifier_only_difference_is_a_conflict(tmp_path):
     j = "H281,MW-A,MW-A-Q2,2026-06-15,Benzene,3.0,J,ug/L,1.0,0.5,5,3.0,0,40.1,-105.2"
     out = tmp_path / "reg.xlsx"
     result = _reg(_write(tmp_path, "results.csv", extra=[j]), out)
-    assert result.exit_code == 1 and not out.exists(), result.output
+    assert result.exit_code == 1, result.output
+    assert not out.exists(), result.output
     assert _errors(result.output) == [
         "[ERROR] reg_table_conflicting_results: MW-A Benzene on 2026-06-15 has "
         "conflicting results (MW-A-Q2: 3.0; MW-A-Q2: 3.0 J) -> Resolve the "
@@ -101,7 +110,8 @@ def test_same_date_conflicts_refuse_whole_table_in_any_order(tmp_path):
         out, report = tmp_path / f"reg{reverse}.xlsx", tmp_path / f"qa{reverse}.json"
         result = _reg(_write(tmp_path, "same_date.csv", reverse=reverse), out,
                       "--report", str(report))
-        assert result.exit_code == 1 and not out.exists(), result.output
+        assert result.exit_code == 1, result.output
+        assert not out.exists(), result.output
         assert "Status: FAIL" in result.output
         assert json.loads(report.read_text(encoding="utf-8"))["status"] == "FAIL"
         runs.append(_errors(result.output))
@@ -117,13 +127,46 @@ def test_same_date_conflicts_refuse_whole_table_in_any_order(tmp_path):
 
 @pytest.mark.parametrize("reverse", [False, True])
 def test_samples_on_one_date_form_one_event(tmp_path, reverse):
-    # MW-C-AM and MW-C-PM share 2026-06-15; without the conflicting Benzene
-    # they are one event, so AM-only Toluene 20 reports and Q1 Xylenes doesn't.
+    # MW-C-AM and MW-C-PM share 2026-06-15, so they are one event. With PM
+    # Benzene equal to AM's (an identical reading, not a conflict) the cell
+    # reports 3.0, AM-only Toluene 20 reports, and the older Q1 Xylenes doesn't.
     out = tmp_path / "reg.xlsx"
     src = _write(tmp_path, "same_date.csv", reverse=reverse,
-                 keep=lambda r: r.startswith("H281,MW-C,") and ",Benzene," not in r)
+                 keep=lambda r: r.startswith("H281,MW-C,") and "MW-C-AM-TB" not in r)
+    src.write_text(src.read_text(encoding="utf-8").replace(
+        "MW-C-PM,2026-06-15,Benzene,7.0,,ug/L,1.0,0.5,5,7.0,1",
+        "MW-C-PM,2026-06-15,Benzene,3.0,,ug/L,1.0,0.5,5,3.0,0"), encoding="utf-8")
+    assert "MW-C-PM,2026-06-15,Benzene,3.0" in src.read_text(encoding="utf-8")
     result = _reg(src, out)
     assert result.exit_code == 0, result.output
-    header = next(load_workbook(out)["All Analytes"].iter_rows(min_row=2, values_only=True))
-    assert header[:3] == ("Location", "Toluene", "Xylenes")
-    assert _table(out) == {"MW-C": (20, "—", None)}
+    assert _table(out) == {"MW-C": (3, 20, "—")}
+
+
+def test_time_of_day_does_not_split_an_event(tmp_path):
+    rows = ["H281,MW-1,S0,2026-03-01,Toluene,9.0,,ug/L,1.0,0.5,1000,9.0,0,0,0",
+            "H281,MW-1,S1,2026-06-15 09:14,Benzene,3.0,,ug/L,1.0,0.5,5,3.0,0,0,0",
+            "H281,MW-1,S2,2026-06-15T16:00,Xylenes,2.0,,ug/L,1.0,0.5,10000,2.0,0,0,0"]
+    out = tmp_path / "reg.xlsx"
+    result = _reg(_write(tmp_path, "results.csv", keep=lambda r: False, extra=rows), out)
+    assert result.exit_code == 0, result.output
+    assert _table(out) == {"MW-1": (3, "—", 2)}
+
+
+@pytest.mark.parametrize("dates", [("6/15/2026", "3/1/2026"), ("", "2026-03-01")])
+def test_unorderable_dates_refuse_the_table(tmp_path, dates):
+    rows = [f"H281,MW-1,S{i},{d},Benzene,{i}.0,,ug/L,1.0,0.5,5,{i}.0,0,0,0"
+            for i, d in enumerate(dates, start=1)]
+    out = tmp_path / "reg.xlsx"
+    result = _reg(_write(tmp_path, "results.csv", keep=lambda r: False, extra=rows), out)
+    assert result.exit_code == 1, result.output
+    assert not out.exists(), result.output
+    assert "reg_table_unordered_dates: MW-1" in result.output
+
+
+def test_refusal_leaves_an_existing_output_untouched(tmp_path):
+    out = tmp_path / "reg.xlsx"
+    out.write_bytes(b"previous workbook")
+    result = _reg(_write(tmp_path, "same_date.csv"), out)
+    assert result.exit_code == 1
+    assert "reg_table_conflicting_results" in result.output
+    assert out.read_bytes() == b"previous workbook"

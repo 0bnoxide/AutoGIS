@@ -35,6 +35,12 @@ tie-break. Asked the same day, the owner chose these answers:
 - For each well it then keeps only the primary rows on that well's own latest
   `SampleDate`. The latest date is per well, not site-wide.
 - All primary rows on that date form one event, whatever their `SampleID`.
+  The event is the calendar date, so a time of day (`2026-06-15 09:14`,
+  `2026-06-15T16:00`) does not split it.
+- A well whose rows carry more than one `SampleDate`, at least one of which
+  is blank or not ISO `YYYY-MM-DD`, has no knowable latest event. The table
+  is refused with a blocking `reg_table_unordered_dates` ERROR, rather than
+  guessing from text order.
 - An analyte with no row in that event shows `—`. It is never filled from an
   older event.
 - A (well, analyte) can have more than one distinct reading in that event. A
@@ -61,9 +67,8 @@ tie-break. Asked the same day, the owner chose these answers:
 - The pinned golden fixture (`tests/fixtures/report_golden`) is unchanged.
   Its last row per (well, analyte) was already from the latest event, and it
   has no conflicting primaries.
-- `SampleDate` is compared as text, the same way the exceedance-event
-  `latest_per_location` rule compares it. That is correct only for ISO
-  `YYYY-MM-DD` dates.
+- `build-exceedance-event` and `build-max-result-dataset` still pick tied
+  rows by file order. That is tracked separately in #755.
 
 ## Alternatives considered
 
