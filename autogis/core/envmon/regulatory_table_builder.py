@@ -11,7 +11,7 @@ import openpyxl
 from openpyxl.styles import Font, Alignment, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import normalize_report_rows
+from .report_input import well_result_rows
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
@@ -43,7 +43,7 @@ def build_regulatory_table_specs(
 ) -> list:
     gm = group_map or {}
     sl = screening_levels or {}
-    result_rows = normalize_report_rows(result_rows)
+    result_rows = well_result_rows(result_rows)
     by_group: dict[str, set] = defaultdict(set)
     units_map: dict[str, str] = {}
     for r in result_rows:
@@ -81,6 +81,7 @@ def write_regulatory_workbook(
         qa = QACollector()
     sl = screening_levels or {}
 
+    result_rows = well_result_rows(result_rows, qa)
     # Index: {(loc, analyte): row}
     data: dict[tuple, dict] = {}
     for r in result_rows:

@@ -12,7 +12,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import normalize_report_rows, validate_iso_date
+from .report_input import well_result_rows, validate_iso_date
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
 
@@ -110,7 +110,7 @@ def build_compliance_summary(
     validate_iso_date(date_from, "date_from")
     validate_iso_date(date_to, "date_to")
 
-    rows = normalize_report_rows(result_rows, qa)
+    rows = well_result_rows(result_rows, qa)
     if analytes:
         rows = [r for r in rows if r.get("AnalyteName") in analytes]
     if wells:

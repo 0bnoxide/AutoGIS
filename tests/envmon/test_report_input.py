@@ -160,3 +160,81 @@ def test_valid_date_filter_still_selects_rows():
                                        date_from="2026-01-01",
                                        date_to="2026-12-31")
     assert len(records) == 1
+
+
+def test_qc_identity_is_excluded_before_well_counts_and_trends():
+    from autogis.core.envmon.sample_id import QC_SUFFIXES
+
+    rows = [dict(CANONICAL_ROW, ResultNumeric="99", SampleID="event" + suffix.upper())
+            for suffix in QC_SUFFIXES]
+    rows.extend([dict(CANONICAL_ROW, QCType="SURROGATE"),
+                 dict(CANONICAL_ROW, SampleType="field_blank"),
+                 dict(CANONICAL_ROW, IsDuplicate="1"),
+                 dict(CANONICAL_ROW, SampleType="primary", IsFieldDuplicate="1"),
+                 dict(CANONICAL_ROW, SampleID="CODE123", ParentSampleID="MW-1-20260701"),
+                 dict(CANONICAL_ROW, IsFieldDuplicate=True),
+                 dict(CANONICAL_ROW, SampleID="QC-only", QCType="LAB_DUP",
+                      LocationID="Blank", AnalyteName="Other")])
+    for batch in ([*rows, CANONICAL_ROW], [CANONICAL_ROW, *reversed(rows)]):
+        [maximum] = build_max_result_dataset(batch)
+        assert maximum.detection_count == maximum.total_sample_count == 1
+        assert maximum.max_result_value == 50
+        [summary] = build_compliance_summary(batch, screening_levels={"Benzene": 5}).records
+        assert summary.detection_count == summary.exceedance_count == summary.total_event_count == 1
+    assert "ResultValue" not in CANONICAL_ROW
+
+
+def test_only_qc_is_not_a_well_or_an_analyte(tmp_path):
+    from autogis.core.envmon.regulatory_table_builder import (
+        build_regulatory_table_specs, write_regulatory_workbook)
+    from autogis.core.envmon.qc_sample_summary import classify_qc_rows
+
+    rows = [dict(CANONICAL_ROW, SampleID="MW-1-Q2-tB ")]
+    specs = build_regulatory_table_specs(rows)
+    assert specs == []
+    report = write_regulatory_workbook(rows, specs, tmp_path / "reg.xlsx")
+    assert report.well_count == report.exceedance_count == 0
+    assert any(r.category == "no_well_results" for r in report.qa.records)
+    [blank] = classify_qc_rows(rows)
+    assert blank.qc_type == "trip_blank"
+
+
+@pytest.mark.parametrize("duplicate", [
+    "MW-1-20260715-GW-DUP", "MW-1-20260715-GW-D", "MW-1-DUP-20260715-GW",
+])
+def test_lab_duplicate_identity_cannot_hide_an_exceedance(tmp_path, duplicate):
+    from openpyxl import load_workbook
+    from autogis.core.envmon.regulatory_table_builder import (
+        build_regulatory_table_specs, write_regulatory_workbook)
+    from autogis.core.envmon.qc_sample_summary import classify_qc_rows
+
+    rows = [dict(CANONICAL_ROW, SampleID="MW-1-20260715-GW", ResultNumeric="12.5"),
+            dict(CANONICAL_ROW, SampleID=duplicate, ResultNumeric="0.6")]
+    specs = build_regulatory_table_specs(rows, screening_levels={"Benzene": 5})
+    out = tmp_path / "reg.xlsx"
+    report = write_regulatory_workbook(rows, specs, out)
+    assert report.exceedance_count == 1 and load_workbook(out).active["B4"].value == "12.5**"
+    [qc] = classify_qc_rows(rows)
+    assert qc.sample_id == duplicate and qc.qc_type == "field_duplicate"
+
+
+def test_declared_primary_beats_a_duplicate_marker_in_the_name():
+    rows = [dict(REPORT_ROW, SampleID="MW-DEEP-20260715-GW", SampleType="primary")]
+    [record] = build_max_result_dataset(rows)
+    assert record.detection_count == 1
+
+
+def test_survey_primary_flag_beats_a_duplicate_marker_in_the_well_name():
+    from autogis.core.envmon.normalize_survey123 import normalize_survey123_submission
+    from autogis.core.envmon.qc_sample_summary import classify_qc_rows
+
+    _, [sample] = normalize_survey123_submission(
+        {"WellID": "MW-DEEP", "SamplingDate": "2026-07-15", "Matrix": "GW"},
+        "site", "batch", QACollector())
+    primary = {**REPORT_ROW, **sample, "ResultValue": "12.5"}
+    assert primary["IsDuplicate"] == 0
+    blank = dict(primary, SampleID=sample["SampleID"] + "-TB", ResultValue="0.6")
+    [maximum] = build_max_result_dataset([primary, blank])
+    assert maximum.max_result_value == 12.5 and maximum.detection_count == 1
+    [qc] = classify_qc_rows([primary, blank])
+    assert qc.qc_type == "trip_blank"
