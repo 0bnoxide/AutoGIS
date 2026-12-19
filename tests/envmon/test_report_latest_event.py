@@ -152,15 +152,45 @@ def test_time_of_day_does_not_split_an_event(tmp_path):
     assert _table(out) == {"MW-1": (3, "—", 2)}
 
 
-@pytest.mark.parametrize("dates", [("6/15/2026", "3/1/2026"), ("", "2026-03-01")])
-def test_unorderable_dates_refuse_the_table(tmp_path, dates):
-    rows = [f"H281,MW-1,S{i},{d},Benzene,{i}.0,,ug/L,1.0,0.5,5,{i}.0,0,0,0"
-            for i, d in enumerate(dates, start=1)]
+def _row(sid, day, analyte, value):
+    return f"H281,MW-1,{sid},{day},{analyte},{value},,ug/L,1.0,0.5,5,{value},0,0,0"
+
+
+@pytest.mark.parametrize("q1,q2", [
+    ("3/1/2026 9:14:00", "6/15/2026 0:00:00"),   # ArcGIS Pro CSV export
+    ("3/1/2026 9:14:00", "2026-06-15"),          # mixed slash and ISO
+    ("2026-03-01", "6/15/2026 0:00:00"),
+])
+def test_non_iso_dates_use_the_importers_parser(tmp_path, q1, q2):
+    rows = [_row("S1", q1, "Benzene", "8.0"), _row("S1", q1, "Toluene", "100"),
+            _row("S2", q2, "Benzene", "3.0")]
+    out = tmp_path / "reg.xlsx"
+    result = _reg(_write(tmp_path, "results.csv", keep=lambda r: False, extra=rows), out)
+    assert result.exit_code == 0, result.output
+    assert _table(out) == {"MW-1": (3, "—", None)}
+
+
+@pytest.mark.parametrize("bad", ["", "junk", "2026-06-15 garbage", "20260615"])
+def test_unorderable_dates_refuse_the_table(tmp_path, bad):
+    rows = [_row("S1", bad, "Benzene", "1.0"), _row("S2", "2026-03-01", "Benzene", "2.0")]
     out = tmp_path / "reg.xlsx"
     result = _reg(_write(tmp_path, "results.csv", keep=lambda r: False, extra=rows), out)
     assert result.exit_code == 1, result.output
     assert not out.exists(), result.output
     assert "reg_table_unordered_dates: MW-1" in result.output
+
+
+def test_unordered_well_still_reports_its_conflicts(tmp_path):
+    rows = [_row("S1", "junk", "Benzene", "1.0"), _row("S2", "2026-03-01", "Benzene", "2.0"),
+            _row("S3", "3/1/2026", "Benzene", "4.0")]
+    out = tmp_path / "reg.xlsx"
+    result = _reg(_write(tmp_path, "results.csv", keep=lambda r: False, extra=rows), out)
+    assert result.exit_code == 1, result.output
+    errors = _errors(result.output)
+    assert len(errors) == 2, result.output
+    assert errors[0].startswith("[ERROR] reg_table_conflicting_results: MW-1 Benzene on "
+                                "2026-03-01 has conflicting results (S2: 2.0; S3: 4.0)")
+    assert errors[1].startswith("[ERROR] reg_table_unordered_dates: MW-1")
 
 
 def test_refusal_leaves_an_existing_output_untouched(tmp_path):
