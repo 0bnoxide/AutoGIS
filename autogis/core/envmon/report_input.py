@@ -22,7 +22,10 @@ import re
 from datetime import date, datetime
 from typing import Dict, List, Optional, Sequence
 
-from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
+from ..common.config import ND_QUALIFIERS
+from ..common.qa import QACollector, SEV_ERROR, SEV_INFO, SEV_WARNING
+from ..common.tabular import optional_finite_float
+from ..common.units import UnitError, convert, normalize_unit, same_dimension
 from .result_parser import parse_excel_date
 from .sample_id import PRIMARY, report_sample_type
 
@@ -92,8 +95,72 @@ def normalize_report_rows(rows: Sequence[dict],
     return out
 
 
-def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None) -> List[dict]:
-    """Keep QC available to the QC summary and raw exports, out of well reports."""
+#: The unit the report family screens and reports in (ADR-0151, ADR-0153).
+SCREEN_UNIT = "ug/L"
+
+
+def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
+                units: str = "ReportedUnits",
+                qualifier: Optional[str] = "ResultQualifier",
+                also: Sequence[str] = (), nd_lenient: bool = False) -> dict:
+    """*r* with its ``value`` (and the numeric ``also`` columns) converted from
+    its ``units`` to *unit* with the ADR-0022 registry (ADR-0151, #771).
+
+    A row with no number to convert (``ND``, ``NA``, blanks) passes whatever
+    its unit. Raises ``UnitError`` when a number can't be shown in *unit*
+    (blank, unknown or other-dimension unit), or a detect's text value has
+    digits (``<0.001``) in another unit. With ``nd_lenient`` a nondetect
+    always passes: its value is never shown or screened.
+    """
+    text = str(r.get(value) or "").strip()
+    u = str(r.get(units) or "").strip()
+    if normalize_unit(u) == normalize_unit(unit):
+        return {**r, units: unit}
+    nd = qualifier is not None and \
+        str(r.get(qualifier) or "").strip().upper() in ND_QUALIFIERS
+    nums = {k: x for k in (value, *also)
+            if (x := optional_finite_float(r.get(k))) is not None}
+    digit_text = value not in nums and any(c.isdigit() for c in text)
+    if nd_lenient and nd:
+        if not same_dimension(u, unit):
+            return r
+        digit_text = False
+    if same_dimension(u, unit) and not (digit_text and not nd):
+        return {**r, **{k: repr(convert(x, u, unit)) for k, x in nums.items()},
+                units: unit}
+    if not nums and not (digit_text and not nd):
+        return r
+    what = f"text value {text!r}" if digit_text and not nd else "a result"
+    raise UnitError(f"ReportedUnits {u!r}: {what} cannot be shown in {unit}")
+
+
+def rows_in_unit(rows: Sequence[dict], unit: str,
+                 qa: Optional[QACollector] = None, **keys) -> List[dict]:
+    """``row_in_unit`` for each row; a row it refuses is left out with a
+    blocking ``result_unconvertible_units`` ERROR, so it is never screened
+    as if it were in *unit*."""
+    out = []
+    for r in rows:
+        try:
+            out.append(row_in_unit(r, unit, **keys))
+        except UnitError as exc:
+            if qa is not None:
+                loc = str(r.get("LocationID", r.get("location_id", "")))
+                analyte = str(r.get("AnalyteName", r.get("analyte_name", "")))
+                sid = r.get("SampleID", r.get("max_sample_id", ""))
+                day = r.get("SampleDate", r.get("max_sample_date", ""))
+                qa.add(SEV_ERROR, "result_unconvertible_units",
+                       f"{loc} {analyte} ({sid}, {day}): {exc}; left out",
+                       location_id=loc, analyte_name=analyte,
+                       recommended_action="Fix the unit or the value in the "
+                                          "input and run again.")
+    return out
+
+
+def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None,
+                     unit: Optional[str] = None, **keys) -> List[dict]:
+    """Keep QC available to the QC summary and raw exports, out of well reports.
+    With *unit*, results are also converted to it (``rows_in_unit``)."""
     results = []
     rows = normalize_report_rows(rows, qa)
     for row in rows:
@@ -103,7 +170,7 @@ def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None) -> 
             results.append(row)
     if rows and not results and qa is not None:
         qa.add(SEV_WARNING, "no_well_results", "All result rows were QC samples.")
-    return results
+    return rows_in_unit(results, unit, qa, **keys) if unit else results
 
 
 def validate_iso_date(value: Optional[str], option: str) -> Optional[str]:

@@ -325,11 +325,12 @@ def build_max_result_dataset_cmd(results_path, sl_path, analytes, wells,
         build_max_result_dataset, write_max_result_csv)
     from autogis.core.common.qa import QACollector
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    from autogis.core.envmon.report_input import SCREEN_UNIT
 
     qa = QACollector()
     rows = _read_csv_rows(results_path, qa=qa)
     try:
-        sl = load_flat_screening_levels(Path(sl_path)) if sl_path else None
+        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT) if sl_path else None
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     try:
@@ -359,12 +360,13 @@ def build_compliance_table_cmd(results_path, sl_path, analytes, date_from, out, 
     from autogis.core.envmon.compliance_summary import (
         build_compliance_summary, write_compliance_workbook)
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    from autogis.core.envmon.report_input import SCREEN_UNIT
 
     from autogis.core.common.qa import QACollector
     qa = QACollector()
     rows = _read_csv_rows(results_path, qa=qa)
     try:
-        sl = load_flat_screening_levels(Path(sl_path)) if sl_path else None
+        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT) if sl_path else None
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     analyte_list = [a.strip() for a in analytes.split(",")] if analytes else None
@@ -522,11 +524,12 @@ def build_exceedance_event_cmd(results_path, sl_path, rule, event_date,
         build_exceedance_event, write_exceedance_event_csv)
     from autogis.core.common.qa import QACollector
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    from autogis.core.envmon.report_input import SCREEN_UNIT
 
     qa = QACollector()
     rows = _read_csv_rows(results_path, qa=qa)
     try:
-        sl = load_flat_screening_levels(Path(sl_path))
+        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT)
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     date_range = (date_from, date_to) if (date_from and date_to) else None

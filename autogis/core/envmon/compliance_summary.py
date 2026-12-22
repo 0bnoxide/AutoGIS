@@ -12,8 +12,8 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import (require_sample_days, sample_day, validate_iso_date,
-                           well_result_rows)
+from .report_input import (SCREEN_UNIT, require_sample_days, sample_day,
+                           validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
 
@@ -111,7 +111,10 @@ def build_compliance_summary(
     validate_iso_date(date_from, "date_from")
     validate_iso_date(date_to, "date_to")
 
-    rows = well_result_rows(result_rows, qa)
+    # #771: results and nondetect limits in SCREEN_UNIT, the unit
+    # screening_levels must be in.
+    rows = well_result_rows(result_rows, qa, unit=SCREEN_UNIT,
+                            also=("ReportingLimit", "DetectionLimit"))
     if analytes:
         rows = [r for r in rows if r.get("AnalyteName") in analytes]
     if wells:
@@ -190,11 +193,10 @@ def build_compliance_summary(
                    "ReportingLimit/DetectionLimit left out of the trend",
                    location_id=loc)
         trend = compute_trend(trend_vals, trend_dates, min_points=min_events_for_trend)
-        units = grp[0].get("ReportedUnits", "") if grp else ""
 
         records.append(ComplianceRecord(
             location_id=loc, analyte_name=analyte,
-            screening_level=screening, units=units,
+            screening_level=screening, units=SCREEN_UNIT,
             ever_detected=ever_detected, ever_exceeded=ever_exceeded,
             detection_count=len(qual_detected),
             exceedance_count=len(exceedances),

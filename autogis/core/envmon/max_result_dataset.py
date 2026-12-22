@@ -10,8 +10,8 @@ from typing import Optional
 from ..common.config import ND_QUALIFIERS
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
-from .report_input import (require_sample_days, sample_day, validate_iso_date,
-                           well_result_rows)
+from .report_input import (SCREEN_UNIT, require_sample_days, sample_day,
+                           validate_iso_date, well_result_rows)
 
 
 @dataclass
@@ -51,7 +51,8 @@ def build_max_result_dataset(
     validate_iso_date(date_to, "date_to")
 
     # Filters
-    rows = well_result_rows(result_rows, qa)
+    # #771: results in SCREEN_UNIT, the unit screening_levels must be in.
+    rows = well_result_rows(result_rows, qa, unit=SCREEN_UNIT, nd_lenient=True)
     if analytes:
         rows = [r for r in rows if r.get("AnalyteName") in analytes]
     if wells:

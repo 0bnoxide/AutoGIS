@@ -19,7 +19,7 @@ Owner, 2026-12-21: "Convert to ug/L."
 ## Consequences
 - Workbooks change only for inputs that had non-ug/L detects: their values now print in ug/L and can newly exceed.
 - Inputs with blank or unknown units on a detect, which used to pass, now refuse the table.
-- The other report commands that call `load_flat_screening_levels` still drop declared units (#771).
+- The other report commands that call `load_flat_screening_levels` still drop declared units (#771; fixed by ADR-0153).
 
 ## Alternatives considered
 - Refuse any detect not already in ug/L: safer against a wrong registry entry, but the registry already drives screening (ADR-0022) and surfaces, and refusing would make every mg/L lab report a manual fix.

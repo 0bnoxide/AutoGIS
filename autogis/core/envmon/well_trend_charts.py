@@ -19,8 +19,13 @@ import openpyxl
 from openpyxl.chart import LineChart, Reference
 from openpyxl.utils import get_column_letter
 
-from .report_input import well_result_rows
+from .report_input import SCREEN_UNIT, rows_in_unit, well_result_rows
 from ..common.tabular import optional_finite_float, read_rows
+from ..common.units import dimension_of
+
+# #771: each series is charted in its dimension's unit, so soil history still
+# charts (in mg/kg) while water history is in the report family's ug/L.
+CHART_UNITS = {"aqueous": SCREEN_UNIT, "soil": "mg/kg"}
 
 # Each series block occupies this many rows so stacked charts never overlap.
 _BLOCK_ROWS = 20
@@ -54,9 +59,19 @@ def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
     back-filled if an earlier row of the same key lacked it.
     """
     path = Path(path)
-    groups: dict[tuple[str, str], TrendSeries] = {}
+    groups: dict[tuple[str, str, str], TrendSeries] = {}
 
-    for row in well_result_rows(read_rows(path, qa=qa), qa):
+    # #771: the value and the ScreeningLevel column (in the row's
+    # ReportedUnits) are converted to CHART_UNITS; a blank or unknown unit is
+    # an ERROR. Rows with no number are skipped anyway, so their units don't matter.
+    rows = [r for r in well_result_rows(read_rows(path, qa=qa), qa)
+            if optional_finite_float(r.get("ResultValue", "")) is not None]
+    for raw in rows:
+        unit = CHART_UNITS.get(dimension_of(raw.get("ReportedUnits")), SCREEN_UNIT)
+        converted = rows_in_unit([raw], unit, qa, qualifier=None, also=("ScreeningLevel",))
+        if not converted:
+            continue
+        row = converted[0]
         loc = row.get("LocationID", "").strip()
         analyte = row.get("AnalyteName", "").strip()
         sample_date = row.get("SampleDate", "").strip()
@@ -66,7 +81,7 @@ def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
         if val is None:
             continue
 
-        key = (loc, analyte)
+        key = (loc, analyte, units)  # water and soil rows never share a series
         sl = optional_finite_float(row.get("ScreeningLevel", ""))
         if key not in groups:
             groups[key] = TrendSeries(

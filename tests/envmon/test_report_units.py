@@ -1,0 +1,230 @@
+"""#771: the report commands besides generate-reg-tables convert ReportedUnits
+to ug/L (trend charts: each series to its dimension's unit) and read a nested
+--screening-levels file's declared units, as #757/ADR-0151 did."""
+import csv
+
+import openpyxl
+import pytest
+from click.testing import CliRunner
+
+from autogis.adapters.cli import main
+from autogis.core.common.units import UnitError
+from autogis.core.envmon.compliance_summary import build_compliance_summary
+from autogis.core.envmon.report_input import row_in_unit, rows_in_unit
+from autogis.core.envmon.site_narrative_generator import generate_site_narrative
+from autogis.core.envmon.well_trend_charts import load_history_csv
+
+_HEADER = ["SiteID", "LocationID", "SampleID", "SampleDate", "AnalyteName",
+           "ResultValue", "ResultQualifier", "ReportedUnits"]
+# The issue's repro: 0.006 mg/L is 6 ug/L, over a level of 5.
+_REPRO = [["S", "MW-1", "A1", "2026-06-01", "Benzene", "0.006", "", "mg/L"],
+          ["S", "MW-2", "A2", "2026-06-01", "Benzene", "6", "", "ug/L"]]
+
+
+def _csv(path, rows, header=_HEADER):
+    with path.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(header)
+        w.writerows(rows)
+    return path
+
+
+def _run(*args):
+    return CliRunner().invoke(main, ["envmon", *map(str, args)])
+
+
+@pytest.fixture
+def sl(tmp_path):
+    p = tmp_path / "sl.yaml"
+    p.write_text("Benzene: 5\n")
+    return p
+
+
+# --------------------------------------------------------------- helper --
+def test_row_in_unit_converts_value_and_limits():
+    r = row_in_unit({"ResultValue": "0.002", "ReportedUnits": "mg/L",
+                     "ReportingLimit": "0.001", "DetectionLimit": "x"},
+                    "ug/L", also=("ReportingLimit", "DetectionLimit"))
+    assert (r["ResultValue"], r["ReportingLimit"], r["DetectionLimit"],
+            r["ReportedUnits"]) == ("2.0", "1.0", "x", "ug/L")
+
+
+@pytest.mark.parametrize("unit", ["", "furlongs", "mg/kg", "ppb"])
+def test_row_in_unit_refuses_a_number_it_cannot_convert(unit):
+    with pytest.raises(UnitError):
+        row_in_unit({"ResultValue": "3", "ReportedUnits": unit}, "ug/L")
+
+
+@pytest.mark.parametrize("row", [
+    {"ResultValue": "ND", "ResultQualifier": "U", "ReportedUnits": ""},
+    {"ResultValue": "NA", "ResultQualifier": "", "ReportedUnits": "furlongs"},
+])
+def test_row_in_unit_passes_a_row_with_no_number(row):
+    assert row_in_unit(row, "ug/L") == row
+
+
+def test_row_in_unit_refuses_digit_text_in_another_unit():
+    with pytest.raises(UnitError, match="text value"):
+        row_in_unit({"ResultValue": "<0.001", "ReportedUnits": "mg/L"}, "ug/L")
+
+
+def test_strict_nondetect_with_a_limit_needs_a_unit():
+    """Compliance trends use a nondetect's limit, so its unit matters."""
+    nd = {"ResultValue": "", "ResultQualifier": "U", "ReportedUnits": "",
+          "ReportingLimit": "1"}
+    with pytest.raises(UnitError):
+        row_in_unit(nd, "ug/L", also=("ReportingLimit",))
+    assert row_in_unit(nd, "ug/L", also=("ReportingLimit",), nd_lenient=True) == nd
+
+
+def test_rows_in_unit_leaves_refused_rows_out_with_an_error():
+    from autogis.core.common.qa import QACollector
+    qa = QACollector()
+    out = rows_in_unit([{"LocationID": "MW-1", "AnalyteName": "Benzene",
+                         "ResultValue": "3", "ReportedUnits": ""}], "ug/L", qa)
+    assert out == [] and qa.status(allow_warnings=True) == "FAIL"
+    assert [r.category for r in qa.records] == ["result_unconvertible_units"]
+
+
+# ------------------------------------------------------------- commands --
+def test_compliance_table_screens_mg_per_l_in_ug_per_l(tmp_path, sl):
+    r = _run("build-compliance-table", "--results", _csv(tmp_path / "r.csv", _REPRO),
+             "--screening-levels", sl, "--out", tmp_path / "c.xlsx")
+    assert r.exit_code == 0, r.output
+    assert "With exceedances: 2" in r.output
+
+
+def test_max_result_dataset_converts_before_picking_the_max(tmp_path, sl):
+    rows = [["S", "MW-1", "A1", "2026-06-01", "Benzene", "0.006", "", "mg/L"],
+            ["S", "MW-1", "A2", "2026-07-01", "Benzene", "5", "", "ug/L"]]
+    out = tmp_path / "m.csv"
+    r = _run("build-max-result-dataset", "--results", _csv(tmp_path / "r.csv", rows),
+             "--screening-levels", sl, "--out", out)
+    assert r.exit_code == 0, r.output
+    (rec,) = list(csv.DictReader(out.open(encoding="utf-8")))
+    assert (rec["max_result_value"], rec["reported_units"], rec["max_sample_id"],
+            rec["has_exceedance"]) == ("6.0", "ug/L", "A1", "True")
+
+
+def test_exceedance_event_converts(tmp_path, sl):
+    out = tmp_path / "e.csv"
+    r = _run("build-exceedance-event", "--results", _csv(tmp_path / "r.csv", _REPRO),
+             "--screening-levels", sl, "--out", out)
+    assert r.exit_code == 0, r.output
+    recs = {d["location_id"]: d for d in csv.DictReader(out.open(encoding="utf-8"))}
+    assert recs["MW-1"]["result_value"] == "6.0" and recs["MW-1"]["has_exceedance"] == "True"
+
+
+def test_report_appendix_shows_ug_per_l(tmp_path, sl):
+    out = tmp_path / "a.xlsx"
+    r = _run("build-report-appendix", "--results", _csv(tmp_path / "r.csv", _REPRO),
+             "--screening-levels", sl, "--out", out)
+    assert r.exit_code == 0, r.output
+    ws = openpyxl.load_workbook(out).worksheets[0]
+    assert ws.cell(3, 2).value == "ug/L" and ws.cell(3, 3).value == 6.0
+
+
+@pytest.mark.parametrize("cmd,ext", [("build-compliance-table", "xlsx"),
+                                     ("build-max-result-dataset", "csv"),
+                                     ("build-exceedance-event", "csv"),
+                                     ("build-report-appendix", "xlsx")])
+def test_unconvertible_detect_fails_the_run(tmp_path, sl, cmd, ext):
+    rows = _REPRO + [["S", "MW-3", "A3", "2026-06-01", "Benzene", "9", "", "mg/kg"]]
+    r = _run(cmd, "--results", _csv(tmp_path / "r.csv", rows),
+             "--screening-levels", sl, "--out", tmp_path / f"o.{ext}")
+    assert r.exit_code == 1 and "result_unconvertible_units: MW-3" in r.output
+
+
+def test_nested_levels_are_read_in_ug_per_l(tmp_path):
+    """A nested file's declared units were dropped: 0.005 mg/L read as 0.005."""
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Benzene:\n    value: 0.005\n    units: mg/L\n")
+    rows = [["S", "MW-1", "A1", "2026-06-01", "Benzene", "4", "", "ug/L"]]
+    r = _run("build-compliance-table", "--results", _csv(tmp_path / "r.csv", rows),
+             "--screening-levels", p, "--out", tmp_path / "c.xlsx")
+    assert r.exit_code == 0 and "With exceedances: 0" in r.output, r.output
+
+
+def test_compliance_converts_nondetect_limits_for_the_trend():
+    rows = [{"LocationID": "MW-1", "AnalyteName": "Benzene", "SampleDate": d,
+             "ResultValue": "", "ResultQualifier": "U", "ReportedUnits": "mg/L",
+             "ReportingLimit": "0.004"} for d in ("2025-01-01", "2025-02-01")]
+    rows += [{"LocationID": "MW-1", "AnalyteName": "Benzene", "SampleDate": d,
+              "ResultValue": "3", "ResultQualifier": "", "ReportedUnits": "ug/L"}
+             for d in ("2025-03-01", "2025-04-01")]
+    # NDs at RL/2 = 2 ug/L, then detects at 1: improving. Unconverted (0.002)
+    # it read as worsening.
+    for r in rows[2:]:
+        r["ResultValue"] = "1"
+    rec = build_compliance_summary(rows).records[0]
+    assert rec.trend == "improving" and rec.units == "ug/L"
+
+
+def test_narrative_shows_max_results_in_ug_per_l(tmp_path):
+    mr = [{"location_id": "MW-1", "analyte_name": "Benzene", "max_result_value": "0.006",
+           "max_result_qualifier": "", "reported_units": "mg/L",
+           "max_sample_date": "2026-06-01", "exceedance_ratio": "1.2"}]
+    res = generate_site_narrative("S", "Q2", max_result_rows=mr,
+                                  screening_levels={"Benzene": 5.0})
+    assert "was 6.0 ug/L at MW-1" in res.full_text
+    assert "MCL of 5.0 ug/L" in res.full_text
+
+
+def test_narrative_cli_reads_nested_levels_in_ug_per_l(tmp_path):
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Benzene:\n    value: 0.005\n    units: mg/L\n")
+    mr = _csv(tmp_path / "mr.csv",
+              [["MW-1", "Benzene", "6", "", "ug/L", "2026-06-01", "1.2"]],
+              header=["location_id", "analyte_name", "max_result_value",
+                      "max_result_qualifier", "reported_units", "max_sample_date",
+                      "exceedance_ratio"])
+    out = tmp_path / "n.md"
+    r = _run("generate-site-narrative", "--site", "S", "--event-label", "Q2",
+             "--max-results", mr, "--screening-levels", p, "--out", out)
+    assert r.exit_code == 0, r.output
+    assert "MCL of 5.0 ug/L" in out.read_text(encoding="utf-8")
+
+
+_HIST = ["LocationID", "AnalyteName", "SampleDate", "ResultValue",
+         "ReportedUnits", "ScreeningLevel"]
+
+
+def test_trend_series_is_in_one_unit(tmp_path):
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "0.004", "mg/L", "0.005"],
+                                  ["MW-1", "Benzene", "2026-04-01", "6", "ug/L", "5"]],
+             header=_HIST)
+    (s,) = load_history_csv(p)
+    assert (s.values, s.units, s.screening_level) == ([4.0, 6.0], "ug/L", 5.0)
+
+
+def test_trend_soil_series_stays_in_mg_per_kg(tmp_path):
+    p = _csv(tmp_path / "h.csv", [["SB-1", "Lead", "2026-01-01", "50", "mg/kg", "10"],
+                                  ["SB-1", "Lead", "2026-04-01", "40000", "ug/kg", ""]],
+             header=_HIST)
+    (s,) = load_history_csv(p)
+    assert (s.values, s.units, s.screening_level) == ([50.0, 40.0], "mg/kg", 10.0)
+
+
+def test_trend_blank_unit_is_an_error(tmp_path):
+    from autogis.core.common.qa import QACollector
+    qa = QACollector()
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "3", "", ""]],
+             header=_HIST)
+    assert load_history_csv(p, qa=qa) == []
+    assert [r.category for r in qa.records if r.severity == "ERROR"] == \
+        ["result_unconvertible_units"]
+
+
+def test_trend_cli_override_is_read_in_the_series_unit(tmp_path):
+    lv = tmp_path / "sl.yaml"
+    lv.write_text("GW:\n  Benzene:\n    value: 0.005\n    units: mg/L\n")
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "3", "ug/L", ""],
+                                  ["MW-1", "Benzene", "2026-04-01", "4", "ug/L", ""]],
+             header=_HIST)
+    out = tmp_path / "t.xlsx"
+    r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", lv,
+             "--out", out)
+    assert r.exit_code == 0, r.output
+    ws = openpyxl.load_workbook(out)["Benzene"]
+    assert [ws.cell(row, 3).value for row in range(1, 6)
+            if isinstance(ws.cell(row, 3).value, (int, float))] == [5.0, 5.0]

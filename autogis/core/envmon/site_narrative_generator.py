@@ -7,6 +7,7 @@ from typing import Optional
 
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float, read_rows
+from .report_input import SCREEN_UNIT, rows_in_unit
 
 
 @dataclass
@@ -153,6 +154,10 @@ def generate_site_narrative(
     sections = []
     header_text = f"# Site Narrative — {site_id} — {event_label}\n\n"
 
+    # #771: a max-results file may carry any unit; the MCL is in SCREEN_UNIT.
+    mr_rows = rows_in_unit(mr_rows, SCREEN_UNIT, qa, value="max_result_value",
+                           units="reported_units", qualifier="max_result_qualifier",
+                           nd_lenient=True)
     if mr_rows:
         sections.append(build_highest_detections_section(
             mr_rows, top_n=top_n, screening_levels=screening_levels))
