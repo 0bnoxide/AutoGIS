@@ -112,8 +112,12 @@ def test_nan_and_inf_are_not_results(tmp_path):
         result = CliRunner().invoke(autogis, ["envmon", *args, "--out", str(tmp_path / out)])
         assert not isinstance(result.exception, Exception) or isinstance(
             result.exception, SystemExit), (args[0], result.output)
+        if out == "reg.xlsx":  # #774: a non-finite detect refuses the table
+            assert result.exit_code == 1 and "reg_table_non_finite_result" in result.output
+            assert not (tmp_path / out).exists()
+            continue
         snap = json.dumps(_snapshot(tmp_path / out)).lower()
-        # the raw-text cells (gpkg results table, reg-table text) echo the input
+        # the raw-text cells (gpkg results table) echo the input
         snap = snap.replace('"nan"', "").replace('"inf"', "")
         assert "nan" not in snap and "inf" not in snap, (out, snap)
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import math
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -93,6 +94,17 @@ def _to_table_unit(r: dict, qa: QACollector) -> tuple:
     text = r.get("ResultValue", "").strip()
     val = optional_finite_float(text)
     unit = r.get("ReportedUnits", "").strip()
+    loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
+    detect = r.get("ResultQualifier", "").strip().upper() not in ND_QUALIFIERS
+    if detect and val is None and _non_finite(text):  # #774: would print unscreened
+        qa.add(QARecord(SEV_ERROR, "reg_table_non_finite_result",
+                        f"{loc} {analyte} ({r.get('SampleID', '')}, "
+                        f"{r.get('SampleDate', '')}): detected ResultValue "
+                        f"{text!r} is not a finite number",
+                        location_id=loc, analyte_name=analyte,
+                        recommended_action="Fix the result value in the input; "
+                                           "no workbook was written."))
+        return r, False
     if normalize_unit(unit) == TABLE_UNIT or (
             val is None and not any(c.isdigit() for c in text)):
         return r, True
@@ -102,9 +114,8 @@ def _to_table_unit(r: dict, qa: QACollector) -> tuple:
         return {**r, "ResultValue": repr(convert(val, unit, TABLE_UNIT)),
                 "ReportedUnits": TABLE_UNIT}, True
     except UnitError as exc:
-        if r.get("ResultQualifier", "").strip().upper() in ND_QUALIFIERS:
+        if not detect:
             return r, True
-        loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
         qa.add(QARecord(SEV_ERROR, "reg_table_unconvertible_units",
                         f"{loc} {analyte} ({r.get('SampleID', '')}, "
                         f"{r.get('SampleDate', '')}): ReportedUnits {unit!r} "
@@ -113,6 +124,28 @@ def _to_table_unit(r: dict, qa: QACollector) -> tuple:
                         recommended_action="Fix ReportedUnits in the input; "
                                            "no workbook was written."))
         return r, False
+
+
+def _non_finite(text: str) -> bool:
+    try:
+        return not math.isfinite(float(text))
+    except (ValueError, OverflowError):
+        return False
+
+
+def _flag_stale(out_path: Path, qa: QACollector) -> None:
+    """#773: an earlier workbook at --out survives a refused run (it is left
+    alone, ADR-0149) and must not pass for this input's table."""
+    try:
+        stale = out_path.is_file()
+    except OSError:  # e.g. a symlink loop
+        stale = False
+    if stale:
+        qa.add(QARecord(SEV_ERROR, "reg_table_stale_output",
+                        f"{out_path} is from an earlier run and does not "
+                        f"reflect this input; it was left in place",
+                        recommended_action="Do not use that file; fix the "
+                                           "input and run again."))
 
 
 def write_regulatory_workbook(
@@ -194,6 +227,7 @@ def write_regulatory_workbook(
                         recommended_action="Resolve the duplicate results in the "
                                            "input; no workbook was written."))
     if conflicts or refused:
+        _flag_stale(Path(out_path), qa)
         return RegulatoryTableResult(workbook_path=None, group_count=len(specs),
                                      well_count=len(by_well), exceedance_count=0, qa=qa)
 

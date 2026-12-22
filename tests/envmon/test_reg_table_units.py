@@ -146,3 +146,47 @@ def test_text_detect_with_digits_must_already_be_in_ug_per_l(tmp_path):
     assert [r.category for r in res.qa.records].count("reg_table_unconvertible_units") == 1
     res, cells = _build([_row("MW-1", "<1", "ug/L"), _row("MW-2", "NA", "")], tmp_path)
     assert cells == {"MW-1": "<1", "MW-2": "NA"}
+
+
+@pytest.mark.parametrize("bad", ["inf", "nan", "-Infinity", "1e999"])
+def test_non_finite_detect_refuses_the_table(tmp_path, bad):
+    """#774: printed as text, unscreened, and the run passed."""
+    res, _ = _build([_row("MW-1", bad, "ug/L"), _row("MW-2", "2", "ug/L")], tmp_path)
+    assert res.workbook_path is None
+    assert [r.location_id for r in res.qa.records
+            if r.category == "reg_table_non_finite_result"] == ["MW-1"]
+
+
+def test_non_finite_nondetect_still_prints_nd(tmp_path):
+    res, cells = _build([_row("MW-1", "nan", "ug/L", qual="U")], tmp_path)
+    assert cells["MW-1"] == "ND"
+
+
+def test_refusal_flags_an_earlier_workbook(tmp_path):
+    """#773: a stale --out stayed in place and nothing said so."""
+    (tmp_path / "reg.xlsx").write_text("stale")
+    res, _ = _build([_row("MW-1", "3", "ug/L", sid="A"),
+                     _row("MW-1", "7", "ug/L", sid="B")], tmp_path)
+    assert res.workbook_path is None
+    assert (tmp_path / "reg.xlsx").read_text() == "stale"  # ADR-0149: left alone
+    errs = [r for r in res.qa.records if r.category == "reg_table_stale_output"]
+    assert len(errs) == 1 and "does not reflect this input" in errs[0].message
+
+
+def test_refusal_without_an_earlier_workbook_adds_no_stale_error(tmp_path):
+    res, _ = _build([_row("MW-1", "inf", "ug/L")], tmp_path)
+    assert not any(r.category == "reg_table_stale_output" for r in res.qa.records)
+
+
+def test_cli_refusal_flags_stale_out(tmp_path):
+    results = tmp_path / "r.csv"
+    with results.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=_HEADER)
+        w.writeheader()
+        w.writerow(_row("MW-1", "inf", "ug/L"))
+    out = tmp_path / "o.xlsx"
+    out.write_text("stale")
+    r = CliRunner().invoke(main, ["envmon", "generate-reg-tables",
+                                  "--results", str(results), "--out", str(out)])
+    assert r.exit_code == 1 and "reg_table_non_finite_result" in r.output
+    assert "reg_table_stale_output" in r.output and out.read_text() == "stale"
