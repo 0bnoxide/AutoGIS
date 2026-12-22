@@ -579,14 +579,14 @@ def generate_reg_tables_cmd(results_path, sl_path, gm_path, site_id,
                              event_label, out, report):
     """Build regulatory submission pivot table workbook (headless, openpyxl)."""
     from autogis.core.envmon.regulatory_table_builder import (
-        build_regulatory_table_specs, write_regulatory_workbook)
+        TABLE_UNIT, build_regulatory_table_specs, write_regulatory_workbook)
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
 
     from autogis.core.common.qa import QACollector
     qa = QACollector()
     rows = _read_csv_rows(results_path, qa=qa)
     try:
-        sl = load_flat_screening_levels(Path(sl_path)) if sl_path else None
+        sl = load_flat_screening_levels(Path(sl_path), unit=TABLE_UNIT) if sl_path else None
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     gm = _read_yaml(gm_path) if gm_path else None

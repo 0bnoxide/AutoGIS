@@ -1,0 +1,30 @@
+# ADR-0151: The regulatory table converts ReportedUnits to ug/L
+
+**Status:** Accepted
+
+**Date:** 2026-12-21
+
+## Context
+`generate-reg-tables` printed and screened every `ResultValue` as if it were ug/L, the unit its hard-coded `MCL (ug/L)` row shows, whatever `ReportedUnits` said. 0.006 mg/L Benzene (6 ug/L) against an MCL of 5 printed `0.006` with no exceedance, and the run passed (#757). Any unit, even a nonsense one, was accepted. The `--screening-levels` loader for the report commands (`load_flat_screening_levels`) also dropped a nested file's declared `units`, so a level written in mg/L would have been read as ug/L.
+
+## Decision
+Owner, 2026-12-21: "Convert to ug/L."
+
+- Each detect is converted from its `ReportedUnits` to the table unit (`TABLE_UNIT = "ug/L"`) with the ADR-0022 registry before the latest-event, conflict and screening steps. The workbook shows the converted value, so identical readings in two units are not an ADR-0149 conflict.
+- A detect whose unit is blank, unknown to the registry (including the deliberately excluded `ppb`/`ppm`), or in another dimension (`mg/kg`) refuses the whole table: one blocking `reg_table_unconvertible_units` ERROR per row, exit 1, no workbook, the same refusal shape as ADR-0149.
+- Nondetects and non-numeric values print as text and need no unit.
+- `load_flat_screening_levels(path, unit=...)` converts a nested entry's declared `units` to `unit`; an unknown or cross-dimension unit is a `ConfigError`. Flat `{Analyte: value}` files carry no units and are taken as `unit`. `generate-reg-tables` passes `unit=TABLE_UNIT`. Without `unit` the loader behaves as before.
+
+## Consequences
+- Workbooks change only for inputs that had non-ug/L detects: their values now print in ug/L and can newly exceed.
+- Inputs with blank or unknown units on a detect, which used to pass, now refuse the table.
+- The other report commands that call `load_flat_screening_levels` still drop declared units (#771).
+
+## Alternatives considered
+- Refuse any detect not already in ug/L: safer against a wrong registry entry, but the registry already drives screening (ADR-0022) and surfaces, and refusing would make every mg/L lab report a manual fix.
+- Convert levels to the result unit instead: the table has one unit row per sheet, so the results must share one unit.
+
+## Related decisions
+- [ADR-0022: Unit-conversion gate for screening-level evaluation](0022-screening-unit-conversion-invariant.md)
+- [ADR-0149: The regulatory table shows each well's latest event](0149-reg-table-latest-event-per-well.md)
+- Issues #757, #771

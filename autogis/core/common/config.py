@@ -433,7 +433,7 @@ def validate_screening_numbers(levels: dict, *, path=None) -> None:
                 check(key, entry)
 
 
-def load_flat_screening_levels(path: Path) -> Dict[str, float]:
+def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[str, float]:
     """Load a ``--screening-levels``/``--sl-path`` YAML for the matrix-agnostic
     report commands, which expect a flat ``{AnalyteName: value}`` mapping.
 
@@ -454,6 +454,11 @@ def load_flat_screening_levels(path: Path) -> Dict[str, float]:
     a screening surface with no levels reports no exceedances (issue #434).
     ``None`` values are ignored when classifying, so a blank level
     (``Benzene:``) and an empty matrix (``SO:``) stay legal in either shape.
+
+    With ``unit``, a nested entry's declared ``units`` are converted to
+    ``unit`` (ADR-0022 registry); an unknown or cross-dimension unit raises
+    ``ConfigError``. Flat values carry no units and are taken as ``unit``
+    (#757).
     """
     raw = load_screening_levels(path)
     validate_screening_numbers(raw, path=path)
@@ -499,6 +504,15 @@ def load_flat_screening_levels(path: Path) -> Dict[str, float]:
                 raise ConfigError(
                     f"{path}: screening level for {analyte!r} in matrix "
                     f"{matrix!r} is not a number ({value!r}).") from exc
+            if unit and isinstance(entry, dict) and entry.get("units"):
+                from .units import UnitError, convert
+                try:
+                    value = convert(value, entry["units"], unit)
+                except UnitError as exc:
+                    raise ConfigError(
+                        f"{path}: screening level for {analyte!r} in matrix "
+                        f"{matrix!r}: {exc}; this command screens in {unit}."
+                    ) from exc
             if analyte in flat and flat[analyte] != value:
                 raise ConfigError(
                     f"{path}: analyte {analyte!r} has conflicting screening "

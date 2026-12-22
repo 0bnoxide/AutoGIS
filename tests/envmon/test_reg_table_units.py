@@ -1,0 +1,115 @@
+"""#757: generate-reg-tables converts ReportedUnits to the table's ug/L and
+refuses rows whose units it cannot convert (owner, 2026-12-21: "Convert to ug/L")."""
+import csv
+
+import openpyxl
+import pytest
+from click.testing import CliRunner
+
+from autogis.adapters.cli import main
+from autogis.core.common.config import ConfigError, load_flat_screening_levels
+from autogis.core.envmon.regulatory_table_builder import (
+    build_regulatory_table_specs, write_regulatory_workbook)
+
+_HEADER = ["SiteID", "LocationID", "SampleID", "SampleDate", "AnalyteName",
+           "ResultValue", "ResultQualifier", "ReportedUnits"]
+
+
+def _row(loc, value, unit, qual="", sid=None, date="2026-06-01", analyte="Benzene"):
+    return dict(zip(_HEADER, ["S", loc, sid or f"{loc}-A", date, analyte,
+                              value, qual, unit]))
+
+
+def _build(rows, tmp_path, sl=None):
+    sl = {"Benzene": 5.0} if sl is None else sl
+    specs = build_regulatory_table_specs(rows, screening_levels=sl)
+    out = tmp_path / "reg.xlsx"
+    res = write_regulatory_workbook(rows, specs, out, screening_levels=sl)
+    cells = {}
+    if res.workbook_path is not None:
+        ws = openpyxl.load_workbook(out).worksheets[0]
+        cells = {ws.cell(r, 1).value: ws.cell(r, 2).value for r in range(4, ws.max_row + 1)}
+    return res, cells
+
+
+def test_mg_per_l_is_converted_and_screened_in_ug_per_l(tmp_path):
+    res, cells = _build([_row("MW-1", "0.006", "mg/L")], tmp_path)
+    assert cells["MW-1"] == "6.0**"
+    assert res.exceedance_count == 1
+
+
+def test_converted_value_below_level_prints_in_ug_per_l(tmp_path):
+    res, cells = _build([_row("MW-1", "0.0007", "MG/L"), _row("MW-2", "4000", "ng/L"),
+                         _row("MW-3", "3", "µg/L")], tmp_path)
+    assert cells == {"MW-1": 0.7, "MW-2": 4.0, "MW-3": 3.0}
+    assert res.exceedance_count == 0
+
+
+@pytest.mark.parametrize("unit", ["furlongs", "", "  ", "mg/kg", "ppb"])
+def test_unconvertible_units_refuse_the_table(tmp_path, unit):
+    res, _ = _build([_row("MW-1", "0.006", unit), _row("MW-2", "2", "ug/L")], tmp_path)
+    assert res.workbook_path is None and not (tmp_path / "reg.xlsx").exists()
+    errs = [r for r in res.qa.records if r.category == "reg_table_unconvertible_units"]
+    assert len(errs) == 1 and "MW-1" in errs[0].message
+
+
+def test_nondetect_needs_no_units(tmp_path):
+    res, cells = _build([_row("MW-1", "ND", "", qual="U")], tmp_path)
+    assert res.workbook_path is not None and cells["MW-1"] == "ND"
+
+
+def test_same_reading_in_two_units_is_not_a_conflict(tmp_path):
+    res, cells = _build([_row("MW-1", "0.006", "mg/L", sid="A"),
+                         _row("MW-1", "6", "ug/L", sid="B")], tmp_path)
+    assert res.workbook_path is not None and cells["MW-1"] == "6.0**"
+
+
+def test_flat_loader_converts_declared_units(tmp_path):
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Lead:\n    value: 0.015\n    units: mg/L\n"
+                 "  Benzene:\n    value: 5\n    units: ug/L\n"
+                 "SOIL:\n  Benzene:\n    value:\n    units: mg/kg\n")
+    assert load_flat_screening_levels(p, unit="ug/L") == {"Lead": 15.0, "Benzene": 5.0}
+    assert load_flat_screening_levels(p) == {"Lead": 0.015, "Benzene": 5.0}
+
+
+@pytest.mark.parametrize("unit", ["mg/kg", "parsecs"])
+def test_flat_loader_refuses_unconvertible_declared_units(tmp_path, unit):
+    p = tmp_path / "sl.yaml"
+    p.write_text(f"SOIL:\n  Benzene:\n    value: 1\n    units: {unit}\n")
+    with pytest.raises(ConfigError, match="Benzene"):
+        load_flat_screening_levels(p, unit="ug/L")
+
+
+def test_cli_issue_757_repro(tmp_path):
+    """The issue's own repro at the CLI seam: 0.006 mg/L vs Benzene: 5."""
+    results = tmp_path / "results.csv"
+    with results.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=_HEADER)
+        w.writeheader()
+        w.writerow(_row("MW-1", "0.006", "mg/L", sid="A1"))
+    sl = tmp_path / "sl.yaml"
+    sl.write_text("Benzene: 5\n")
+    out = tmp_path / "reg.xlsx"
+    res = CliRunner().invoke(main, ["envmon", "generate-reg-tables", "--results",
+                                    str(results), "--screening-levels", str(sl),
+                                    "--out", str(out)])
+    assert res.exit_code == 0, res.output
+    assert "Exceedances: 1" in res.output
+
+
+def test_cli_converts_nested_mg_per_l_screening_level(tmp_path):
+    results = tmp_path / "results.csv"
+    with results.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=_HEADER)
+        w.writeheader()
+        w.writerow(_row("MW-1", "20", "ug/L", analyte="Lead"))
+    sl = tmp_path / "sl.yaml"
+    sl.write_text("GW:\n  Lead:\n    value: 0.015\n    units: mg/L\n")
+    out = tmp_path / "reg.xlsx"
+    res = CliRunner().invoke(main, ["envmon", "generate-reg-tables", "--results",
+                                    str(results), "--screening-levels", str(sl),
+                                    "--out", str(out)])
+    assert res.exit_code == 0, res.output
+    assert "Exceedances: 1" in res.output
+    assert openpyxl.load_workbook(out).worksheets[0].cell(3, 2).value == "15.0"

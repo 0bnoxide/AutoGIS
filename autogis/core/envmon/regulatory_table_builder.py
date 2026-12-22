@@ -16,9 +16,11 @@ from .report_input import well_result_rows
 from .result_parser import parse_excel_date
 from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
+from ..common.units import UnitError, convert, normalize_unit
 
 _FILL_EXCEED = PatternFill(fill_type="solid", fgColor="FF9999")
 _FILL_HEADER = PatternFill(fill_type="solid", fgColor="D9E1F2")
+TABLE_UNIT = "ug/L"  # the "MCL (ug/L)" row; results are converted to it (#757)
 
 
 @dataclass
@@ -103,6 +105,33 @@ def write_regulatory_workbook(
     sl = screening_levels or {}
 
     result_rows = well_result_rows(result_rows, qa)
+    # #757 (owner, 2026-12-21: "Convert to ug/L"): detects are converted to
+    # TABLE_UNIT; a unit the registry can't convert refuses the table.
+    unit_refused = False
+    converted = []
+    for r in result_rows:
+        val = optional_finite_float(r.get("ResultValue", "").strip())
+        unit = r.get("ReportedUnits", "").strip()
+        if (val is None or r.get("ResultQualifier", "").strip().upper() in ND_QUALIFIERS
+                or normalize_unit(unit) == TABLE_UNIT):
+            converted.append(r)
+            continue
+        try:
+            # .12g drops float noise (0.0007 mg/L -> 0.7, not 0.7000000000000001)
+            r = {**r, "ResultValue": f"{convert(val, unit, TABLE_UNIT):.12g}",
+                 "ReportedUnits": TABLE_UNIT}
+        except UnitError as exc:
+            unit_refused = True
+            loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
+            qa.add(QARecord(SEV_ERROR, "reg_table_unconvertible_units",
+                            f"{loc} {analyte} ({r.get('SampleID', '')}, "
+                            f"{r.get('SampleDate', '')}): ReportedUnits {unit!r} "
+                            f"cannot be shown in {TABLE_UNIT} ({exc})",
+                            location_id=loc, analyte_name=analyte,
+                            recommended_action="Fix ReportedUnits in the input; "
+                                               "no workbook was written."))
+        converted.append(r)
+    result_rows = converted
     # ADR-0149 (#710): each well's own latest event (sample date) only; an
     # analyte not tested then stays blank rather than borrowing an older result.
     by_well: dict[str, list] = defaultdict(list)
@@ -110,7 +139,7 @@ def write_regulatory_workbook(
         by_well[r.get("LocationID", "")].append(r)
     latest: dict[str, str] = {}
     checked: list = []  # (row, event label) pairs to check for conflicts
-    result_rows, refused = [], False
+    result_rows, refused = [], unit_refused
     for loc, rows in by_well.items():
         raw = {r.get("SampleDate", "").strip() for r in rows}
         days = {_event_date(t) for t in raw}
