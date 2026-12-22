@@ -301,6 +301,11 @@ def test_generate_reg_tables_empty_results_is_not_pass(tmp_path, content):
     assert result.exit_code == 1, result.output
     assert "reg_table_no_wells" in result.output
     assert "Status: PASS" not in result.output
+    # The workbook is still written for empty input (same as #630).
+    out = tmp_path / "reg.xlsx"
+    assert out.exists(), "Expected regulatory tables XLSX to still be written"
+    from openpyxl import load_workbook
+    assert "Footnotes" in load_workbook(out).sheetnames
 
 
 # ===========================================================================
