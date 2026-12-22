@@ -16,9 +16,11 @@ from .report_input import well_result_rows
 from .result_parser import parse_excel_date
 from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
+from ..common.units import UnitError, convert, normalize_unit
 
 _FILL_EXCEED = PatternFill(fill_type="solid", fgColor="FF9999")
 _FILL_HEADER = PatternFill(fill_type="solid", fgColor="D9E1F2")
+TABLE_UNIT = "ug/L"  # the "MCL (ug/L)" row; results are converted to it (#757)
 
 
 @dataclass
@@ -47,13 +49,10 @@ def build_regulatory_table_specs(
     sl = screening_levels or {}
     result_rows = well_result_rows(result_rows)
     by_group: dict[str, set] = defaultdict(set)
-    units_map: dict[str, str] = {}
     for r in result_rows:
         analyte = r.get("AnalyteName", "")
         group = gm.get(analyte, "All Analytes")
         by_group[group].add(analyte)
-        if r.get("ReportedUnits"):
-            units_map[analyte] = r["ReportedUnits"]
 
     specs = []
     for group, analytes in sorted(by_group.items()):
@@ -62,7 +61,7 @@ def build_regulatory_table_specs(
             analyte_group=group,
             analytes=sorted_analytes,
             screening_levels={a: sl[a] for a in sorted_analytes if a in sl},
-            units={a: units_map.get(a, "ug/L") for a in sorted_analytes},
+            units={a: TABLE_UNIT for a in sorted_analytes},
         ))
     return specs
 
@@ -84,6 +83,36 @@ def _event_date(text: str) -> Optional[date]:
         except ValueError:
             pass
     return parse_excel_date(text)
+
+
+def _to_table_unit(r: dict, qa: QACollector) -> tuple:
+    """(row with ResultValue in TABLE_UNIT, ok). A nondetect whose unit can't be
+    converted passes unchanged: it prints as ND and its value is not shown.
+    Text with no digits ("NA") needs no unit; text with digits ("<0.001")
+    prints as-is, so it must already be in TABLE_UNIT."""
+    text = r.get("ResultValue", "").strip()
+    val = optional_finite_float(text)
+    unit = r.get("ReportedUnits", "").strip()
+    if normalize_unit(unit) == TABLE_UNIT or (
+            val is None and not any(c.isdigit() for c in text)):
+        return r, True
+    try:
+        if val is None:
+            raise UnitError(f"text value {text!r} cannot be converted")
+        return {**r, "ResultValue": repr(convert(val, unit, TABLE_UNIT)),
+                "ReportedUnits": TABLE_UNIT}, True
+    except UnitError as exc:
+        if r.get("ResultQualifier", "").strip().upper() in ND_QUALIFIERS:
+            return r, True
+        loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
+        qa.add(QARecord(SEV_ERROR, "reg_table_unconvertible_units",
+                        f"{loc} {analyte} ({r.get('SampleID', '')}, "
+                        f"{r.get('SampleDate', '')}): ReportedUnits {unit!r} "
+                        f"cannot be shown in {TABLE_UNIT} ({exc})",
+                        location_id=loc, analyte_name=analyte,
+                        recommended_action="Fix ReportedUnits in the input; "
+                                           "no workbook was written."))
+        return r, False
 
 
 def write_regulatory_workbook(
@@ -134,6 +163,15 @@ def write_regulatory_workbook(
             kept = [r for r in rows if _event_date(r.get("SampleDate", "")) == last]
             result_rows += kept
             checked += [(r, latest[loc]) for r in kept]
+    # #757 (owner, 2026-12-21: "Convert to ug/L"): only rows that reach the
+    # table or the conflict check; a detect the registry can't convert refuses.
+    conv = {}
+    for r, _ in checked:
+        if id(r) not in conv:
+            conv[id(r)], ok = _to_table_unit(r, qa)
+            refused |= not ok
+    result_rows = [conv[id(r)] for r in result_rows]
+    checked = [(conv[id(r)], label) for r, label in checked]
     # Index: {(loc, analyte): row}
     data: dict[tuple, dict] = {
         (r.get("LocationID", ""), r.get("AnalyteName", "")): r for r in result_rows}

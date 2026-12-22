@@ -169,6 +169,7 @@ Each ADR follows this structure:
 | [148](0148-grouped-command-picker.md) | The GUI command picker groups commands by domain | Accepted | 2026-12-16 |
 | [149](0149-reg-table-latest-event-per-well.md) | The regulatory table shows each well's latest event; conflicting same-date results refuse the table (#710) | Accepted | 2026-12-18 |
 | [150](0150-report-collision-check-at-the-cli-seam.md) | One --report collision check at the CLI seam | Proposed | 2026-12-19 |
+| [151](0151-reg-table-converts-reported-units.md) | The regulatory table converts ReportedUnits to ug/L; unconvertible units refuse it (#757) | Accepted | 2026-12-21 |
 
 ## File naming
 

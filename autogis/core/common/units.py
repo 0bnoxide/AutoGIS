@@ -64,4 +64,5 @@ def convert(value: float, from_u: str, to_u: str) -> float:
         raise UnitError(
             f"cannot convert {from_u!r} ({dim_f}) to {to_u!r} ({dim_t}): "
             f"different dimensions")
-    return value * factor_f / factor_t
+    # .12g drops float noise (0.0049 mg/L -> 4.9 ug/L, not 4.8999999999999995)
+    return float(f"{value * factor_f / factor_t:.12g}")
