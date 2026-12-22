@@ -138,3 +138,11 @@ def test_nondetects_in_two_units_are_not_a_conflict(tmp_path):
                          _row("MW-1", "0.5", "ug/L", qual="U", sid="B"),
                          _row("MW-2", "1", "furlongs", qual="U")], tmp_path)
     assert res.workbook_path is not None and cells == {"MW-1": "ND", "MW-2": "ND"}
+
+
+def test_text_detect_with_digits_must_already_be_in_ug_per_l(tmp_path):
+    res, _ = _build([_row("MW-1", "<0.001", "mg/L")], tmp_path)
+    assert res.workbook_path is None
+    assert [r.category for r in res.qa.records].count("reg_table_unconvertible_units") == 1
+    res, cells = _build([_row("MW-1", "<1", "ug/L"), _row("MW-2", "NA", "")], tmp_path)
+    assert cells == {"MW-1": "<1", "MW-2": "NA"}

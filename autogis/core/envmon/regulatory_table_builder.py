@@ -87,12 +87,18 @@ def _event_date(text: str) -> Optional[date]:
 
 def _to_table_unit(r: dict, qa: QACollector) -> tuple:
     """(row with ResultValue in TABLE_UNIT, ok). A nondetect whose unit can't be
-    converted passes unchanged: it prints as ND and its value is not shown."""
-    val = optional_finite_float(r.get("ResultValue", "").strip())
+    converted passes unchanged: it prints as ND and its value is not shown.
+    Text with no digits ("NA") needs no unit; text with digits ("<0.001")
+    prints as-is, so it must already be in TABLE_UNIT."""
+    text = r.get("ResultValue", "").strip()
+    val = optional_finite_float(text)
     unit = r.get("ReportedUnits", "").strip()
-    if val is None or normalize_unit(unit) == TABLE_UNIT:
+    if normalize_unit(unit) == TABLE_UNIT or (
+            val is None and not any(c.isdigit() for c in text)):
         return r, True
     try:
+        if val is None:
+            raise UnitError(f"text value {text!r} cannot be converted")
         return {**r, "ResultValue": repr(convert(val, unit, TABLE_UNIT)),
                 "ReportedUnits": TABLE_UNIT}, True
     except UnitError as exc:
