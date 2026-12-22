@@ -305,7 +305,7 @@ def test_mistyped_level_unit_in_a_water_block_still_fails(tmp_path):
         load_flat_screening_levels(p, unit="ug/L")
 
 
-def test_lone_mistyped_level_unit_fails_a_command(tmp_path):
+def test_mistyped_level_unit_fails_a_command(tmp_path):
     p = tmp_path / "sl.yaml"
     p.write_text("GW:\n  Benzene:\n    value: 0.005\n    units: mg/kg\n"
                  "  Toluene:\n    value: 1000\n    units: ug/L\n")
@@ -342,3 +342,53 @@ def test_trend_cli_checks_levels_file_even_with_no_series(tmp_path):
     r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", lv,
              "--out", tmp_path / "t.xlsx")
     assert r.exit_code != 0 and "parsecs" in r.output
+
+
+
+# ------------------------------------------------ #779 round-3 fixes --
+def test_unitless_siblings_do_not_hide_a_mistyped_unit(tmp_path):
+    from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Benzene: 5\n  Toluene:\n    value: 1000\n"
+                 "  Xylenes:\n    value: 10\n    units: mg/kg\n")
+    with pytest.raises(ConfigError, match="Xylenes"):
+        load_flat_screening_levels(p, unit="ug/L")
+
+
+@pytest.mark.parametrize("text", [
+    "SOIL:\n  Benzene:\n    value: 5\n    units: mg/kg\n",       # soil-only file
+    "GW:\n  Benzene:\n    value: 0.005\n    units: mg/kg\n",      # lone typo
+])
+@pytest.mark.parametrize("cmd,ext", [("generate-reg-tables", "xlsx"),
+                                     ("build-compliance-table", "xlsx"),
+                                     ("build-max-result-dataset", "csv")])
+def test_file_with_no_levels_in_ug_per_l_fails(tmp_path, text, cmd, ext):
+    """#434: a file whose every level is skipped must not read as no exceedances."""
+    p = tmp_path / "sl.yaml"
+    p.write_text(text)
+    r = _run(cmd, "--results", _csv(tmp_path / "r.csv", _REPRO),
+             "--screening-levels", p, "--out", tmp_path / f"o.{ext}")
+    assert r.exit_code != 0 and "another dimension" in r.output, r.output
+
+
+def test_unknown_unit_error_names_its_own_level(tmp_path):
+    from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    p = tmp_path / "sl.yaml"
+    p.write_text("SOIL:\n  Benzene:\n    value: 5\n    units: mg/kg\n"
+                 "  Toluene:\n    value: 7\n    units: ppm\n")
+    with pytest.raises(ConfigError, match="Toluene.*ppm"):
+        load_flat_screening_levels(p, unit="ug/L")
+
+
+def test_trend_cli_soil_only_levels_with_soil_history(tmp_path):
+    lv = tmp_path / "sl.yaml"
+    lv.write_text("SOIL:\n  Lead:\n    value: 400\n    units: mg/kg\n")
+    p = _csv(tmp_path / "h.csv", [["SB-1", "Lead", "2026-01-01", "50", "mg/kg", ""],
+                                  ["MW-1", "Benzene", "2026-01-01", "3", "ug/L", ""]],
+             header=_HIST)
+    out = tmp_path / "t.xlsx"
+    r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", lv,
+             "--out", out)
+    assert r.exit_code == 0, r.output
+    ws = openpyxl.load_workbook(out)["Lead"]
+    assert [c.value for c in ws["C"] if isinstance(c.value, (int, float))] == [400.0]

@@ -772,19 +772,27 @@ def generate_trend_charts_cmd(history_csv, out, analytes, wells, sl_path,
         analytes={a.strip() for a in analytes.split(",")} if analytes else None,
         wells={w.strip() for w in wells.split(",")} if wells else None)
     if sl_path:
-        from autogis.core.common.config import ConfigError, load_flat_screening_levels
-        from autogis.core.envmon.report_input import SCREEN_UNIT
-        try:  # check the file up front, even if no series survives
-            load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT)
-        except ConfigError as exc:
-            raise click.ClickException(str(exc))
+        from autogis.core.common.config import (
+            ConfigError, NoLevelsInUnit, load_flat_screening_levels)
+        from autogis.core.envmon.well_trend_charts import CHART_UNITS
+
+        def levels(unit):
+            try:
+                return load_flat_screening_levels(Path(sl_path), unit=unit)
+            except NoLevelsInUnit as exc:
+                return exc  # fine for one dimension; a chart has no pass/fail
+            except ConfigError as exc:
+                raise click.ClickException(str(exc))
+        # Check the file up front, even if no series survives: it must hold
+        # levels for water or soil.
+        checked = [levels(u) for u in sorted(set(CHART_UNITS.values()))]
+        if all(isinstance(c, NoLevelsInUnit) for c in checked):
+            raise click.ClickException(str(checked[0]))
         sl_maps = {}  # #771: levels in each series' unit
         for s in series_list:
             if s.units not in sl_maps:
-                try:
-                    sl_maps[s.units] = load_flat_screening_levels(Path(sl_path), unit=s.units)
-                except ConfigError as exc:
-                    raise click.ClickException(str(exc))
+                got = levels(s.units)
+                sl_maps[s.units] = {} if isinstance(got, NoLevelsInUnit) else got
             if s.analyte_name in sl_maps[s.units]:
                 s.screening_level = sl_maps[s.units][s.analyte_name]
     chart_count = write_trend_charts(series_list, Path(out),
