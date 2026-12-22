@@ -68,7 +68,8 @@ def build_max_result_dataset(
 
     # #771: results in SCREEN_UNIT, the unit screening_levels must be in;
     # after the filters, so a row outside the report can't fail it.
-    rows = rows_in_unit(rows, SCREEN_UNIT, qa, nd_lenient=True)
+    rows = rows_in_unit(rows, SCREEN_UNIT, qa, nd_lenient=True,
+                        nd_qualifiers=nd_qualifiers)
 
     # Group
     groups: dict[tuple, list] = {}

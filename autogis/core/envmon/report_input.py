@@ -102,7 +102,8 @@ SCREEN_UNIT = "ug/L"
 def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
                 units: str = "ReportedUnits",
                 qualifier: Optional[str] = "ResultQualifier",
-                also: Sequence[str] = (), nd_lenient: bool = False) -> dict:
+                also: Sequence[str] = (), nd_lenient: bool = False,
+                nd_qualifiers=ND_QUALIFIERS) -> dict:
     """*r* with its ``value`` (and the numeric ``also`` columns) converted from
     its ``units`` to *unit* with the ADR-0022 registry (ADR-0151, #771).
 
@@ -117,7 +118,7 @@ def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
     if normalize_unit(u) == normalize_unit(unit):
         return {**r, units: unit}
     nd = qualifier is not None and \
-        str(r.get(qualifier) or "").strip().upper() in ND_QUALIFIERS
+        str(r.get(qualifier) or "").strip().upper() in nd_qualifiers
     nums = {k: x for k in (value, *also)
             if (x := optional_finite_float(r.get(k))) is not None}
     digit_text = value not in nums and any(c.isdigit() for c in text)

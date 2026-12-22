@@ -791,8 +791,12 @@ def generate_trend_charts_cmd(history_csv, out, analytes, wells, sl_path,
         if len(errors) == len(sl_maps):
             raise click.ClickException(str((hard or errors)[0]))
         for u in sorted(used):
-            if isinstance(sl_maps.get(u), ConfigError) and \
-                    not isinstance(sl_maps[u], NoLevelsInUnit):
+            if isinstance(sl_maps.get(u), NoLevelsInUnit):  # don't do nothing silently
+                qa.add("WARNING", "trend_no_levels_in_unit",
+                       f"--screening-levels has no level in {u}; "
+                       f"series in {u} get no override line ({sl_maps[u]})",
+                       recommended_action="Check the levels file's units.")
+            elif isinstance(sl_maps.get(u), ConfigError):
                 raise click.ClickException(str(sl_maps[u]))
         sl_maps = {u: ({} if isinstance(m, ConfigError) else m) for u, m in sl_maps.items()}
         for s in series_list:

@@ -430,3 +430,24 @@ def test_skipped_matrix_still_reports_a_bad_value(tmp_path):
                  "SOIL:\n  Benzene:\n    value: abc\n    units: mg/kg\n")
     with pytest.raises(ConfigError, match="not a number"):
         load_flat_screening_levels(p, unit="ug/L")
+
+
+def test_trend_cli_warns_when_levels_file_gives_a_series_no_level(tmp_path):
+    lv = tmp_path / "sl.yaml"
+    lv.write_text("GW:\n  Benzene:\n    value: 5\n    units: mg/kg\n")  # lone typo
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "3", "ug/L", ""]],
+             header=_HIST)
+    r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", lv,
+             "--fail-on", "warning", "--out", tmp_path / "t.xlsx")
+    assert r.exit_code == 1 and "trend_no_levels_in_unit" in r.output, r.output
+
+
+def test_custom_nd_qualifiers_reach_the_unit_check():
+    from autogis.core.envmon.max_result_dataset import build_max_result_dataset
+    rows = [{"LocationID": "MW-1", "AnalyteName": "Benzene", "SampleID": "A",
+             "SampleDate": "2026-06-01", "ResultValue": "3", "ResultQualifier": "U",
+             "ReportedUnits": ""}]
+    from autogis.core.common.qa import QACollector
+    qa = QACollector()
+    recs = build_max_result_dataset(rows, nd_qualifiers=frozenset({"ND"}), qa=qa)
+    assert recs == [] and any(r.category == "result_unconvertible_units" for r in qa.records)

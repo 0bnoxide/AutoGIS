@@ -129,7 +129,8 @@ def build_compliance_summary(
     # screening_levels must be in; after the filters, so a row outside the
     # report can't fail it.
     rows = rows_in_unit(rows, SCREEN_UNIT, qa,
-                        also=("ReportingLimit", "DetectionLimit"))
+                        also=("ReportingLimit", "DetectionLimit"),
+                        nd_qualifiers=nd_qualifiers)
 
     groups: dict[tuple, list] = defaultdict(list)
     for r in rows:
