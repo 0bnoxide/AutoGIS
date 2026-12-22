@@ -19,8 +19,13 @@ import openpyxl
 from openpyxl.chart import LineChart, Reference
 from openpyxl.utils import get_column_letter
 
-from .report_input import well_result_rows
+from .report_input import SCREEN_UNIT, rows_in_unit, well_result_rows
 from ..common.tabular import optional_finite_float, read_rows
+from ..common.units import dimension_of
+
+# #771: each series is charted in its dimension's unit, so soil history still
+# charts (in mg/kg) while water history is in the report family's ug/L.
+CHART_UNITS = {"aqueous": SCREEN_UNIT, "soil": "mg/kg"}
 
 # Each series block occupies this many rows so stacked charts never overlap.
 _BLOCK_ROWS = 20
@@ -46,17 +51,32 @@ class TrendSeries:
     units: str = ""
 
 
-def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
-    """Read history CSV; group by (LocationID, AnalyteName); skip ND rows; sort by date.
+def load_history_csv(path: Path, *, qa=None, analytes=None,
+                     wells=None) -> list[TrendSeries]:
+    """Read history CSV; group by (LocationID, AnalyteName, unit); skip ND rows;
+    sort by date. ``analytes``/``wells`` keep only those rows, before their
+    units are checked.
 
     Rows are skipped when ResultValue is empty, 'ND', 'NONE', 'N/A', or
     non-numeric. ScreeningLevel is taken from the first row that carries one and
     back-filled if an earlier row of the same key lacked it.
     """
     path = Path(path)
-    groups: dict[tuple[str, str], TrendSeries] = {}
+    groups: dict[tuple[str, str, str], TrendSeries] = {}
 
-    for row in well_result_rows(read_rows(path, qa=qa), qa):
+    # #771: the value and the ScreeningLevel column (in the row's
+    # ReportedUnits) are converted to CHART_UNITS; a blank or unknown unit is
+    # an ERROR. Rows with no number are skipped anyway, so their units don't matter.
+    rows = [r for r in well_result_rows(read_rows(path, qa=qa), qa)
+            if optional_finite_float(r.get("ResultValue", "")) is not None
+            and (analytes is None or r.get("AnalyteName", "").strip() in analytes)
+            and (wells is None or r.get("LocationID", "").strip() in wells)]
+    for raw in rows:
+        unit = CHART_UNITS.get(dimension_of(raw.get("ReportedUnits")), SCREEN_UNIT)
+        converted = rows_in_unit([raw], unit, qa, qualifier=None, also=("ScreeningLevel",))
+        if not converted:
+            continue
+        row = converted[0]
         loc = row.get("LocationID", "").strip()
         analyte = row.get("AnalyteName", "").strip()
         sample_date = row.get("SampleDate", "").strip()
@@ -66,7 +86,7 @@ def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
         if val is None:
             continue
 
-        key = (loc, analyte)
+        key = (loc, analyte, units)  # water and soil rows never share a series
         sl = optional_finite_float(row.get("ScreeningLevel", ""))
         if key not in groups:
             groups[key] = TrendSeries(
@@ -166,7 +186,8 @@ def write_trend_charts(
                         ws.cell(r, _COL_SL, series.screening_level)
 
                 chart = LineChart()
-                chart.title = f"{series.location_id} — {analyte}"
+                chart.title = f"{series.location_id} — {analyte} ({series.units})" \
+                    if series.units else f"{series.location_id} — {analyte}"
                 chart.y_axis.title = series.units or "Concentration"
                 chart.x_axis.title = "Sample Date"
                 chart.style = 10

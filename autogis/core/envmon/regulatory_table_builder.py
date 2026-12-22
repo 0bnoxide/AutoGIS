@@ -13,15 +13,15 @@ import openpyxl
 from openpyxl.styles import Font, Alignment, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import well_result_rows
+from .report_input import SCREEN_UNIT, row_in_unit, well_result_rows
 from .result_parser import parse_excel_date
 from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
-from ..common.units import UnitError, convert, normalize_unit
+from ..common.units import UnitError
 
 _FILL_EXCEED = PatternFill(fill_type="solid", fgColor="FF9999")
 _FILL_HEADER = PatternFill(fill_type="solid", fgColor="D9E1F2")
-TABLE_UNIT = "ug/L"  # the "MCL (ug/L)" row; results are converted to it (#757)
+TABLE_UNIT = SCREEN_UNIT  # the "MCL (ug/L)" row; results are converted to it (#757)
 
 
 @dataclass
@@ -92,11 +92,10 @@ def _to_table_unit(r: dict, qa: QACollector) -> tuple:
     Text with no digits ("NA") needs no unit; text with digits ("<0.001")
     prints as-is, so it must already be in TABLE_UNIT."""
     text = r.get("ResultValue", "").strip()
-    val = optional_finite_float(text)
-    unit = r.get("ReportedUnits", "").strip()
     loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
     detect = r.get("ResultQualifier", "").strip().upper() not in ND_QUALIFIERS
-    if detect and val is None and _non_finite(text):  # #774: would print unscreened
+    if detect and optional_finite_float(text) is None and _non_finite(text):
+        # #774: would print unscreened
         qa.add(QARecord(SEV_ERROR, "reg_table_non_finite_result",
                         f"{loc} {analyte} ({r.get('SampleID', '')}, "
                         f"{r.get('SampleDate', '')}): detected ResultValue "
@@ -105,21 +104,12 @@ def _to_table_unit(r: dict, qa: QACollector) -> tuple:
                         recommended_action="Fix the result value in the input; "
                                            "no workbook was written."))
         return r, False
-    if normalize_unit(unit) == TABLE_UNIT or (
-            val is None and not any(c.isdigit() for c in text)):
-        return r, True
     try:
-        if val is None:
-            raise UnitError(f"text value {text!r} cannot be converted")
-        return {**r, "ResultValue": repr(convert(val, unit, TABLE_UNIT)),
-                "ReportedUnits": TABLE_UNIT}, True
+        return row_in_unit(r, TABLE_UNIT, nd_lenient=True), True
     except UnitError as exc:
-        if not detect:
-            return r, True
         qa.add(QARecord(SEV_ERROR, "reg_table_unconvertible_units",
                         f"{loc} {analyte} ({r.get('SampleID', '')}, "
-                        f"{r.get('SampleDate', '')}): ReportedUnits {unit!r} "
-                        f"cannot be shown in {TABLE_UNIT} ({exc})",
+                        f"{r.get('SampleDate', '')}): {exc}",
                         location_id=loc, analyte_name=analyte,
                         recommended_action="Fix ReportedUnits in the input; "
                                            "no workbook was written."))
@@ -142,8 +132,8 @@ def _flag_stale(out_path: Path, qa: QACollector) -> None:
         stale = False
     if stale:
         qa.add(QARecord(SEV_ERROR, "reg_table_stale_output",
-                        f"{out_path} is from an earlier run and does not "
-                        f"reflect this input; it was left in place",
+                        f"A file already at {out_path} was not written by this "
+                        f"run and does not reflect this input; it was left in place",
                         recommended_action="Do not use that file; fix the "
                                            "input and run again."))
 

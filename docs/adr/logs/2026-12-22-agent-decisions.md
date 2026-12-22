@@ -13,3 +13,16 @@ this input's table unnoticed.
 
 **Revisit if** `generate-reg-tables` gains an `--out`/input alias guard and
 the owner wants refused runs to clear `--out`.
+
+## Reporting units for the other report commands (#771)
+
+**Decision** ug/L for max-result, compliance, exceedance-event, appendix and
+narrative; each series' dimension unit (ug/L or mg/kg) for trend charts.
+
+**Reasoning** The five commands describe groundwater against MCLs, and ug/L
+matches the regulatory table (ADR-0151). A test feeds trend charts soil
+history in mg/kg, so forcing ug/L there would have broken soil charts. A
+per-dimension unit is order-independent, unlike "the series' first unit".
+
+**Revisit if** Soil results need the max-result or compliance commands; they
+would then need a per-dimension unit like trend charts.

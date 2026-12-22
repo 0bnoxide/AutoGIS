@@ -25,7 +25,8 @@ def _write_history_csv(path: Path, rows: list[dict]) -> Path:
         writer = csv.DictWriter(fh, fieldnames=fieldnames)
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: row.get(k, "") for k in fieldnames})
+            writer.writerow({k: row.get(k, "ug/L" if k == "ReportedUnits" else "")
+                             for k in fieldnames})
     return path
 
 

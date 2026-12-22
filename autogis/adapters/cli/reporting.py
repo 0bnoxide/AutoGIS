@@ -646,9 +646,10 @@ def generate_site_narrative_cmd(site_id, event_label, max_results_path,
     """Generate template-driven site monitoring narrative (headless)."""
     from autogis.core.envmon.site_narrative_generator import generate_site_narrative
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    from autogis.core.envmon.report_input import SCREEN_UNIT
 
     try:
-        sl = load_flat_screening_levels(Path(sl_path)) if sl_path else None
+        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT) if sl_path else None
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     result = generate_site_narrative(
@@ -722,11 +723,12 @@ def build_report_appendix_cmd(results_path, sl_path, group_map_path, site_id,
         build_appendix_sheet_specs, write_appendix_workbook)
     from autogis.core.common.qa import QACollector
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    from autogis.core.envmon.report_input import SCREEN_UNIT
 
     qa = QACollector()
     rows = _read_csv_rows(results_path, qa=qa)
     try:
-        sl = load_flat_screening_levels(Path(sl_path)) if sl_path else None
+        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT) if sl_path else None
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     group_map = (_read_yaml(group_map_path)
@@ -765,22 +767,41 @@ def generate_trend_charts_cmd(history_csv, out, analytes, wells, sl_path,
         load_history_csv, write_trend_charts)
 
     qa = QACollector()
-    series_list = load_history_csv(Path(history_csv), qa=qa)
-    if analytes:
-        keep = {a.strip() for a in analytes.split(",")}
-        series_list = [s for s in series_list if s.analyte_name in keep]
-    if wells:
-        keep_wells = {w.strip() for w in wells.split(",")}
-        series_list = [s for s in series_list if s.location_id in keep_wells]
+    series_list = load_history_csv(
+        Path(history_csv), qa=qa,
+        analytes={a.strip() for a in analytes.split(",")} if analytes else None,
+        wells={w.strip() for w in wells.split(",")} if wells else None)
     if sl_path:
-        from autogis.core.common.config import ConfigError, load_flat_screening_levels
-        try:
-            sl_map = load_flat_screening_levels(Path(sl_path))
-        except ConfigError as exc:
-            raise click.ClickException(str(exc))
+        from autogis.core.common.config import (
+            ConfigError, NoLevelsInUnit, load_flat_screening_levels)
+        from autogis.core.envmon.well_trend_charts import CHART_UNITS
+
+        # #771: load the file in each chart unit, up front even if no series
+        # survives. It must load in at least one; a unit a series uses must
+        # load, or hold no levels for that dimension (no pass/fail on a chart).
+        sl_maps = {}
+        for u in sorted(set(CHART_UNITS.values())):
+            try:
+                sl_maps[u] = load_flat_screening_levels(Path(sl_path), unit=u)
+            except ConfigError as exc:
+                sl_maps[u] = exc
+        errors = [e for e in sl_maps.values() if isinstance(e, ConfigError)]
+        hard = [e for e in errors if not isinstance(e, NoLevelsInUnit)]
+        used = {s.units for s in series_list}
+        if len(errors) == len(sl_maps):
+            raise click.ClickException(str((hard or errors)[0]))
+        for u in sorted(used):
+            if isinstance(sl_maps.get(u), NoLevelsInUnit):  # don't do nothing silently
+                qa.add("WARNING", "trend_no_levels_in_unit",
+                       f"--screening-levels has no level in {u}; "
+                       f"series in {u} get no override line ({sl_maps[u]})",
+                       recommended_action="Check the levels file's units.")
+            elif isinstance(sl_maps.get(u), ConfigError):
+                raise click.ClickException(str(sl_maps[u]))
+        sl_maps = {u: ({} if isinstance(m, ConfigError) else m) for u, m in sl_maps.items()}
         for s in series_list:
-            if s.analyte_name in sl_map:
-                s.screening_level = sl_map[s.analyte_name]
+            if s.analyte_name in sl_maps.get(s.units, {}):
+                s.screening_level = sl_maps[s.units][s.analyte_name]
     chart_count = write_trend_charts(series_list, Path(out),
                                      max_per_sheet=max_per_sheet)
     click.echo(f"Written: {out}  ({len(series_list)} series, "

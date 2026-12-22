@@ -433,6 +433,36 @@ def validate_screening_numbers(levels: dict, *, path=None) -> None:
                 check(key, entry)
 
 
+class NoLevelsInUnit(ConfigError):
+    """Every level in the file is in another dimension than the one asked for."""
+
+
+def _other_dimension_matrix(analytes: dict, unit: str, path, matrix) -> bool:
+    """True when every valued level of a matrix is in another dimension than
+    *unit* (a level with no declared unit counts as *unit*). A matrix that
+    mixes dimensions is not skipped, so a mistyped unit (``mg/kg`` in GW)
+    still raises; an unknown unit raises here, naming its level (#779 review)."""
+    from .units import dimension_of
+    target, dims = dimension_of(unit), set()
+    for analyte, e in analytes.items():
+        value = e.get("value") if isinstance(e, dict) else e
+        if value is None:
+            continue
+        try:
+            float(value)  # a skipped matrix still gets its typos reported
+        except (TypeError, ValueError) as exc:
+            raise ConfigError(
+                f"{path}: screening level for {analyte!r} in matrix "
+                f"{matrix!r} is not a number ({value!r}).") from exc
+        declared = e.get("units") if isinstance(e, dict) else None
+        if declared and dimension_of(declared) is None:
+            raise ConfigError(
+                f"{path}: screening level for {analyte!r} in matrix {matrix!r}: "
+                f"unknown unit {declared!r}; this command screens in {unit}.")
+        dims.add(dimension_of(declared) if declared else target)
+    return bool(dims) and target is not None and target not in dims
+
+
 def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[str, float]:
     """Load a ``--screening-levels``/``--sl-path`` YAML for the matrix-agnostic
     report commands, which expect a flat ``{AnalyteName: value}`` mapping.
@@ -456,8 +486,10 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
     (``Benzene:``) and an empty matrix (``SO:``) stay legal in either shape.
 
     With ``unit``, a nested entry's declared ``units`` are converted to
-    ``unit`` (ADR-0022 registry); an unknown or cross-dimension unit raises
-    ``ConfigError``. Flat values carry no units and are taken as ``unit``
+    ``unit`` (ADR-0022 registry). A matrix whose declared units are all in
+    another dimension (a SOIL mg/kg block when ``unit`` is ug/L) is skipped;
+    an unknown unit, or one entry in another dimension inside a matrix that
+    otherwise matches, raises ``ConfigError`` (ADR-0153). Flat values carry no units and are taken as ``unit``
     (#757).
     """
     raw = load_screening_levels(path)
@@ -491,9 +523,13 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
 
     flat: Dict[str, float] = {}
     sources: Dict[str, str] = {}
+    skipped: list = []
     for matrix, analytes in raw.items():
         if not isinstance(analytes, dict):
             continue
+        if unit and _other_dimension_matrix(analytes, unit, path, matrix):
+            skipped.append(str(matrix))
+            continue  # a SOIL mg/kg block never screens water results (ADR-0153)
         for analyte, entry in analytes.items():
             value = entry.get("value") if isinstance(entry, dict) else entry
             if value is None:
@@ -522,6 +558,11 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
                     f"{{AnalyteName: value}} screening-levels file instead.")
             flat[analyte] = value
             sources[analyte] = matrix
+    if skipped and not flat:  # #434: no levels must not read as no exceedances
+        raise NoLevelsInUnit(
+            f"{path}: every screening level is in matrix "
+            f"{', '.join(sorted(skipped))}, in another dimension than {unit}; "
+            f"this command screens in {unit}, so none applies.")
     return flat
 
 

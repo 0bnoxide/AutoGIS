@@ -12,8 +12,8 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import (require_sample_days, sample_day, validate_iso_date,
-                           well_result_rows)
+from .report_input import (SCREEN_UNIT, require_sample_days, rows_in_unit,
+                           sample_day, validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
 
@@ -125,6 +125,13 @@ def build_compliance_summary(
         rows = [r for r in rows
                 if sample_day(r.get("SampleDate")) <= date.fromisoformat(date_to)]
 
+    # #771: results and nondetect limits in SCREEN_UNIT, the unit
+    # screening_levels must be in; after the filters, so a row outside the
+    # report can't fail it.
+    rows = rows_in_unit(rows, SCREEN_UNIT, qa,
+                        also=("ReportingLimit", "DetectionLimit"),
+                        nd_qualifiers=nd_qualifiers)
+
     groups: dict[tuple, list] = defaultdict(list)
     for r in rows:
         groups[(r.get("LocationID", ""), r.get("AnalyteName", ""))].append(r)
@@ -190,11 +197,10 @@ def build_compliance_summary(
                    "ReportingLimit/DetectionLimit left out of the trend",
                    location_id=loc)
         trend = compute_trend(trend_vals, trend_dates, min_points=min_events_for_trend)
-        units = grp[0].get("ReportedUnits", "") if grp else ""
 
         records.append(ComplianceRecord(
             location_id=loc, analyte_name=analyte,
-            screening_level=screening, units=units,
+            screening_level=screening, units=SCREEN_UNIT,
             ever_detected=ever_detected, ever_exceeded=ever_exceeded,
             detection_count=len(qual_detected),
             exceedance_count=len(exceedances),

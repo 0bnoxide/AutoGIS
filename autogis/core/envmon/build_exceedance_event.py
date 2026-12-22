@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import (require_sample_days, sample_day, validate_iso_date,
-                           well_result_rows)
+from .report_input import (SCREEN_UNIT, require_sample_days, rows_in_unit,
+                           sample_day, validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
@@ -139,7 +139,14 @@ def build_exceedance_event(
                 location_id=loc, analyte_name=analyte,
                 recommended_action="Add the analyte to the screening-levels YAML."))
 
+        # #771: rows in SCREEN_UNIT, the unit screening_levels must be in. Only
+        # rows that can be chosen are checked, and a refused latest row is not
+        # replaced by an older one.
         if rule == "max_exceedance_per_location":
+            grp = rows_in_unit(grp, SCREEN_UNIT, qa, nd_lenient=True)
+            if not grp:
+                continue
+
             def score(r):
                 return _ratio(r, screening) or -1.0
             top = max(score(r) for r in grp)
@@ -150,7 +157,10 @@ def build_exceedance_event(
             chosen = max(tied, key=day) if len(tied) > 1 else tied[0]
             reason = "max exceedance ratio per location"
         else:  # latest_per_location / specific_event_date / date_range_latest
-            chosen = max(grp, key=day)
+            chosen = rows_in_unit([max(grp, key=day)], SCREEN_UNIT, qa, nd_lenient=True)
+            if not chosen:
+                continue
+            chosen = chosen[0]
             reason = {"latest_per_location": "latest sample per location",
                       "specific_event_date": f"event date {event_date}",
                       "date_range_latest": "latest within date range"}[rule]
