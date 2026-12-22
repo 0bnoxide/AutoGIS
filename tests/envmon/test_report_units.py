@@ -392,3 +392,41 @@ def test_trend_cli_soil_only_levels_with_soil_history(tmp_path):
     assert r.exit_code == 0, r.output
     ws = openpyxl.load_workbook(out)["Lead"]
     assert [c.value for c in ws["C"] if isinstance(c.value, (int, float))] == [400.0]
+
+
+# ------------------------------------------------ #779 round-4 fixes --
+_MIXED_GW = "GW:\n  Benzene:\n    value: 5\n    units: ug/L\n  Lead: 15\n"
+
+
+def test_trend_cli_mixed_declared_and_unitless_levels_for_water(tmp_path):
+    lv = tmp_path / "sl.yaml"
+    lv.write_text(_MIXED_GW)
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "3", "ug/L", ""],
+                                  ["MW-1", "Lead", "2026-01-01", "3", "ug/L", ""]],
+             header=_HIST)
+    out = tmp_path / "t.xlsx"
+    r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", lv,
+             "--out", out)
+    assert r.exit_code == 0, r.output
+    wb = openpyxl.load_workbook(out)
+    assert {n: [c.value for c in wb[n]["C"] if isinstance(c.value, (int, float))]
+            for n in ("Benzene", "Lead")} == {"Benzene": [5.0], "Lead": [15.0]}
+
+
+def test_trend_cli_mixed_levels_refused_for_a_soil_series(tmp_path):
+    lv = tmp_path / "sl.yaml"
+    lv.write_text(_MIXED_GW)
+    p = _csv(tmp_path / "h.csv", [["SB-1", "Lead", "2026-01-01", "50", "mg/kg", ""]],
+             header=_HIST)
+    r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", lv,
+             "--out", tmp_path / "t.xlsx")
+    assert r.exit_code != 0 and "mg/kg" in r.output
+
+
+def test_skipped_matrix_still_reports_a_bad_value(tmp_path):
+    from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Benzene:\n    value: 5\n    units: ug/L\n"
+                 "SOIL:\n  Benzene:\n    value: abc\n    units: mg/kg\n")
+    with pytest.raises(ConfigError, match="not a number"):
+        load_flat_screening_levels(p, unit="ug/L")

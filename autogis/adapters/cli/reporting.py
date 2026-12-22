@@ -776,24 +776,27 @@ def generate_trend_charts_cmd(history_csv, out, analytes, wells, sl_path,
             ConfigError, NoLevelsInUnit, load_flat_screening_levels)
         from autogis.core.envmon.well_trend_charts import CHART_UNITS
 
-        def levels(unit):
+        # #771: load the file in each chart unit, up front even if no series
+        # survives. It must load in at least one; a unit a series uses must
+        # load, or hold no levels for that dimension (no pass/fail on a chart).
+        sl_maps = {}
+        for u in sorted(set(CHART_UNITS.values())):
             try:
-                return load_flat_screening_levels(Path(sl_path), unit=unit)
-            except NoLevelsInUnit as exc:
-                return exc  # fine for one dimension; a chart has no pass/fail
+                sl_maps[u] = load_flat_screening_levels(Path(sl_path), unit=u)
             except ConfigError as exc:
-                raise click.ClickException(str(exc))
-        # Check the file up front, even if no series survives: it must hold
-        # levels for water or soil.
-        checked = [levels(u) for u in sorted(set(CHART_UNITS.values()))]
-        if all(isinstance(c, NoLevelsInUnit) for c in checked):
-            raise click.ClickException(str(checked[0]))
-        sl_maps = {}  # #771: levels in each series' unit
+                sl_maps[u] = exc
+        errors = [e for e in sl_maps.values() if isinstance(e, ConfigError)]
+        hard = [e for e in errors if not isinstance(e, NoLevelsInUnit)]
+        used = {s.units for s in series_list}
+        if len(errors) == len(sl_maps):
+            raise click.ClickException(str((hard or errors)[0]))
+        for u in sorted(used):
+            if isinstance(sl_maps.get(u), ConfigError) and \
+                    not isinstance(sl_maps[u], NoLevelsInUnit):
+                raise click.ClickException(str(sl_maps[u]))
+        sl_maps = {u: ({} if isinstance(m, ConfigError) else m) for u, m in sl_maps.items()}
         for s in series_list:
-            if s.units not in sl_maps:
-                got = levels(s.units)
-                sl_maps[s.units] = {} if isinstance(got, NoLevelsInUnit) else got
-            if s.analyte_name in sl_maps[s.units]:
+            if s.analyte_name in sl_maps.get(s.units, {}):
                 s.screening_level = sl_maps[s.units][s.analyte_name]
     chart_count = write_trend_charts(series_list, Path(out),
                                      max_per_sheet=max_per_sheet)

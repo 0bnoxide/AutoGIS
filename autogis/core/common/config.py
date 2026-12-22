@@ -448,6 +448,12 @@ def _other_dimension_matrix(analytes: dict, unit: str, path, matrix) -> bool:
         value = e.get("value") if isinstance(e, dict) else e
         if value is None:
             continue
+        try:
+            float(value)  # a skipped matrix still gets its typos reported
+        except (TypeError, ValueError) as exc:
+            raise ConfigError(
+                f"{path}: screening level for {analyte!r} in matrix "
+                f"{matrix!r} is not a number ({value!r}).") from exc
         declared = e.get("units") if isinstance(e, dict) else None
         if declared and dimension_of(declared) is None:
             raise ConfigError(
