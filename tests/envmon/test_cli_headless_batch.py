@@ -290,6 +290,19 @@ def test_generate_reg_tables(tmp_path):
     assert out.exists(), "Expected regulatory tables XLSX was not created"
 
 
+@pytest.mark.parametrize("content", ["", ",".join(_RESULT_ROWS[0]) + "\n"],
+                         ids=["zero-byte", "header-only"])
+def test_generate_reg_tables_empty_results_is_not_pass(tmp_path, content):
+    """#758: no well rows tabulated must not exit 0 with Status: PASS."""
+    results_csv = tmp_path / "results.csv"
+    results_csv.write_text(content, encoding="utf-8")
+    result = _run("envmon", "generate-reg-tables", "--results", str(results_csv),
+                  "--out", str(tmp_path / "reg.xlsx"))
+    assert result.exit_code == 1, result.output
+    assert "reg_table_no_wells" in result.output
+    assert "Status: PASS" not in result.output
+
+
 # ===========================================================================
 # 6. validate-field-completeness
 # ===========================================================================

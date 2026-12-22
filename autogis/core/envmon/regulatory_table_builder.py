@@ -160,6 +160,12 @@ def write_regulatory_workbook(
                                      well_count=len(by_well), exceedance_count=0, qa=qa)
 
     all_wells = sorted({r.get("LocationID", "") for r in result_rows})
+    if not all_wells:  # #758: an empty table is not a PASS
+        qa.add(QARecord(SEV_WARNING, "reg_table_no_wells",
+                        "No well result rows to tabulate; the workbook has no "
+                        "data sheets.",
+                        recommended_action="Check the results input is not empty "
+                                           "or header-only."))
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
     total_exceedances = 0
