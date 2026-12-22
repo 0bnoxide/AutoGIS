@@ -113,3 +113,28 @@ def test_cli_converts_nested_mg_per_l_screening_level(tmp_path):
     assert res.exit_code == 0, res.output
     assert "Exceedances: 1" in res.output
     assert openpyxl.load_workbook(out).worksheets[0].cell(3, 2).value == "15.0"
+
+
+def test_converted_level_equal_to_result_is_not_an_exceedance(tmp_path):
+    # Float noise once made 0.0049 mg/L read as 4.8999999999999995 ug/L (#772 review).
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Benzene:\n    value: 0.0049\n    units: mg/L\n"
+                 "SOIL:\n  Benzene:\n    value: 4.9\n    units: ug/L\n")
+    sl = load_flat_screening_levels(p, unit="ug/L")
+    assert sl == {"Benzene": 4.9}
+    res, cells = _build([_row("MW-1", "4.9", "ug/L"), _row("MW-2", "0.0049", "mg/L")],
+                        tmp_path, sl=sl)
+    assert cells == {"MW-1": 4.9, "MW-2": 4.9} and res.exceedance_count == 0
+
+
+def test_bad_unit_on_an_older_event_does_not_refuse(tmp_path):
+    res, cells = _build([_row("MW-1", "9", "furlongs", sid="OLD", date="2025-01-01"),
+                         _row("MW-1", "0.006", "mg/L", sid="NEW")], tmp_path)
+    assert res.workbook_path is not None and cells["MW-1"] == "6.0**"
+
+
+def test_nondetects_in_two_units_are_not_a_conflict(tmp_path):
+    res, cells = _build([_row("MW-1", "0.0005", "mg/L", qual="U", sid="A"),
+                         _row("MW-1", "0.5", "ug/L", qual="U", sid="B"),
+                         _row("MW-2", "1", "furlongs", qual="U")], tmp_path)
+    assert res.workbook_path is not None and cells == {"MW-1": "ND", "MW-2": "ND"}

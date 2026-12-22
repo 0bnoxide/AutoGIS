@@ -10,9 +10,10 @@
 ## Decision
 Owner, 2026-12-21: "Convert to ug/L."
 
-- Each detect is converted from its `ReportedUnits` to the table unit (`TABLE_UNIT = "ug/L"`) with the ADR-0022 registry before the latest-event, conflict and screening steps. The workbook shows the converted value, so identical readings in two units are not an ADR-0149 conflict.
+- Each result that reaches the table or the ADR-0149 conflict check (each well's latest event, or every readable date of a well refused for unordered dates) is converted from its `ReportedUnits` to the table unit (`TABLE_UNIT = "ug/L"`) with the ADR-0022 registry. The workbook shows the converted value, so the same reading in two units is not an ADR-0149 conflict. Rows from older events are not checked, since they are never shown.
 - A detect whose unit is blank, unknown to the registry (including the deliberately excluded `ppb`/`ppm`), or in another dimension (`mg/kg`) refuses the whole table: one blocking `reg_table_unconvertible_units` ERROR per row, exit 1, no workbook, the same refusal shape as ADR-0149.
-- Nondetects and non-numeric values print as text and need no unit.
+- A nondetect is converted when its unit allows and otherwise passes unchanged: it prints as ND, so its value is never shown or screened. Non-numeric values print as text and need no unit.
+- `units.convert()` rounds its result to 12 significant digits, so 0.0049 mg/L is 4.9 ug/L and not 4.8999999999999995; otherwise a level equal to a result would be flagged as an exceedance. This applies to every caller of `convert()`, at a precision far below any lab's.
 - `load_flat_screening_levels(path, unit=...)` converts a nested entry's declared `units` to `unit`; an unknown or cross-dimension unit is a `ConfigError`. Flat `{Analyte: value}` files carry no units and are taken as `unit`. `generate-reg-tables` passes `unit=TABLE_UNIT`. Without `unit` the loader behaves as before.
 
 ## Consequences
