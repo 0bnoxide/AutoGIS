@@ -773,6 +773,11 @@ def generate_trend_charts_cmd(history_csv, out, analytes, wells, sl_path,
         wells={w.strip() for w in wells.split(",")} if wells else None)
     if sl_path:
         from autogis.core.common.config import ConfigError, load_flat_screening_levels
+        from autogis.core.envmon.report_input import SCREEN_UNIT
+        try:  # check the file up front, even if no series survives
+            load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT)
+        except ConfigError as exc:
+            raise click.ClickException(str(exc))
         sl_maps = {}  # #771: levels in each series' unit
         for s in series_list:
             if s.units not in sl_maps:

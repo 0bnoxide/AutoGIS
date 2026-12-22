@@ -186,7 +186,8 @@ def write_trend_charts(
                         ws.cell(r, _COL_SL, series.screening_level)
 
                 chart = LineChart()
-                chart.title = f"{series.location_id} — {analyte}"
+                chart.title = f"{series.location_id} — {analyte} ({series.units})" \
+                    if series.units else f"{series.location_id} — {analyte}"
                 chart.y_axis.title = series.units or "Concentration"
                 chart.x_axis.title = "Sample Date"
                 chart.style = 10

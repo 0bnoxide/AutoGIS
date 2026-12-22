@@ -433,6 +433,17 @@ def validate_screening_numbers(levels: dict, *, path=None) -> None:
                 check(key, entry)
 
 
+def _other_dimension_matrix(analytes: dict, unit: str) -> bool:
+    """True when every entry of a matrix that declares a unit is in another
+    dimension than *unit*. A matrix that mixes dimensions is not skipped, so
+    a mistyped unit (``mg/kg`` in GW) still raises (#779 review)."""
+    from .units import dimension_of
+    dims = {dimension_of(e["units"]) for e in analytes.values()
+            if isinstance(e, dict) and e.get("units")}
+    target = dimension_of(unit)
+    return bool(dims) and None not in dims and target is not None and target not in dims
+
+
 def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[str, float]:
     """Load a ``--screening-levels``/``--sl-path`` YAML for the matrix-agnostic
     report commands, which expect a flat ``{AnalyteName: value}`` mapping.
@@ -456,9 +467,10 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
     (``Benzene:``) and an empty matrix (``SO:``) stay legal in either shape.
 
     With ``unit``, a nested entry's declared ``units`` are converted to
-    ``unit`` (ADR-0022 registry); an entry in another dimension (a mg/kg level
-    when ``unit`` is ug/L) is skipped, and an unknown unit raises
-    ``ConfigError`` (ADR-0153). Flat values carry no units and are taken as ``unit``
+    ``unit`` (ADR-0022 registry). A matrix whose declared units are all in
+    another dimension (a SOIL mg/kg block when ``unit`` is ug/L) is skipped;
+    an unknown unit, or one entry in another dimension inside a matrix that
+    otherwise matches, raises ``ConfigError`` (ADR-0153). Flat values carry no units and are taken as ``unit``
     (#757).
     """
     raw = load_screening_levels(path)
@@ -495,6 +507,8 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
     for matrix, analytes in raw.items():
         if not isinstance(analytes, dict):
             continue
+        if unit and _other_dimension_matrix(analytes, unit):
+            continue  # a SOIL mg/kg block never screens water results (ADR-0153)
         for analyte, entry in analytes.items():
             value = entry.get("value") if isinstance(entry, dict) else entry
             if value is None:
@@ -506,10 +520,7 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
                     f"{path}: screening level for {analyte!r} in matrix "
                     f"{matrix!r} is not a number ({value!r}).") from exc
             if unit and isinstance(entry, dict) and entry.get("units"):
-                from .units import UnitError, convert, dimension_of
-                if dimension_of(entry["units"]) and dimension_of(unit) and \
-                        dimension_of(entry["units"]) != dimension_of(unit):
-                    continue  # a SOIL mg/kg level never screens water results (#771)
+                from .units import UnitError, convert
                 try:
                     value = convert(value, entry["units"], unit)
                 except UnitError as exc:

@@ -14,7 +14,7 @@ Owner, 2026-12-21: "Convert to ug/L."
 - A detect whose unit is blank, unknown to the registry (including the deliberately excluded `ppb`/`ppm`), or in another dimension (`mg/kg`) refuses the whole table: one blocking `reg_table_unconvertible_units` ERROR per row, exit 1, no workbook, the same refusal shape as ADR-0149.
 - A nondetect is converted when its unit allows and otherwise passes unchanged: it prints as ND, so its value is never shown or screened. A non-numeric detect prints as text: with no digits (`NA`) it needs no unit; with digits (`<0.001`) it can't be converted, so it must already be in ug/L or it refuses the table.
 - `units.convert()` rounds its result to 12 significant digits, so 0.0049 mg/L is 4.9 ug/L and not 4.8999999999999995; otherwise a level equal to a result would be flagged as an exceedance. This applies to every caller of `convert()`, at a precision far below any lab's.
-- `load_flat_screening_levels(path, unit=...)` converts a nested entry's declared `units` to `unit`; an unknown or cross-dimension unit is a `ConfigError`. Flat `{Analyte: value}` files carry no units and are taken as `unit`. `generate-reg-tables` passes `unit=TABLE_UNIT`. Without `unit` the loader behaves as before.
+- `load_flat_screening_levels(path, unit=...)` converts a nested entry's declared `units` to `unit`; an unknown or cross-dimension unit is a `ConfigError` (superseded in part by ADR-0153: a matrix declared wholly in another dimension is skipped). Flat `{Analyte: value}` files carry no units and are taken as `unit`. `generate-reg-tables` passes `unit=TABLE_UNIT`. Without `unit` the loader behaves as before.
 
 ## Consequences
 - Workbooks change only for inputs that had non-ug/L detects: their values now print in ug/L and can newly exceed.

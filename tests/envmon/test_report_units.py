@@ -292,3 +292,53 @@ def test_narrative_never_says_no_detections_over_rows_left_out():
 def test_lenient_nondetect_text_is_not_relabelled():
     nd = {"ResultValue": "<0.001", "ResultQualifier": "U", "ReportedUnits": "mg/L"}
     assert row_in_unit(nd, "ug/L", nd_lenient=True) == nd
+
+
+# ------------------------------------------------ #779 re-review fixes --
+def test_mistyped_level_unit_in_a_water_block_still_fails(tmp_path):
+    """A GW block with one mg/kg entry is a typo, not a soil block to skip."""
+    from autogis.core.common.config import ConfigError, load_flat_screening_levels
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Benzene:\n    value: 0.005\n    units: mg/kg\n"
+                 "  Toluene:\n    value: 1000\n    units: ug/L\n")
+    with pytest.raises(ConfigError, match="Benzene"):
+        load_flat_screening_levels(p, unit="ug/L")
+
+
+def test_lone_mistyped_level_unit_fails_a_command(tmp_path):
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Benzene:\n    value: 0.005\n    units: mg/kg\n"
+                 "  Toluene:\n    value: 1000\n    units: ug/L\n")
+    r = _run("build-compliance-table", "--results", _csv(tmp_path / "r.csv", _REPRO),
+             "--screening-levels", p, "--out", tmp_path / "c.xlsx")
+    assert r.exit_code != 0 and "Benzene" in r.output
+
+
+def test_latest_rule_does_not_fall_back_to_an_older_row(tmp_path, sl):
+    rows = [["S", "MW-1", "OLD", "2025-01-01", "Benzene", "1", "", "ug/L"],
+            ["S", "MW-1", "NEW", "2026-06-01", "Benzene", "9", "", ""]]
+    out = tmp_path / "e.csv"
+    r = _run("build-exceedance-event", "--results", _csv(tmp_path / "r.csv", rows),
+             "--screening-levels", sl, "--rule", "latest_per_location", "--out", out)
+    assert r.exit_code == 1 and "result_unconvertible_units: MW-1 Benzene (NEW" in r.output
+    assert list(csv.DictReader(out.open(encoding="utf-8"))) == []
+
+
+def test_latest_rule_ignores_a_bad_unit_on_an_older_row(tmp_path, sl):
+    rows = [["S", "MW-1", "OLD", "2025-01-01", "Benzene", "1", "", ""],
+            ["S", "MW-1", "NEW", "2026-06-01", "Benzene", "0.006", "", "mg/L"]]
+    out = tmp_path / "e.csv"
+    r = _run("build-exceedance-event", "--results", _csv(tmp_path / "r.csv", rows),
+             "--screening-levels", sl, "--rule", "latest_per_location", "--out", out)
+    assert r.exit_code == 0, r.output
+    (rec,) = list(csv.DictReader(out.open(encoding="utf-8")))
+    assert (rec["sample_id"], rec["result_value"]) == ("NEW", "6.0")
+
+
+def test_trend_cli_checks_levels_file_even_with_no_series(tmp_path):
+    lv = tmp_path / "sl.yaml"
+    lv.write_text("GW:\n  Benzene:\n    value: 5\n    units: parsecs\n")
+    p = _csv(tmp_path / "h.csv", [], header=_HIST)
+    r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", lv,
+             "--out", tmp_path / "t.xlsx")
+    assert r.exit_code != 0 and "parsecs" in r.output
