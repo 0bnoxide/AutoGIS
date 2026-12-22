@@ -242,7 +242,7 @@ Two separate records — easy to conflate, keep both:
 
   ```powershell
   & 'D:\dev\scratch-worktrees\New-ScratchWorktree.ps1' `
-      -Repo <main checkout> -Project autogis -Task <task> -StartRef origin/main
+      -Repo 'C:\Users\ichbi\dev\AutoGIS' -Project autogis -Task <task> -StartRef origin/main
   ```
 
   Check out a feature branch in it before writing. Keep the task's evidence and
