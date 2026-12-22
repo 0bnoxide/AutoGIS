@@ -228,3 +228,67 @@ def test_trend_cli_override_is_read_in_the_series_unit(tmp_path):
     ws = openpyxl.load_workbook(out)["Benzene"]
     assert [ws.cell(row, 3).value for row in range(1, 6)
             if isinstance(ws.cell(row, 3).value, (int, float))] == [5.0, 5.0]
+
+
+# ------------------------------------------------- #779 review fixes --
+def test_trend_cli_with_shipped_levels_and_soil_history(tmp_path):
+    from pathlib import Path
+    import autogis
+    shipped = Path(autogis.__file__).parent / "config" / "screening_levels" / "screening_levels.yaml"
+    p = _csv(tmp_path / "h.csv", [["SB-1", "Lead", "2026-01-01", "50", "mg/kg", ""],
+                                  ["SB-1", "Lead", "2026-04-01", "40", "mg/kg", ""]],
+             header=_HIST)
+    r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", shipped,
+             "--out", tmp_path / "t.xlsx")
+    assert r.exit_code == 0, r.output
+
+
+def test_trend_cli_mixed_water_and_soil_levels(tmp_path):
+    lv = tmp_path / "sl.yaml"
+    lv.write_text("GW:\n  Benzene:\n    value: 5\n    units: ug/L\n"
+                  "SOIL:\n  Lead:\n    value: 400\n    units: mg/kg\n")
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "3", "ug/L", ""],
+                                  ["SB-1", "Lead", "2026-01-01", "50", "mg/kg", ""]],
+             header=_HIST)
+    out = tmp_path / "t.xlsx"
+    r = _run("generate-trend-charts", "--history-csv", p, "--screening-levels", lv,
+             "--out", out)
+    assert r.exit_code == 0, r.output
+    wb = openpyxl.load_workbook(out)
+    levels = {name: [c.value for c in wb[name]["C"] if isinstance(c.value, (int, float))]
+              for name in ("Benzene", "Lead")}
+    assert levels == {"Benzene": [5.0], "Lead": [400.0]}
+
+
+def test_rows_outside_the_filters_do_not_fail_the_run(tmp_path, sl):
+    rows = _REPRO + [["S", "SB-1", "B1", "2026-06-01", "Lead", "9", "", "mg/kg"]]
+    r = _run("build-max-result-dataset", "--results", _csv(tmp_path / "r.csv", rows),
+             "--screening-levels", sl, "--analytes", "Benzene", "--out", tmp_path / "m.csv")
+    assert r.exit_code == 0, r.output
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "3", "ug/L", ""],
+                                  ["MW-2", "Benzene", "2026-01-01", "3", "", ""]],
+             header=_HIST)
+    r = _run("generate-trend-charts", "--history-csv", p, "--wells", "MW-1",
+             "--out", tmp_path / "t.xlsx")
+    assert r.exit_code == 0, r.output
+
+
+def test_narrative_without_a_units_column_reads_ug_per_l():
+    mr = [{"location_id": "MW-1", "analyte_name": "Benzene", "max_result_value": "6",
+           "max_sample_date": "2026-06-01"}]
+    res = generate_site_narrative("S", "Q2", max_result_rows=mr)
+    assert "was 6 ug/L at MW-1" in res.full_text
+
+
+def test_narrative_never_says_no_detections_over_rows_left_out():
+    mr = [{"location_id": "MW-1", "analyte_name": "Benzene", "max_result_value": "6",
+           "reported_units": "", "max_sample_date": "2026-06-01"}]
+    res = generate_site_narrative("S", "Q2", max_result_rows=mr)
+    assert "No detections" not in res.full_text
+    assert "1 max result(s) were left out" in res.full_text
+    assert res.qa.status(allow_warnings=True) == "FAIL"
+
+
+def test_lenient_nondetect_text_is_not_relabelled():
+    nd = {"ResultValue": "<0.001", "ResultQualifier": "U", "ReportedUnits": "mg/L"}
+    assert row_in_unit(nd, "ug/L", nd_lenient=True) == nd

@@ -155,12 +155,20 @@ def generate_site_narrative(
     header_text = f"# Site Narrative — {site_id} — {event_label}\n\n"
 
     # #771: a max-results file may carry any unit; the MCL is in SCREEN_UNIT.
-    mr_rows = rows_in_unit(mr_rows, SCREEN_UNIT, qa, value="max_result_value",
-                           units="reported_units", qualifier="max_result_qualifier",
-                           nd_lenient=True)
+    # A file with no reported_units column keeps the old reading, ug/L.
+    kept = rows_in_unit([r if "reported_units" in r else {**r, "reported_units": SCREEN_UNIT}
+                         for r in mr_rows], SCREEN_UNIT, qa, value="max_result_value",
+                        units="reported_units", qualifier="max_result_qualifier",
+                        nd_lenient=True)
     if mr_rows:
-        sections.append(build_highest_detections_section(
-            mr_rows, top_n=top_n, screening_levels=screening_levels))
+        section = build_highest_detections_section(
+            kept, top_n=top_n, screening_levels=screening_levels)
+        if len(kept) < len(mr_rows):  # never "no detections" over rows left out
+            left = len(mr_rows) - len(kept)
+            note = (f"{left} max result(s) were left out because their units "
+                    "could not be converted.\n")
+            section.text = (note if not section.data_rows else section.text + note)
+        sections.append(section)
 
     if cl_rows:
         sections.append(build_exceedance_change_section(cl_rows))

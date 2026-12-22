@@ -121,10 +121,8 @@ def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
     nums = {k: x for k in (value, *also)
             if (x := optional_finite_float(r.get(k))) is not None}
     digit_text = value not in nums and any(c.isdigit() for c in text)
-    if nd_lenient and nd:
-        if not same_dimension(u, unit):
-            return r
-        digit_text = False
+    if nd_lenient and nd and (digit_text or not same_dimension(u, unit)):
+        return r  # its value is never shown; don't relabel text we can't convert
     if same_dimension(u, unit) and not (digit_text and not nd):
         return {**r, **{k: repr(convert(x, u, unit)) for k, x in nums.items()},
                 units: unit}
@@ -138,7 +136,8 @@ def rows_in_unit(rows: Sequence[dict], unit: str,
                  qa: Optional[QACollector] = None, **keys) -> List[dict]:
     """``row_in_unit`` for each row; a row it refuses is left out with a
     blocking ``result_unconvertible_units`` ERROR, so it is never screened
-    as if it were in *unit*."""
+    as if it were in *unit*. The caller still writes its output without the
+    row; the ERROR fails the run."""
     out = []
     for r in rows:
         try:
@@ -157,10 +156,8 @@ def rows_in_unit(rows: Sequence[dict], unit: str,
     return out
 
 
-def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None,
-                     unit: Optional[str] = None, **keys) -> List[dict]:
-    """Keep QC available to the QC summary and raw exports, out of well reports.
-    With *unit*, results are also converted to it (``rows_in_unit``)."""
+def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None) -> List[dict]:
+    """Keep QC available to the QC summary and raw exports, out of well reports."""
     results = []
     rows = normalize_report_rows(rows, qa)
     for row in rows:
@@ -170,7 +167,7 @@ def well_result_rows(rows: Sequence[dict], qa: Optional[QACollector] = None,
             results.append(row)
     if rows and not results and qa is not None:
         qa.add(SEV_WARNING, "no_well_results", "All result rows were QC samples.")
-    return rows_in_unit(results, unit, qa, **keys) if unit else results
+    return results
 
 
 def validate_iso_date(value: Optional[str], option: str) -> Optional[str]:

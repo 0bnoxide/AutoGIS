@@ -73,12 +73,21 @@ def test_flat_loader_converts_declared_units(tmp_path):
     assert load_flat_screening_levels(p) == {"Lead": 0.015, "Benzene": 5.0}
 
 
-@pytest.mark.parametrize("unit", ["mg/kg", "parsecs"])
-def test_flat_loader_refuses_unconvertible_declared_units(tmp_path, unit):
+def test_flat_loader_refuses_unknown_declared_units(tmp_path):
     p = tmp_path / "sl.yaml"
-    p.write_text(f"SOIL:\n  Benzene:\n    value: 1\n    units: {unit}\n")
+    p.write_text("SOIL:\n  Benzene:\n    value: 1\n    units: parsecs\n")
     with pytest.raises(ConfigError, match="Benzene"):
         load_flat_screening_levels(p, unit="ug/L")
+
+
+def test_flat_loader_skips_other_dimension_levels(tmp_path):
+    """ADR-0153: a SOIL mg/kg level never screens water results, and no longer
+    aborts a ug/L load (#779 review)."""
+    p = tmp_path / "sl.yaml"
+    p.write_text("GW:\n  Benzene:\n    value: 5\n    units: ug/L\n"
+                 "SOIL:\n  Lead:\n    value: 400\n    units: mg/kg\n")
+    assert load_flat_screening_levels(p, unit="ug/L") == {"Benzene": 5.0}
+    assert load_flat_screening_levels(p, unit="mg/kg") == {"Lead": 400.0}
 
 
 def test_cli_issue_757_repro(tmp_path):

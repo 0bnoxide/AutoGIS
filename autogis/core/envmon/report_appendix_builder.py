@@ -20,7 +20,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import SCREEN_UNIT, well_result_rows
+from .report_input import SCREEN_UNIT, rows_in_unit, well_result_rows
 from ..common.logging import get_logger
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
@@ -116,7 +116,7 @@ def write_appendix_workbook(
     """Build the multi-sheet appendix workbook. Returns AppendixBuildResult."""
     qa = qa or QACollector()
     out_path = Path(out_path)
-    rows = well_result_rows(result_rows, qa, unit=SCREEN_UNIT, nd_lenient=True)
+    rows = well_result_rows(result_rows, qa)
     if site_id:
         rows = [r for r in rows if r.get("SiteID", site_id) == site_id]
 
@@ -126,6 +126,9 @@ def write_appendix_workbook(
     if event_dates and not dates:
         # A requested event may have only QC samples. Never substitute another date.
         specs, wells = [], []
+    # #771: shown rows in SCREEN_UNIT; a row on an unshown date can't fail it.
+    rows = rows_in_unit([r for r in rows if r.get("SampleDate", "") in dates],
+                        SCREEN_UNIT, qa, nd_lenient=True)
     # (well, date) column ordering: well-major, date within.
     columns = [(w, d) for w in wells for d in dates]
 

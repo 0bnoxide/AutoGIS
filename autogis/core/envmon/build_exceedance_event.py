@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import (SCREEN_UNIT, require_sample_days, sample_day,
-                           validate_iso_date, well_result_rows)
+from .report_input import (SCREEN_UNIT, require_sample_days, rows_in_unit,
+                           sample_day, validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
@@ -101,8 +101,7 @@ def build_exceedance_event(
         raise ValueError(f"Unsupported rule {rule!r}; "
                          f"expected one of {SUPPORTED_RULES}")
 
-    # #771: results in SCREEN_UNIT, the unit screening_levels must be in.
-    rows = well_result_rows(result_rows, qa, unit=SCREEN_UNIT, nd_lenient=True)
+    rows = well_result_rows(result_rows, qa)
 
     def day(r):
         return sample_day(r.get("SampleDate"))
@@ -124,6 +123,10 @@ def build_exceedance_event(
                 if date.fromisoformat(lo) <= day(r) <= date.fromisoformat(hi)]
     elif rule == "latest_per_location":
         require_sample_days(rows)
+
+    # #771: results in SCREEN_UNIT, the unit screening_levels must be in;
+    # after the date selection, so a row outside the report can't fail it.
+    rows = rows_in_unit(rows, SCREEN_UNIT, qa, nd_lenient=True)
 
     groups: Dict[Tuple[str, str], List[dict]] = defaultdict(list)
     for r in rows:

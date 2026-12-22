@@ -767,13 +767,10 @@ def generate_trend_charts_cmd(history_csv, out, analytes, wells, sl_path,
         load_history_csv, write_trend_charts)
 
     qa = QACollector()
-    series_list = load_history_csv(Path(history_csv), qa=qa)
-    if analytes:
-        keep = {a.strip() for a in analytes.split(",")}
-        series_list = [s for s in series_list if s.analyte_name in keep]
-    if wells:
-        keep_wells = {w.strip() for w in wells.split(",")}
-        series_list = [s for s in series_list if s.location_id in keep_wells]
+    series_list = load_history_csv(
+        Path(history_csv), qa=qa,
+        analytes={a.strip() for a in analytes.split(",")} if analytes else None,
+        wells={w.strip() for w in wells.split(",")} if wells else None)
     if sl_path:
         from autogis.core.common.config import ConfigError, load_flat_screening_levels
         sl_maps = {}  # #771: levels in each series' unit

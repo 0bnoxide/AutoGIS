@@ -456,8 +456,9 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
     (``Benzene:``) and an empty matrix (``SO:``) stay legal in either shape.
 
     With ``unit``, a nested entry's declared ``units`` are converted to
-    ``unit`` (ADR-0022 registry); an unknown or cross-dimension unit raises
-    ``ConfigError``. Flat values carry no units and are taken as ``unit``
+    ``unit`` (ADR-0022 registry); an entry in another dimension (a mg/kg level
+    when ``unit`` is ug/L) is skipped, and an unknown unit raises
+    ``ConfigError`` (ADR-0153). Flat values carry no units and are taken as ``unit``
     (#757).
     """
     raw = load_screening_levels(path)
@@ -505,7 +506,10 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
                     f"{path}: screening level for {analyte!r} in matrix "
                     f"{matrix!r} is not a number ({value!r}).") from exc
             if unit and isinstance(entry, dict) and entry.get("units"):
-                from .units import UnitError, convert
+                from .units import UnitError, convert, dimension_of
+                if dimension_of(entry["units"]) and dimension_of(unit) and \
+                        dimension_of(entry["units"]) != dimension_of(unit):
+                    continue  # a SOIL mg/kg level never screens water results (#771)
                 try:
                     value = convert(value, entry["units"], unit)
                 except UnitError as exc:

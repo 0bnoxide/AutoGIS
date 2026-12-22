@@ -12,8 +12,8 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import (SCREEN_UNIT, require_sample_days, sample_day,
-                           validate_iso_date, well_result_rows)
+from .report_input import (SCREEN_UNIT, require_sample_days, rows_in_unit,
+                           sample_day, validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
 
@@ -111,10 +111,7 @@ def build_compliance_summary(
     validate_iso_date(date_from, "date_from")
     validate_iso_date(date_to, "date_to")
 
-    # #771: results and nondetect limits in SCREEN_UNIT, the unit
-    # screening_levels must be in.
-    rows = well_result_rows(result_rows, qa, unit=SCREEN_UNIT,
-                            also=("ReportingLimit", "DetectionLimit"))
+    rows = well_result_rows(result_rows, qa)
     if analytes:
         rows = [r for r in rows if r.get("AnalyteName") in analytes]
     if wells:
@@ -127,6 +124,12 @@ def build_compliance_summary(
     if date_to:
         rows = [r for r in rows
                 if sample_day(r.get("SampleDate")) <= date.fromisoformat(date_to)]
+
+    # #771: results and nondetect limits in SCREEN_UNIT, the unit
+    # screening_levels must be in; after the filters, so a row outside the
+    # report can't fail it.
+    rows = rows_in_unit(rows, SCREEN_UNIT, qa,
+                        also=("ReportingLimit", "DetectionLimit"))
 
     groups: dict[tuple, list] = defaultdict(list)
     for r in rows:

@@ -51,8 +51,11 @@ class TrendSeries:
     units: str = ""
 
 
-def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
-    """Read history CSV; group by (LocationID, AnalyteName); skip ND rows; sort by date.
+def load_history_csv(path: Path, *, qa=None, analytes=None,
+                     wells=None) -> list[TrendSeries]:
+    """Read history CSV; group by (LocationID, AnalyteName, unit); skip ND rows;
+    sort by date. ``analytes``/``wells`` keep only those rows, before their
+    units are checked.
 
     Rows are skipped when ResultValue is empty, 'ND', 'NONE', 'N/A', or
     non-numeric. ScreeningLevel is taken from the first row that carries one and
@@ -65,7 +68,9 @@ def load_history_csv(path: Path, *, qa=None) -> list[TrendSeries]:
     # ReportedUnits) are converted to CHART_UNITS; a blank or unknown unit is
     # an ERROR. Rows with no number are skipped anyway, so their units don't matter.
     rows = [r for r in well_result_rows(read_rows(path, qa=qa), qa)
-            if optional_finite_float(r.get("ResultValue", "")) is not None]
+            if optional_finite_float(r.get("ResultValue", "")) is not None
+            and (analytes is None or r.get("AnalyteName", "").strip() in analytes)
+            and (wells is None or r.get("LocationID", "").strip() in wells)]
     for raw in rows:
         unit = CHART_UNITS.get(dimension_of(raw.get("ReportedUnits")), SCREEN_UNIT)
         converted = rows_in_unit([raw], unit, qa, qualifier=None, also=("ScreeningLevel",))
