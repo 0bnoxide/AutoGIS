@@ -94,7 +94,11 @@ def test_transform_meter_to_us_survey_foot_preserves_tin_and_round_trips(
 def test_transform_rejects_source_metadata_mismatch_without_override(tmp_path):
     input_xml = write_landxml_surface(
         _surface(), tmp_path / "input.xml",
-        crs="EPSG:26913", linear_unit="foot")
+        crs="EPSG:26913", linear_unit="meter")
+    # Simulate bad metadata in an external file, bypassing writer validation.
+    tree = ET.parse(input_xml)
+    tree.find("{*}Units/{*}Metric").set("linearUnit", "foot")
+    tree.write(input_xml, encoding="utf-8", xml_declaration=True)
 
     with pytest.raises(ValueError, match="declares linear unit 'foot'"):
         transform_landxml_surface(
@@ -211,7 +215,7 @@ def test_transform_projected_us_survey_foot_to_international_foot(tmp_path):
     )
     input_xml = write_landxml_surface(
         source, tmp_path / "input.xml",
-        crs="EPSG:2256", linear_unit="USSurveyFoot")
+        crs="EPSG:2232", linear_unit="USSurveyFoot")
     root = ET.parse(input_xml)
     coordinate_system = root.getroot().find("{*}CoordinateSystem")
     coordinate_system.set("name", "ESRI:102700")

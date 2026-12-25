@@ -178,6 +178,60 @@ def test_write_cgpoints_emits_units_and_coordinate_system(tmp_path):
     assert cs.get("name") == "EPSG:2256"
 
 
+@pytest.mark.parametrize("epsg,unit,wrong", [
+    (2256, "foot", "USSurveyFoot"),
+    (2232, "USSurveyFoot", "foot"),
+    (26913, "meter", "foot"),
+])
+def test_cgpoints_checks_units_without_pyproj(tmp_path, monkeypatch, epsg, unit, wrong):
+    import sys
+    from autogis.core.common.landxml import CgPoint, write_cgpoints
+
+    monkeypatch.setitem(sys.modules, "pyproj", None)
+    points = [CgPoint("1", 2000.0, 500000.0, 512.5)]
+    path = tmp_path / "points.xml"
+    write_cgpoints(points, path, crs=str(epsg), linear_unit=unit)
+    original = path.read_bytes()
+    assert b"2000.0 500000.0 512.5" in original
+    with pytest.raises(ValueError, match=f"EPSG:{epsg}"):
+        write_cgpoints(points, path, crs=str(epsg), linear_unit=wrong)
+    assert path.read_bytes() == original
+
+
+def test_base_export_unit_table_matches_epsg_axes():
+    from autogis.core.common.landxml import _EPSG_UNITS, projected_linear_unit
+
+    pyproj = pytest.importorskip("pyproj")
+    for epsg, unit in _EPSG_UNITS.items():
+        crs = pyproj.CRS.from_epsg(epsg)
+        assert projected_linear_unit(crs, f"EPSG:{epsg}") == unit
+
+
+def test_surface_checks_other_projected_epsg_with_pyproj(tmp_path):
+    from autogis.core.common.landxml import write_landxml_surface
+
+    pytest.importorskip("pyproj")
+    surface = parse_landxml_surface(_write(tmp_path))
+    path = tmp_path / "out" / "tin.xml"
+    with pytest.raises(ValueError, match="EPSG:2227.*USSurveyFoot"):
+        write_landxml_surface(surface, path, crs="EPSG:2227", linear_unit="foot")
+    assert not path.parent.exists()
+
+
+@pytest.mark.parametrize("base_install", [False, True])
+def test_unknown_numeric_crs_preserves_explicit_unit(tmp_path, monkeypatch, base_install):
+    import sys
+    from autogis.core.common.landxml import CgPoint, write_cgpoints
+
+    if base_install:
+        monkeypatch.setitem(sys.modules, "pyproj", None)
+    out = write_cgpoints([CgPoint("1", 1.0, 2.0, 3.0)], tmp_path / "pts.xml",
+                         crs="EPSG:999999", linear_unit="foot")
+    meta = read_source_metadata(out)
+    assert meta.crs == ("EPSG:999999",)
+    assert meta.linear_unit == "foot"
+
+
 def test_write_cgpoints_metric_units(tmp_path):
     import xml.etree.ElementTree as ET
     from autogis.core.common.landxml import CgPoint, write_cgpoints
@@ -249,13 +303,13 @@ def test_write_landxml_surface_round_trips_points_faces_crs_and_units(tmp_path):
     )
     out = write_landxml_surface(
         surface, tmp_path / "surface.xml",
-        crs="EPSG:2256", linear_unit="USSurveyFoot")
+        crs="EPSG:2232", linear_unit="USSurveyFoot")
 
     parsed = parse_landxml_surface(out)
     assert parsed == surface
     root = ET.parse(out).getroot()
     assert root.find("{*}Units/{*}Imperial").get("linearUnit") == "USSurveyFoot"
-    assert root.find("{*}CoordinateSystem").get("epsgCode") == "2256"
+    assert root.find("{*}CoordinateSystem").get("epsgCode") == "2232"
     assert root.find("{*}Surfaces/{*}Surface").get("name") == "Groundwater"
 
 

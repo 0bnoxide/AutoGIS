@@ -65,8 +65,13 @@ free via `RecordingCommand` (ADR-0054).
 `hashlib` via the existing helper, `datetime`) plus existing core only:
 `parse_landxml_surface`, `write_landxml_surface`, `parse_epsg` from
 `core/common/landxml.py` and `compute_sha256` from
-`core/envmon/source_registry.py`. No pyproj, no new dependencies, no new
-extras — the command works in the base install.
+`core/envmon/source_registry.py`. The command works in the base install.
+
+**Horizontal units (amended 2026-12-24, #764).** Before re-emission, the
+producer checks the source's declared unit against the projected EPSG
+axes when known. The shared LandXML writer checks common codes on base
+installs and uses pyproj when available for additional codes. A mismatch
+blocks packaging. No missing value is inferred and Z remains independent.
 
 **Flags** (exact surface):
 
@@ -153,13 +158,9 @@ this repository's tests.
   emission time — the cost of the no-self-validation rule.
 - When a caller genuinely lacks a vertical datum, a zero-warning package is
   unreachable by design; the fix is upstream data, never fabrication.
-- The producer echoes the declared EPSG code without resolving it against a
-  CRS database (the base install has none, and pyproj was rejected — see
-  Alternatives): the manifest's `kind: "projected"` claim rests on the
-  source declaring linear LandXML Units, so a source whose `epsgCode`
-  contradicts its own Units block (e.g. a geographic code) is trusted, not
-  detected. Verifying projectedness would require the CRS database the
-  base install deliberately lacks.
+- Callers must still provide a projected source. The unit check does
+  not verify that the declared CRS is projected. Unresolved codes retain
+  the explicitly declared unit unchecked.
 
 ## Alternatives considered
 
@@ -171,9 +172,8 @@ this repository's tests.
   supports; a constant plus a drift test works everywhere.
 - **Auto-detecting `source_commit` from git** — deployed installs have no
   `.git`; provenance should be explicit input, not environment sniffing.
-- **pyproj-based CRS resolution** — the contract needs the declared EPSG
-  code echoed, not datum mathematics; pyproj would drag the command out of
-  the base install for no benefit.
+- **Requiring pyproj** would exclude base installs. Optional resolution
+  lets the writer detect more conflicts without requiring that extra.
 - **Vendored schema or emission-time self-validation** — forbidden by
   producer obligation 4; the validator is the single oracle.
 - **Deriving the vertical foot flavor from the horizontal `linearUnit`** —

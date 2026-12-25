@@ -881,9 +881,8 @@ def build_cad_package_cmd(layers, mapping, crs):
                    "Use the .pyt tool to export an existing Pro TIN surface.")
 @click.option("--units", type=click.Choice(["foot", "USSurveyFoot", "meter"]),
               default=None,
-              help="Linear unit of the point coordinates; required with "
-                   "--landxml (written as the LandXML <Units> block so "
-                   "Civil 3D imports without a unit-mismatch shift).")
+              help="Required with --landxml. Must match the horizontal CRS "
+                   "(EPSG:2256 uses foot). No coordinate conversion.")
 @qa_report_options
 def export_civil3d_cmd(points_csv, crs, out_dir, start_number, landxml, units,
                        report, fail_on):
@@ -903,13 +902,18 @@ def export_civil3d_cmd(points_csv, crs, out_dir, start_number, landxml, units,
                 "--landxml requires --units (foot / USSurveyFoot / meter): "
                 "Civil 3D shifts or scales imports whose LandXML units are "
                 "missing and differ from the drawing's.")
-        from autogis.core.common.landxml import parse_epsg
-        if parse_epsg(crs) is None:
+        from autogis.core.common.landxml import parse_epsg, validate_epsg_unit
+        epsg = parse_epsg(crs)
+        if epsg is None:
             raise click.UsageError(
                 f"--landxml requires an EPSG-coded --crs (e.g. EPSG:2256): "
                 f"{crs!r} cannot be written as a machine-readable "
                 "<CoordinateSystem epsgCode>, so Civil 3D would silently "
                 "fall back to the drawing's coordinate system.")
+        try:
+            validate_epsg_unit(epsg, units)
+        except ValueError as exc:
+            raise click.UsageError(f"--units: {exc}") from None
 
     qa = QACollector()
     records = load_gwe_points_csv(Path(points_csv), qa=qa)

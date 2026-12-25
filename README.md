@@ -713,6 +713,20 @@ autogis envmon run-recipe <recipe.yaml> --job-root <out> --continue-through-revi
 autogis agol publish-layer --source <data> --title "<service title>"
 ```
 
+**Civil 3D units.** For `export-civil3d --landxml`, specify the unit of
+the existing coordinates. EPSG:2256 uses `foot` (international foot),
+EPSG:2232 uses `USSurveyFoot`, and EPSG:26913 uses `meter`. A known
+horizontal mismatch stops the export before it writes any files. Choosing
+`--units` never converts coordinates or elevations. For an existing TIN
+with different elevation units, declare the Z unit separately in the Pro tool.
+
+LandXML writers and handoff packages check EPSG codes 2232, 2256, 2263,
+3857, 6514, 26913 and 32100 even on a base install. Install the `landxml`
+extra to check other projected codes against the local pyproj database.
+When a code cannot be resolved, AutoGIS retains your explicit unit unchecked.
+Verify it before importing. `export-civil3d --landxml` requires a numeric
+EPSG code. A custom CRS name still works for CSV and projection note alone.
+
 ### Pro-guarded tools (require arcpy)
 
 Run inside ArcGIS Pro / the `.pyt` toolbox. When run headless these guard on `arcpy`:

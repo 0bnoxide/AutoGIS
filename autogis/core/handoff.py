@@ -20,6 +20,7 @@ from autogis import __version__
 from autogis.core.common.landxml import (
     parse_landxml_surface,
     read_source_metadata,
+    validate_epsg_unit,
     write_landxml_surface,
 )
 from autogis.core.envmon.source_registry import compute_sha256
@@ -75,6 +76,7 @@ def build_handoff_package(
             f"{source} declares no supported LandXML linearUnit "
             f"(found {meta.linear_unit!r}); the handoff contract never "
             "infers units.")
+    validate_epsg_unit(epsg, meta.linear_unit)
     horizontal_unit = MANIFEST_UNIT_BY_LANDXML[meta.linear_unit]
 
     emitted_elevation = (
