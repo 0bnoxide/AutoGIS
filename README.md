@@ -724,8 +724,8 @@ LandXML writers and handoff packages check EPSG codes 2232, 2256, 2263,
 3857, 6514, 26913 and 32100 even on a base install. Install the `landxml`
 extra to check other projected codes against the local pyproj database.
 When a code cannot be resolved, AutoGIS retains your explicit unit unchecked.
-Verify it before importing. LandXML export still requires a numeric EPSG
-code. A custom CRS name can still be used for CSV and projection note alone.
+Verify it before importing. `export-civil3d --landxml` requires a numeric
+EPSG code. A custom CRS name still works for CSV and projection note alone.
 
 ### Pro-guarded tools (require arcpy)
 

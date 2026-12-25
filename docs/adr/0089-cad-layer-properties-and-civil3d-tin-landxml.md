@@ -78,7 +78,12 @@ The adapter:
 5. converts x/y/z coordinates to LandXML northing/easting/elevation order and
    deduplicates shared vertices; and
 6. writes a named LandXML 1.2 `<Surface>` with `<Pnts>` and `<Faces>` through
-   the shared, stdlib-only `core.common.landxml` writer.
+   the shared `core.common.landxml` writer.
+
+*Amended 2026-12-24 (#764).* Before 3D Analyst checkout, the adapter also
+checks the requested horizontal unit against the EPSG code. The writer
+checks the same pairing with a built-in table and optional pyproj lookup.
+The declared TIN vertical unit remains independent.
 
 The temporary triangle feature class is deleted in `finally`. Civil 3D can
 rebuild contours from the imported TIN, so a second contour-polyline export is
