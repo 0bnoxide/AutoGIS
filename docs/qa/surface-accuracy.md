@@ -10,7 +10,7 @@ The approved standalone project is authoritative. Test synthetic observations at
 
 ## Release pair and scope
 
-AutoGIS application change `825e59438fcdebc867df47f2a098b9953ed1cae4`
+AutoGIS `0.1.1rc1` application change `b2b8cace2e31c41ab1fe20e76e0f449506053caf`
 builds on `fd20ad66a28be13a42c274e448021e2708fadc4f`. The reviewed independent
 application revision `091040fa130387498d78d319f6e380999c2e49f8` and upstream
 `v0.9.1` (`d36620c5821530938ae565ee767412e5a48e593b`) differ only in documentation.
@@ -55,6 +55,14 @@ if ($LASTEXITCODE) { throw "Reference check failed" }
 if ($LASTEXITCODE) { throw "Parity check failed" }
 ```
 
+The isolated targets above are synthetic test installations. Before using
+a persistent clone follow the paired upgrade and fresh-process verifier in
+[Pro installation](../pro-install.md#install-and-check-the-entry-point).
+Check archive hashes against trusted build records. To test replacement in a
+disposable environment, install the old AutoGIS 0.1.0 and the same companion.
+The new verifier must reject it. Upgrade with the exact reviewed pair and
+repeat verification in a fresh process before running the fixture comparison.
+
 The first Pro process checks the diagnostic parameter and unrelated tool
 availability. The second generates fixtures in a minimal snapshot of pinned
 Git blobs, runs the original numerical tests in an ArcPy-free child process
@@ -80,10 +88,10 @@ count explicitly. These are synthetic headless results.
 | Probe | Result | Adversarial evidence |
 | --- | --- | --- |
 | BOUNDARY_SHAPE | PASS | `explicit_layouts` exercises both unequal-digit orders, exact .25 and .2500001 ft, and six named rows including a blank ID, both duplicate occurrences and NaN. Pinned `Review.test_precision` and `test_mask` verify near-limit display and conflicting validity signals. |
-| CONTRACT_REACHABILITY | PASS | `test_registry_and_redirect`, `test_toolbox_probes_all_registered_tools` and Pro `base` / `compare` exercise CLI discovery, coexistence with CompareDroneSurfaces, 31 native parameters with the engine, and actual execution returning a manifest. Headerless rows treated as Header fail. |
-| IDENTITY_PROVENANCE | PASS | `test_builder_rejects_moved_tag_before_writing`, `test_identity_fails_closed`, `test_shadowed_package_is_rejected_before_import` and `test_first_engine_resolution` check moved tag, version, digest, cold sibling package shadowing, cached child specs and namespace paths. `Review.test_unit` rejects an explicit metre band presented as feet. |
-| SIDE_EFFECT_SAFETY | PASS | `test_history_cannot_overwrite_a_survey_on_failure`, `test_history_protects_components_before_execute` and `test_non_history_is_never_appended` cover direct paths, aliases, DBF, TFW, new companions, TIN and geodatabase paths, and the locked writer. `integration.safeguards` and `advanced` verify input hashes and schemas, disjoint coverage, exclusions and no ranking after partial failure. Rejected runs produce no assessment products. |
-| ENVIRONMENT_SEAM | PASS | `smoke_wheel_install.py` runs outside the source in a clean ArcPy-free virtual environment. `smoke_surface_accuracy_pro.py` runs fresh Pro processes against isolated targets, checks package contents and exercises raster, linear TIN including hard erase, LAS, LAZ, LASD and report generation. |
+| CONTRACT_REACHABILITY | PASS | `test_registry_and_redirect`, `test_toolbox_probes_all_registered_tools` and Pro `base` / `compare` exercise CLI discovery, coexistence with CompareDroneSurfaces, 31 native parameters with the engine, and actual execution returning a manifest. `test_assessment_history` checks GP counts through exceptions and partial results. Headerless rows treated as Header fail. |
+| IDENTITY_PROVENANCE | PASS | `test_builder_rejects_moved_tag_before_writing`, `test_identity_fails_closed`, `test_shadowed_package_is_rejected_before_import` and `test_first_engine_resolution` check moved tag, version, digest, cold sibling package shadowing, cached child specs and namespace paths. `test_installer_rejects_previous_app` checks stale bytes and wrong wheel hash. `Review.test_unit` rejects an explicit metre band presented as feet. |
+| SIDE_EFFECT_SAFETY | PASS | `test_history_cannot_overwrite_a_survey_on_failure`, `test_history_protects_components_before_execute` and `test_non_history_is_never_appended` cover direct paths, aliases, DBF, TFW, new companions, TIN and geodatabase paths, and the locked writer. `test_history_cannot_occupy_a_referenced_index` and `test_output_container_checked_without_history` cover absent and empty LASX and work or report folders at or inside source containers. `integration.safeguards` and `advanced` verify input hashes and schemas, disjoint coverage, exclusions and no ranking after partial failure. Rejected runs produce no assessment products. |
+| ENVIRONMENT_SEAM | PASS | `smoke_wheel_install.py` runs outside the source in a clean ArcPy-free virtual environment. `smoke_surface_accuracy_pro.py` runs fresh Pro processes against isolated targets, checks package contents and exercises raster, linear TIN including hard erase, LAS, LAZ, LASD and report generation. The fresh verifier rejected the old application and checked both upgraded wheel payloads and receipts. |
 
 The acceptance fixture has A RMSE .25 ft on 2/2 passing and B RMSE
 .30618621784789724 ft on 2/3 passing. P3 is NoData on A. Both pass at P1/P2.
@@ -121,6 +129,40 @@ single-surface call has one warning and one error. An invalid Z declaration
 has one error. Native XY validation can reject before execution. The repeat
 of the review fixtures compared 13 assessments and five rejections, including
 90 assessment rows, 211 PDF pages and 221 workbook sheets per entry point.
+
+## Second independent review
+
+On `bf5aff0570907ce957abb2d5e00836b511663a13` the native replay reproduced
+four issues. History could occupy an absent LAS index through an indirect
+LAS dataset reference. A work or report folder could be an input TIN.
+Pip retained a prior same-version application while the engine probe passed.
+Common terrain failure lost warning counts. The new tests failed first.
+
+* Validate every destination before the recorder or engine can write.
+  Restrict history to an ordinary CSV in an existing directory, including
+  after path resolution. This reserves non-CSV index and component names
+  without opening LASD members for discovery. Direct and indirect LAS tests
+  preserved empty and absent indexes. Reject work, report and history paths
+  in resolved input containers or file geodatabases. Native probes covered
+  separate output, nested paths, normalized aliases, rejected Z declarations
+  and history off. Both TIN input trees stayed unchanged. This preflight is
+  specific to AutoGIS. Use separate scratch directories with standalone 0.9.1.
+* In an isolated upgrade, the previous 0.1.0 failed verification. Pip replaced
+  it with 0.1.1rc1. A fresh Pro process compared both receipts and all 239
+  application and 11 companion package files to the selected local wheels,
+  resolved both entry points and registered the installed toolbox. The same
+  checks passed for the fresh target. The ArcPy-free wheel smoke used only
+  the application and its normal dependencies.
+* The running GP tool could see an empty warning buffer even when its caller
+  later received warnings. The adapter observes the pinned pipeline's local
+  ArcPy reference under a lock during execution, forwards each message once
+  and restores the reference on exit. It leaves ArcPy itself unchanged.
+  History now includes emitted warning text on pipeline failure. Native
+  common-reference failures with one and two preceding warnings recorded
+  those exact counts and one error each. The all-failed, partial and clean
+  controls recorded two, five and zero warnings respectively. These counts
+  cover explicit pipeline messages. They exclude diagnostics emitted
+  internally by nested ArcGIS operations.
 
 ## Distribution boundary
 
@@ -162,6 +204,11 @@ The Pro 3.6 documentation checked for the wrapper and native tests includes
 [Customize tool behavior](https://pro.arcgis.com/en/pro-app/3.6/arcpy/geoprocessing_and_python/customizing-tool-behavior-in-a-python-toolbox.htm),
 [ImportToolbox](https://pro.arcgis.com/en/pro-app/3.6/arcpy/functions/importtoolbox.htm),
 [Messages](https://pro.arcgis.com/en/pro-app/3.6/arcpy/geoprocessing_and_python/writing-messages-in-a-python-toolbox.htm),
+[AddMessage](https://pro.arcgis.com/en/pro-app/3.6/arcpy/functions/addmessage.htm),
+[AddWarning](https://pro.arcgis.com/en/pro-app/3.6/arcpy/functions/addwarning.htm),
+[AddError](https://pro.arcgis.com/en/pro-app/3.6/arcpy/functions/adderror.htm),
+[GetMessages](https://pro.arcgis.com/en/pro-app/3.6/arcpy/functions/getmessages.htm),
+[Create LAS Dataset](https://pro.arcgis.com/en/pro-app/3.6/tool-reference/data-management/create-las-dataset.htm),
 [EnvManager](https://pro.arcgis.com/en/pro-app/3.6/arcpy/classes/envmanager.htm),
 [SearchCursor](https://pro.arcgis.com/en/pro-app/3.6/arcpy/data-access/searchcursor-class.htm),
 [CheckExtension](https://pro.arcgis.com/en/pro-app/3.6/arcpy/functions/checkextension.htm).

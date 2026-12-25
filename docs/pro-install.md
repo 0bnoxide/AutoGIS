@@ -91,34 +91,54 @@ python -m pip wheel . --no-index --no-deps --no-build-isolation --no-cache-dir -
 if ($LASTEXITCODE) { throw "AutoGIS build failed" }
 $app = (Get-ChildItem "$build\app\autogis-*.whl").FullName
 $engine = (Get-ChildItem "$build\engine\autogis_surface_accuracy_engine-0.9.1-*.whl").FullName
-Get-FileHash -Path $app,$engine
+$verify = (Resolve-Path tools\verify_surface_install.py).Path
+$appHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $app).Hash
+$engineHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $engine).Hash
+git rev-parse HEAD
+$appHash
+$engineHash
 ```
 
 The builder reads immutable Git objects at tag `v0.9.1`, commit
 `d36620c5821530938ae565ee767412e5a48e593b`. It verifies the package and native
 binding against SHA-256 `42f873329b2f882c8476b56f1aa10e72c99f28572d5f2f813cc949ce4005339c`.
-This digest covers source contents. Archive each pair's wheel hashes separately
-because build timestamps can change. Keep both artifacts local. The standalone
-repository grants no explicit public redistribution license. See [ADR-0154](adr/0154-surface-accuracy-engine.md)
-for the release process.
+Record the reviewed Git revision, both wheel paths and SHA-256 values from the
+trusted build together. Archive timestamps can vary. Keep the pair private.
+The standalone repository grants no explicit public redistribution license.
+See [ADR-0154](adr/0154-surface-accuracy-engine.md) for the release process.
 
 ### Install and check the entry point
 
 Use an authorized, dedicated **clone** with an active Pro license, Python 3.11+
-and AutoGIS base dependencies already present. Check the interpreter before
-installing. If a dependency is missing, resolve it in a compatible clone through
-your normal Pro environment process. These offline commands do not upgrade
-Esri libraries. Run in the clone from outside both repositories with the same
-absolute wheel paths.
+and AutoGIS base dependencies already present. Close Pro. Use the clone's
+Python from outside both repositories. Keep the approved absolute paths, digests
+and verifier from the reviewed checkout above. Check the interpreter before
+installing. These offline commands update only the two selected packages.
+
+The AutoGIS candidate `0.1.1rc1` supersedes both earlier `0.1.0` builds. Pip can
+retain a different wheel with the same version even when given the correct
+file. If either installed version already matches but came from a different
+build, start with a clean authorized clone. Give future changed builds distinct
+versions. Keep the default Pro environment unchanged.
 
 ```powershell
 python -I -c "import sys,arcpy; print(sys.executable, arcpy.GetInstallInfo()['Version'])"
-python -I -m pip install --no-index --no-deps $app $engine
+if ($LASTEXITCODE) { throw "Check the Pro interpreter" }
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $app).Hash -ne $appHash -or
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $engine).Hash -ne $engineHash) {
+    throw "The wheel pair differs from the approved build"
+}
+python -I -m pip install --upgrade --no-index --no-deps $app $engine
 if ($LASTEXITCODE) { throw "Wheel installation failed" }
-python -I -c "from autogis.adapters import surface_accuracy as s; import inspect; t=s.engine(); print(s.Path(s.__file__).with_name('toolbox.pyt'),inspect.getfile(type(t)),s.VERSION,s.DIGEST,len(t.getParameterInfo()))"
+python -I -B $verify $app $appHash $engine $engineHash
+if ($LASTEXITCODE) { throw "Wheel verification failed. Stop and check the clone and build receipts." }
 ```
 
-Check both paths against that clone and expect 31 parameters. Restart Pro with
+The fresh process checks both versions, hashes, pip local archive receipts,
+installed package files, import origins, the pinned engine digest, 31 parameters
+and native registration of both tools. Missing receipts, extra Python modules
+and mismatched files block verification. Check the printed paths against the
+selected clone. Restart Pro with
 the clone selected and add the **printed toolbox.pyt** in Catalog. Open **AutoGIS
 Suite → Assess Surface Accuracy**. The CLI command `autogis envmon assess-surface-accuracy`
 points to the Pro tool. An absent, shadowed or mismatched companion blocks this
@@ -150,11 +170,16 @@ Raster and direct LAS/LAZ sampling use no Spatial Analyst checkout.
   triangle edge. Tile larger inputs with overlap before the 1,000,000-return
   cap. LAS datasets with constraints are unsupported. Terrain samples use
   a configurable projected spacing and support a common reference surface.
-* Choose an existing scratch output folder. Keep `AUTOGIS_RUN_HISTORY` separate
-  from inputs or set it to `off`. Use a separate CSV outside all source
-  datasets. The tool refuses multiply linked files, source components and
-  nonempty files without the AutoGIS history header. Do not use names reserved
-  for raster or shapefile companions, even if those files do not exist yet.
+* Choose existing scratch work and report folders outside all input datasets,
+  including directory rasters and TINs. Avoid geodatabases and aliases into
+  those folders. Set `AUTOGIS_RUN_HISTORY` to a separate ordinary `.csv` file
+  in an existing folder or to `off`. The default is `run_history.csv` in the
+  working directory. Both the supplied and resolved file must be CSV. This
+  keeps reserved sidecars such as a referenced LAS file's future `.lasx` free
+  even when the LAS dataset and its members have different names. Multiply
+  linked files and nonempty files without the AutoGIS history header are
+  refused. All destinations are checked before processing or history writes,
+  including work and report folders when history is off.
   Open the returned manifest, log, geodatabase,
   layer files, PDF and workbook in the new run folder. A **PARTIAL** assessment
   needs review of every failed surface. The history status records the Pro
@@ -162,7 +187,9 @@ Raster and direct LAS/LAZ sampling use no Spatial Analyst checkout.
   under ADR-0068. Check `outputs.assessment_status` for completeness and
   `outputs.failed_surfaces` for the affected inputs and reasons. The history
   message also identifies partial results. An exception during execution
-  records `error`. Validation can stop before the recorder starts.
+  records `error`. The adapter counts native pipeline warning events and
+  retains their text in `outputs.warnings` when the pipeline fails. Validation
+  can stop before the recorder starts, leaving no history row.
   Keep report files private because they include
   dataset paths and observations.
 * Signed residual is surface Z minus surveyed Z. Absolute residual ≤0.25
