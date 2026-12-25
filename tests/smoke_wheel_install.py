@@ -52,6 +52,7 @@ def check_install(checkout: Path) -> None:
         "config/recipes/monitoring_event_processing.yaml",
         "config/recipes/rtk_to_cad.yaml",
         "core/common/report_assets/report.css",
+        "adapters/toolbox.pyt",
     ]
     for resource in resources:
         assert package.joinpath(resource).read_text(encoding="utf-8").strip(), resource
@@ -73,6 +74,15 @@ def check_install(checkout: Path) -> None:
     gui = run(executables / f"autogis-gui{suffix}", "--help", expected=1)
     assert "ModuleNotFoundError: No module named 'PySide6'" in gui, gui
     run(cli, "envmon", "list-tools")
+    from autogis.adapters import surface_accuracy
+    try:
+        surface_accuracy.engine()
+    except surface_accuracy.EngineError as exc:
+        assert "docs/pro-install.md" in str(exc), exc
+    else:
+        raise AssertionError("Engine must be a separate installation")
+    assert "AssessSurfaceAccuracy" in run(
+        cli, "envmon", "assess-surface-accuracy", expected=1)
 
     dest = Path.cwd() / "site"
     run(cli, "envmon", "init-site", "--site-id", "WHEEL_SMOKE",

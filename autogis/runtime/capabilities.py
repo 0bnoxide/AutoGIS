@@ -256,6 +256,8 @@ _REGISTRY_SEED = [
      "Render a 2D sticklog figure per boring from the boring-log database"),
     ("condition-dem", "DEMConditioningPipeline", "", "LOCAL", "stable",
      "analysis", "Void-fill/smooth a drone DEM and derive hillshade/slope/contours"),
+    ("assess-surface-accuracy", "AssessSurfaceAccuracy", "", "LOCAL", "draft",
+     "analysis", "Assess elevation surfaces at independent surveyed checkpoints"),
     ("compare-drone-surfaces", "CompareDroneSurfaces", "", "LOCAL", "stable",
      "analysis", "Raster-diff a drone DEM against a prior flight or LandXML design surface"),
     ("index-field-attachments", "SyncFieldAttachments", "6.5", "CLOUD", "stable",
@@ -397,6 +399,7 @@ PYT_TOOLS: dict[str, str] = {
     "validate-db": "ValidateDatabase",
     "reconcile-locations": "ReconcileSampleLocations",
     "condition-dem": "ConditionDEM",
+    "assess-surface-accuracy": "AssessSurfaceAccuracy",
     "compare-drone-surfaces": "CompareDroneSurfaces",
     "export-civil3d": "ExportContoursForCivil3D",
     "transform-landxml": "TransformLandXMLSurface",
@@ -413,7 +416,7 @@ PYT_TOOLS: dict[str, str] = {
 PYT_ONLY: frozenset[str] = frozenset({
     "import-gdb", "build-event", "build-callouts", "optimize-callouts",
     "gw-contours", "export-figures", "full-pipeline", "run-gw-model-pipeline",
-    "condition-dem", "compare-drone-surfaces", "build-cad-package",
+    "condition-dem", "compare-drone-surfaces", "assess-surface-accuracy", "build-cad-package",
 })
 
 # Runtime class per bare command name -- the guard's view of the table. A
