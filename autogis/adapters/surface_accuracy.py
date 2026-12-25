@@ -6,6 +6,7 @@ from importlib.machinery import PathFinder
 import json
 from pathlib import Path
 import sys
+from threading import Lock
 
 VERSION = "0.9.1"
 REVISION = "d36620c5821530938ae565ee767412e5a48e593b"
@@ -96,58 +97,113 @@ def dependencies(paths):
                               f"See docs/pro-install.md. {exc}") from exc
 
 
-def _input_component(history: Path, source: Path) -> bool:
-    # Feature classes can be virtual paths inside a file geodatabase.
-    if history == source or history.is_relative_to(source):
-        return True
-    for folder in source.parents:
-        if folder.suffix.lower() == ".gdb" and history.is_relative_to(folder):
-            return True
-    # Components may use the stem (A.tfw), the whole filename (A.tif.aux.xml)
-    # or a field-qualified name (survey.field.atx). Protect future files too.
-    return (history.parent == source.parent
-            and history.name.casefold().startswith(source.stem.casefold() + ".")
-            and history.suffix.lower() not in {".csv", ".log"})
+def _sources(parameters):
+    for p in parameters:
+        if p.name in {"surfaces", "checkpoints", "config"}:
+            paths = p.values if p.name == "surfaces" else [p.valueAsText]
+            for path in paths or ():
+                if path:
+                    yield Path(str(path)).resolve()
 
 
-def _check_history(history, parameters):
-    from autogis.core.common.run_history import has_history_header
+def _destination(path, sources, *, history=False):
+    """Validate the actual write boundary, including junctions and virtual GDB paths."""
+    target = path.resolve()
+    if any(target.is_relative_to(src) for src in sources):
+        raise ValueError("destination belongs to an input dataset")
+    if any(p.suffix.lower() == ".gdb" for p in (target, *target.parents)):
+        raise ValueError("choose a folder outside geodatabases")
+    if any(":" in part for part in target.parts[1:]):
+        raise ValueError("alternate data streams are not supported")
+    if not history:
+        if not target.is_dir():
+            raise ValueError("choose an existing output folder")
+        return
 
-    target = history.resolve()
+    # LASD members can be external. Never open them to discover reserved
+    # names. Only a regular CSV in an existing folder is a history target.
+    if (path.suffix.lower() != ".csv" or target.suffix.lower() != ".csv"
+            or not target.parent.is_dir()):
+        raise ValueError("use a .csv file in an existing folder")
     if target.exists():
-        # A hard link can disguise even an empty DBF as an empty CSV.
+        from autogis.core.common.run_history import has_history_header
+
         if not target.is_file() or target.stat().st_nlink > 1:
             raise ValueError("unsafe or multiply linked destination")
         if target.stat().st_size:
             with target.open(encoding="utf-8", newline="") as stream:
                 if not has_history_header(stream):
                     raise ValueError("existing file is not a run-history CSV")
-    for p in parameters:
-        if p.name not in {"surfaces", "checkpoints", "config"}:
-            continue
-        sources = p.values if p.name == "surfaces" else [p.valueAsText]
-        for src in sources or ():
-            if src and _input_component(target, Path(str(src)).resolve()):
-                raise ValueError("destination belongs to an input dataset")
 
 
 def protect_sources(recorded_execute):
-    """Reject an audit alias before entering the recorder, including on failure."""
+    """Finish every destination check before entering the recorder or engine."""
     @wraps(recorded_execute)
     def checked(self, parameters, messages):
         from autogis.adapters.toolbox_core import _pyt_run_history_path
 
-        history = _pyt_run_history_path(None)
-        if history:
-            try:
-                _check_history(history, parameters)
-            except (OSError, ValueError, RuntimeError) as exc:
-                msg = f"Unsafe run history ({exc}). Choose a separate AUTOGIS_RUN_HISTORY or off."
-                messages.addErrorMessage(msg)
-                raise EngineError(msg) from exc
+        label = "source path"
+        try:
+            sources = tuple(_sources(parameters))
+            for p in parameters:
+                if p.name in {"folder", "report_dir"} and p.valueAsText:
+                    label = p.name
+                    _destination(Path(p.valueAsText), sources)
+            label = "run history (AUTOGIS_RUN_HISTORY, or set off)"
+            history = _pyt_run_history_path(None)
+            if history:
+                _destination(history, sources, history=True)
+        except (OSError, ValueError, RuntimeError) as exc:
+            msg = f"Unsafe {label}: {exc}"
+            messages.addErrorMessage(msg)
+            raise EngineError(msg) from exc
         return recorded_execute(self, parameters, messages)
 
     return checked
+
+
+class _RunMessages:
+    """Observe the pinned pipeline's own GP calls and forward each exactly once."""
+    def __init__(self, api, counts):
+        self.api = api
+        self.counts = counts
+        self.warnings = []
+
+    def __getattr__(self, name):
+        return getattr(self.api, name)
+
+    def AddWarning(self, message):
+        self.counts["WARNING"] += 1
+        self.warnings.append(str(message))
+        return self.api.AddWarning(message)
+
+    def AddError(self, message):
+        self.counts["ERROR"] += 1
+        return self.api.AddError(message)
+
+    def AddMessage(self, message):
+        self.counts["INFO"] += 1
+        return self.api.AddMessage(message)
+
+
+# Serialize access to the private, version-pinned pipeline's local API alias.
+# Never patch ArcPy itself, change the companion files or replay GP messages.
+_PIPELINE_LOCK = Lock()
+
+
+def _run(tool, parameters, messages):
+    pipeline = import_module(PACKAGE + ".pipeline")
+    with _PIPELINE_LOCK:
+        observed = _RunMessages(pipeline.a, messages.counts)
+        pipeline.a = observed
+        try:
+            tool.execute(parameters, messages)
+        except Exception:
+            messages.audit["outputs"] = {"assessment_status": "FAILED",
+                                         "warnings": observed.warnings}
+            raise
+        finally:
+            pipeline.a = observed.api
 
 
 def execute(parameters, messages):
@@ -161,21 +217,15 @@ def execute(parameters, messages):
         messages.addErrorMessage(str(exc))
         raise
     try:
-        tool.execute(parameters, messages)
+        _run(tool, parameters, messages)
         manifest = Path(parameters[-1].valueAsText)
         model = json.loads(manifest.read_text(encoding="utf-8"))
-    except Exception as exc:
-        messages.counts["ERROR"] += 1
-        if str(exc).startswith("All surfaces failed."):
-            messages.counts["WARNING"] += len(paths)
+    except Exception:
+        messages.counts["ERROR"] = max(1, messages.counts["ERROR"])
         raise
 
+    # Process success with warnings (ADR-0068) differs from completeness.
     failed = model["errors"]
-    # v0.9.1 emits one AddWarning per failed surface and one per model warning.
-    # The recorder retains success for warnings (ADR-0068). Store the distinct
-    # completeness status and reasons in the audit even for a successful GP call.
-    messages.counts["WARNING"] += len(failed) + len(model["warnings"])
-    messages.counts["INFO"] += len(paths) + 2  # work folder, sampling, reports
     messages.audit["outputs"] = {"manifest": str(manifest), "assessment_status": model["status"],
                                  "failed_surfaces": failed}
     if failed:

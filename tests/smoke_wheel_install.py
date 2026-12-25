@@ -33,6 +33,8 @@ def check_install(checkout: Path) -> None:
     assert not any(Path(p).resolve().is_relative_to(checkout) for p in sys.path)
     installed = Path(sysconfig.get_path("purelib")).resolve()
     assert Path(autogis.__file__).resolve().is_relative_to(installed), autogis.__file__
+    assert autogis.__version__ == importlib.metadata.version("autogis")
+    assert importlib.util.find_spec("autogis_surface_accuracy_091") is None
     print(f"Installed package: {autogis.__file__}", flush=True)
 
     scripts = {ep.name: ep.value for ep in

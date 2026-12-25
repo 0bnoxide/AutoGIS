@@ -95,6 +95,7 @@ def test_wrapper_delegates_parameters_and_execution(monkeypatch, tmp_path):
                            updateMessages=lambda p: calls.append(p),
                            execute=lambda p, m: calls.append(p))
     monkeypatch.setattr(sa, "engine", lambda: fake)
+    monkeypatch.setattr(sa, "import_module", lambda name: SimpleNamespace(a=object()))
     monkeypatch.setattr(sa, "dependencies", lambda paths: calls.append(paths))
     tool = module.AssessSurfaceAccuracy()
     assert tool.getParameterInfo() is params
@@ -233,6 +234,8 @@ def test_first_engine_resolution(monkeypatch, tmp_path, conflict):
     ("COMPLETE", "success", 0, 0), ("Mask", "success", 1, 0),
     ("PARTIAL", "success", 5, 0), ("Rejected", "error", 0, 1),
     ("All surfaces failed.", "error", 3, 1),
+    ("Common terrain surface failed", "error", 2, 1),
+    ("Unexpected downstream failure", "error", 1, 1),
 ])
 def test_assessment_history(monkeypatch, tmp_path, status, expected, warnings, errors):
     from autogis.adapters import surface_accuracy as sa
@@ -246,8 +249,16 @@ def test_assessment_history(monkeypatch, tmp_path, status, expected, warnings, e
     params = [SimpleNamespace(name="surfaces", valueAsText="A;US;BandMetres", values=["A", "US", "BandMetres"]),
               SimpleNamespace(name="manifest", valueAsText=str(manifest))]
 
+    emitted = []
+    api = SimpleNamespace(AddWarning=emitted.append, AddError=emitted.append)
+    pipeline = SimpleNamespace(a=api)
+    monkeypatch.setattr(sa, "import_module", lambda name: pipeline)
+
     def execute(p, m):
+        for i in range(warnings):
+            pipeline.a.AddWarning(f"problem {i}")
         if errors:
+            pipeline.a.AddError("bad units")
             raise ValueError(status + " bad units")
         manifest.write_text(json.dumps(model), encoding="utf-8")
 
@@ -260,13 +271,81 @@ def test_assessment_history(monkeypatch, tmp_path, status, expected, warnings, e
             tool.execute(params, messages)
     else:
         tool.execute(params, messages)
+    assert pipeline.a is api and len(emitted) == warnings + errors
     with history.open(newline="", encoding="utf-8") as f:
         row, = csv.DictReader(f)
     assert (row["status"], int(row["qa_count_warning"]), int(row["qa_count_error"])) == (
         expected, warnings, errors)
     if errors:
         assert "bad units" in row["message"]
+        if warnings:
+            assert json.loads(row["outputs"])["warnings"] == emitted[:-1]
     else:
         assert json.loads(row["outputs"])["assessment_status"] == model["status"]
         if status == "PARTIAL":
             assert "PARTIAL" in row["message"] and "US" in row["message"]
+
+
+@pytest.mark.parametrize("suffix", [".las", ".lasd"])
+@pytest.mark.parametrize("existing", [False, True])
+def test_history_cannot_occupy_a_referenced_index(monkeypatch, tmp_path, suffix, existing):
+    from autogis.adapters import surface_accuracy as sa
+
+    cloud = tmp_path / "data" / "Points.las"
+    cloud.parent.mkdir()
+    cloud.touch()
+    src = tmp_path / "Collection.lasd" if suffix == ".lasd" else cloud
+    index = cloud.with_suffix(".LaSx")
+    if existing:
+        index.touch()
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(index))
+    p = [SimpleNamespace(name="surfaces", values=[src])]
+    with pytest.raises(sa.EngineError, match="AUTOGIS_RUN_HISTORY"):
+        sa.protect_sources(lambda *args: pytest.fail("entered recorder"))(
+            None, p, SimpleNamespace(addErrorMessage=lambda text: None))
+    assert index.exists() == existing
+    if existing:
+        assert not index.read_bytes()
+
+
+@pytest.mark.parametrize("output", ["folder", "report_dir"])
+@pytest.mark.parametrize("kind", ["Tin", "Source.gdb", "raster_folder"])
+@pytest.mark.parametrize("child", [False, True])
+def test_output_container_checked_without_history(monkeypatch, tmp_path, output, kind, child):
+    from autogis.adapters import surface_accuracy as sa
+
+    container = tmp_path / kind
+    folder = container / "nested" if child else container
+    folder.mkdir(parents=True)
+    src = container / "dataset" / "Survey" if kind.endswith(".gdb") else container
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")
+    points = SimpleNamespace(name="checkpoints", valueAsText=str(src))
+    surfaces = SimpleNamespace(name="surfaces", values=[tmp_path / "A.tif", src])
+    p = [points, surfaces, SimpleNamespace(name=output, valueAsText=str(folder))]
+    guarded = sa.protect_sources(lambda *args: "safe")
+    messages = SimpleNamespace(addErrorMessage=lambda text: None)
+    with pytest.raises(sa.EngineError, match=output):
+        guarded(None, p, messages)
+    p[-1].valueAsText = str(tmp_path)
+    assert guarded(None, p, messages) == "safe"
+
+
+def test_installer_rejects_previous_app(tmp_path):
+    from tools.verify_surface_install import verify_payload
+    from zipfile import ZipFile
+    import hashlib
+
+    wheel = tmp_path / "candidate.whl"
+    with ZipFile(wheel, "w") as archive:
+        archive.writestr("autogis/adapters/surface_accuracy.py", b"corrected")
+    root = tmp_path / "installed"
+    adapter = root / "autogis/adapters/surface_accuracy.py"
+    adapter.parent.mkdir(parents=True)
+    adapter.write_bytes(b"old")
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match="surface_accuracy.py"):
+        verify_payload(wheel, digest, root, "autogis")
+    adapter.write_bytes(b"corrected")
+    with pytest.raises(ValueError, match="SHA-256"):
+        verify_payload(wheel, "0" * 64, root, "autogis")
+    assert verify_payload(wheel, digest, root, "autogis") == 1
