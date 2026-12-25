@@ -284,7 +284,7 @@ _METRIC = """<?xml version="1.0"?>
 _IMPERIAL = _METRIC.replace(
     '<Metric linearUnit="meter" elevationUnit="meter"/>',
     '<Imperial linearUnit="USSurveyFoot" elevationUnit="feet"/>').replace(
-    'name="EPSG:26913" epsgCode="26913"', 'name="EPSG:2256" epsgCode="2256"')
+    'name="EPSG:26913" epsgCode="26913"', 'name="EPSG:2232" epsgCode="2232"')
 
 KNOWN = dict(datum_authority="EPSG", datum_code=5703,
              datum_name="NAVD88 height")
@@ -391,7 +391,7 @@ def test_imperial_source_takes_either_foot_and_rejects_metre(tmp_path):
         vertical_unit="us_survey_foot")
     ref = manifest["coordinate_reference"]
     assert ref["horizontal"]["unit"] == "us_survey_foot"
-    assert ref["horizontal"]["code"] == 2256
+    assert ref["horizontal"]["code"] == 2232
     assert ref["vertical"]["unit"] == "us_survey_foot"
     with pytest.raises(ValueError, match="elevation family"):
         build_handoff_package(

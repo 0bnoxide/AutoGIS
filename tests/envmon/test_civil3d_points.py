@@ -108,6 +108,33 @@ def test_export_civil3d_landxml_is_headless(monkeypatch, tmp_path):
     assert 'linearUnit="foot"' in xml
 
 
+@pytest.mark.parametrize("crs,unit,expected", [
+    ("epsg: 2256", "USSurveyFoot", "foot"),
+    ("2232", "foot", "USSurveyFoot"),
+    ("EPSG:26913", "foot", "meter"),
+])
+def test_export_civil3d_unit_conflict_preserves_package(tmp_path, crs, unit, expected):
+    points = tmp_path / "points.csv"
+    data = b"location_id,x,y,z\nA,500000,2000,512.5\n"
+    points.write_bytes(data)
+    out = tmp_path / "out"
+    args = ["envmon", "export-civil3d", "--points", str(points), "--crs", crs,
+            "--out-dir", str(out), "--landxml", "--units", unit]
+    result = CliRunner().invoke(autogis, args)
+    assert result.exit_code == 2, result.output
+    assert "--units" in result.output and "EPSG:" in result.output
+    assert expected in result.output and unit in result.output
+    assert not out.exists()
+
+    out.mkdir()
+    files = ["points_pnezd.csv", "projection_note.txt", "points_pnezd.xml"]
+    for name in files:
+        (out / name).write_bytes(b"old")
+    assert CliRunner().invoke(autogis, args).exit_code == 2
+    assert all((out / name).read_bytes() == b"old" for name in files)
+    assert points.read_bytes() == data
+
+
 def test_export_civil3d_landxml_requires_units(monkeypatch, tmp_path):
     """--landxml without --units is a usage error, not a unit-less file."""
     _no_arcpy_monkeypatch(monkeypatch)

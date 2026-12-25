@@ -72,7 +72,7 @@ class _FakeArcPy:
     @staticmethod
     def _spatial_reference(vertical_reference=None):
         return SimpleNamespace(spatialReference=SimpleNamespace(
-            factoryCode=2256, metersPerUnit=1200.0 / 3937.0,
+            factoryCode=2232, metersPerUnit=1200.0 / 3937.0,
             type="Projected", VCS=vertical_reference))
 
     def Describe(self, _path):
@@ -158,7 +158,7 @@ def test_export_tin_landxml_extracts_faces_and_cleans_scratch(tmp_path):
     ])
     out = export_tin_landxml(
         arcpy, "groundwater_tin", tmp_path / "surface.xml",
-        surface_name="Groundwater", crs="EPSG:2256", linear_unit="USSurveyFoot")
+        surface_name="Groundwater", crs="EPSG:2232", linear_unit="USSurveyFoot")
 
     assert out.exists()
     assert arcpy.triangulated[0][0] == "groundwater_tin"
@@ -177,19 +177,33 @@ def test_export_tin_landxml_rejects_mislabeled_units(tmp_path):
     with pytest.raises(ValueError, match="does not match"):
         export_tin_landxml(
             arcpy, "groundwater_tin", tmp_path / "surface.xml",
-            surface_name="Groundwater", crs="EPSG:2256", linear_unit="meter")
+            surface_name="Groundwater", crs="EPSG:2232", linear_unit="meter")
     assert not arcpy.triangulated
+
+
+def test_export_tin_rejects_conflicting_crs_before_extraction(tmp_path):
+    arcpy = _FakeArcPy(tmp_path)
+    # Even if the source and caller both make the same wrong-foot claim.
+    sr = arcpy.Describe("tin")
+    sr.spatialReference.factoryCode = 2256
+    arcpy.Describe = lambda _path: sr
+    with pytest.raises(ValueError, match="EPSG:2256.*foot"):
+        export_tin_landxml(
+            arcpy, "tin", tmp_path / "surface.xml",
+            surface_name="Groundwater", crs="EPSG:2256", linear_unit="USSurveyFoot")
+    assert not arcpy.checked_out and not arcpy.triangulated
+    assert not (tmp_path / "surface.xml").exists()
 
 
 def test_export_tin_landxml_rejects_geographic_tin(tmp_path):
     arcpy = _FakeArcPy(tmp_path)
     arcpy.Describe = lambda _path: SimpleNamespace(
         spatialReference=SimpleNamespace(
-            factoryCode=2256, type="Geographic", metersPerUnit=0, VCS=None))
+            factoryCode=2232, type="Geographic", metersPerUnit=0, VCS=None))
     with pytest.raises(ValueError, match="projected coordinate system"):
         export_tin_landxml(
             arcpy, "groundwater_tin", tmp_path / "surface.xml",
-            surface_name="Groundwater", crs="EPSG:2256",
+            surface_name="Groundwater", crs="EPSG:2232",
             linear_unit="USSurveyFoot")
     assert not arcpy.checked_out
 
@@ -202,7 +216,7 @@ def test_export_tin_landxml_rejects_mismatched_vertical_units(tmp_path):
     with pytest.raises(ValueError, match="vertical coordinates"):
         export_tin_landxml(
             arcpy, "groundwater_tin", tmp_path / "surface.xml",
-            surface_name="Groundwater", crs="EPSG:2256",
+            surface_name="Groundwater", crs="EPSG:2232",
             linear_unit="USSurveyFoot")
     assert not arcpy.checked_out
 
@@ -212,7 +226,7 @@ def test_export_tin_landxml_rejects_unavailable_license(tmp_path):
     with pytest.raises(ValueError, match="3D Analyst license is unavailable"):
         export_tin_landxml(
             arcpy, "groundwater_tin", tmp_path / "surface.xml",
-            surface_name="Groundwater", crs="EPSG:2256",
+            surface_name="Groundwater", crs="EPSG:2232",
             linear_unit="USSurveyFoot")
     assert not arcpy.checked_out
 
@@ -222,7 +236,7 @@ def test_export_tin_landxml_rejects_failed_license_checkout(tmp_path):
     with pytest.raises(ValueError, match="license checkout failed"):
         export_tin_landxml(
             arcpy, "groundwater_tin", tmp_path / "surface.xml",
-            surface_name="Groundwater", crs="EPSG:2256",
+            surface_name="Groundwater", crs="EPSG:2232",
             linear_unit="USSurveyFoot")
     assert arcpy.checked_out == ["3D"]
     assert not arcpy.checked_in
@@ -239,7 +253,7 @@ def test_export_tin_landxml_releases_license_when_extraction_fails(tmp_path):
     with pytest.raises(RuntimeError, match="triangle extraction failed"):
         export_tin_landxml(
             arcpy, "groundwater_tin", tmp_path / "surface.xml",
-            surface_name="Groundwater", crs="EPSG:2256",
+            surface_name="Groundwater", crs="EPSG:2232",
             linear_unit="USSurveyFoot")
     assert arcpy.checked_out == ["3D"]
     assert arcpy.checked_in == ["3D"]
@@ -262,7 +276,7 @@ def test_export_tin_landxml_converts_declared_meter_z_to_survey_feet(tmp_path):
     ])
     out = export_tin_landxml(
         arcpy, "groundwater_tin", tmp_path / "surface.xml",
-        surface_name="Groundwater", crs="EPSG:2256",
+        surface_name="Groundwater", crs="EPSG:2232",
         linear_unit="USSurveyFoot", z_unit="meter")
     assert "328.083" in out.read_text(encoding="utf-8")
 
@@ -277,7 +291,7 @@ def test_export_tin_landxml_converts_mixed_unit_tin_with_matching_vcs(tmp_path):
     )
     out = export_tin_landxml(
         arcpy, "groundwater_tin", tmp_path / "surface.xml",
-        surface_name="Groundwater", crs="EPSG:2256",
+        surface_name="Groundwater", crs="EPSG:2232",
         linear_unit="USSurveyFoot", z_unit="meter")
     assert "328.083" in out.read_text(encoding="utf-8")
 
@@ -292,7 +306,7 @@ def test_export_tin_landxml_rejects_z_unit_mismatching_defined_vcs(tmp_path):
     with pytest.raises(ValueError, match="vertical coordinates"):
         export_tin_landxml(
             arcpy, "groundwater_tin", tmp_path / "surface.xml",
-            surface_name="Groundwater", crs="EPSG:2256",
+            surface_name="Groundwater", crs="EPSG:2232",
             linear_unit="USSurveyFoot", z_unit="meter")
     assert not arcpy.checked_out
 
@@ -302,7 +316,7 @@ def test_export_tin_landxml_rejects_unknown_z_unit(tmp_path):
     with pytest.raises(ValueError, match="Unsupported TIN vertical unit"):
         export_tin_landxml(
             arcpy, "groundwater_tin", tmp_path / "surface.xml",
-            surface_name="Groundwater", crs="EPSG:2256",
+            surface_name="Groundwater", crs="EPSG:2232",
             linear_unit="USSurveyFoot", z_unit="fathom")
     assert not arcpy.checked_out
 

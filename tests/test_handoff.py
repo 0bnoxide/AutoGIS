@@ -38,7 +38,7 @@ _METRIC = """<?xml version="1.0"?>
 _IMPERIAL = _METRIC.replace(
     '<Metric linearUnit="meter" elevationUnit="meter"/>',
     '<Imperial linearUnit="USSurveyFoot" elevationUnit="feet"/>').replace(
-    'name="EPSG:26913" epsgCode="26913"', 'name="EPSG:2256" epsgCode="2256"')
+    'name="EPSG:26913" epsgCode="26913"', 'name="EPSG:2232" epsgCode="2232"')
 
 KNOWN = dict(datum_authority="EPSG", datum_code=5703,
              datum_name="NAVD88 height")
@@ -153,12 +153,31 @@ def test_imperial_source_takes_either_foot_and_rejects_metre(tmp_path):
         vertical_unit="us_survey_foot")
     ref = manifest["coordinate_reference"]
     assert ref["horizontal"]["unit"] == "us_survey_foot"
-    assert ref["horizontal"]["code"] == 2256
+    assert ref["horizontal"]["code"] == 2232
     assert ref["vertical"]["unit"] == "us_survey_foot"
     with pytest.raises(ValueError, match="elevation family"):
         build_handoff_package(
             _source(tmp_path, _IMPERIAL), tmp_path / "b.zip",
             vertical_unit="metre")
+
+
+def test_handoff_rejects_wrong_horizontal_foot_but_allows_independent_z(tmp_path):
+    text = _IMPERIAL.replace("2232", "2256")
+    src = _source(tmp_path, text)
+    original = src.read_bytes()
+    out = tmp_path / "pkg.zip"
+    out.write_bytes(b"old")
+    with pytest.raises(ValueError, match="EPSG:2256.*foot"):
+        build_handoff_package(src, out, vertical_unit="us_survey_foot", overwrite=True)
+    assert src.read_bytes() == original
+    assert out.read_bytes() == b"old"
+
+    src = _source(tmp_path, text.replace("USSurveyFoot", "foot"))
+    manifest = build_handoff_package(
+        src, out, vertical_unit="us_survey_foot", overwrite=True)
+    ref = manifest["coordinate_reference"]
+    assert ref["horizontal"]["unit"] == "international_foot"
+    assert ref["vertical"]["unit"] == "us_survey_foot"
 
 
 def test_contradictory_elevation_unit_rejected(tmp_path):

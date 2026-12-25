@@ -1,4 +1,4 @@
-"""landxml.py — LandXML TIN surface/CgPoints parsing and writing, stdlib only.
+"""landxml.py — LandXML TIN surface/CgPoints parsing and writing.
 
 Parses a ``<Surfaces><Surface><Definition>`` TIN block into points and
 triangle faces, for rasterizing/diffing against a drone DEM
@@ -66,6 +66,56 @@ def parse_epsg(crs: Optional[str]) -> Optional[int]:
     """``"EPSG:2256"`` / ``"2256"`` -> 2256; anything else -> None."""
     m = _EPSG_RE.match(crs or "")
     return int(m.group(1)) if m else None
+
+
+def projected_linear_unit(crs, crs_text: str) -> str:
+    """Map both projected XY axis factors to one LandXML linear unit."""
+    axis_factors = [axis.unit_conversion_factor for axis in crs.axis_info[:2]]
+    if len(axis_factors) != 2 or not math.isclose(
+            axis_factors[0], axis_factors[1],
+            rel_tol=1e-12, abs_tol=1e-15):
+        raise ValueError(
+            f"{crs_text} does not have two matching horizontal linear axes.")
+    for unit, factor in METERS_PER_LANDXML_UNIT.items():
+        if math.isclose(
+                axis_factors[0], factor, rel_tol=1e-9, abs_tol=1e-12):
+            return unit
+    raise ValueError(
+        f"{crs_text} uses unsupported horizontal unit "
+        f"{crs.axis_info[0].unit_name or 'unknown'} "
+        f"({axis_factors[0]!r} metres per unit); LandXML output supports "
+        f"{', '.join(METERS_PER_LANDXML_UNIT)}.")
+
+
+# Check common export CRSs even without the optional pyproj database.
+_EPSG_UNITS = {
+    2256: "foot",
+    2232: "USSurveyFoot", 2263: "USSurveyFoot",
+    3857: "meter", 6514: "meter", 26913: "meter", 32100: "meter",
+}
+
+
+def validate_epsg_unit(epsg: int, linear_unit: str) -> None:
+    """Reject known XY contradictions. Unresolved codes retain the caller's unit."""
+    expected = _EPSG_UNITS.get(epsg)
+    if expected is None:
+        try:
+            from pyproj import CRS
+            from pyproj.exceptions import CRSError
+        except ImportError:
+            return
+        try:
+            crs = CRS.from_epsg(epsg)
+        except CRSError:
+            return
+        if not crs.is_projected:
+            # Geographic transform inputs use linear units for Z only (ADR-0118).
+            return
+        expected = projected_linear_unit(crs, f"EPSG:{epsg}")
+    if linear_unit != expected:
+        raise ValueError(
+            f"EPSG:{epsg} uses {expected!r} horizontally, which does not match "
+            f"LandXML unit {linear_unit!r}. Verify the coordinates before export.")
 
 
 def linear_unit_scale(source_unit: str, target_unit: str) -> float:
@@ -148,7 +198,8 @@ def read_source_metadata(path: Path) -> SourceMetadata:
 
 def _landxml_root(*, crs: Optional[str], linear_unit: Optional[str]) -> ET.Element:
     """Build the shared, coordinate-aware LandXML 1.2 document root."""
-    if crs and parse_epsg(crs) is None:
+    epsg = parse_epsg(crs)
+    if crs and epsg is None:
         raise ValueError(
             f"CRS {crs!r} carries no EPSG code (e.g. 'EPSG:2256'); a "
             "<CoordinateSystem> without epsgCode is not machine-readable "
@@ -171,9 +222,11 @@ def _landxml_root(*, crs: Optional[str], linear_unit: Optional[str]) -> ET.Eleme
             raise ValueError(
                 f"Unsupported LandXML linear unit {linear_unit!r}; expected "
                 f"one of {', '.join(SUPPORTED_LINEAR_UNITS)}.")
-    if crs:
+    if epsg is not None:
+        if linear_unit is not None:
+            validate_epsg_unit(epsg, linear_unit)
         ET.SubElement(root, "CoordinateSystem",
-                      {"name": crs, "epsgCode": str(parse_epsg(crs))})
+                      {"name": crs, "epsgCode": str(epsg)})
     return root
 
 

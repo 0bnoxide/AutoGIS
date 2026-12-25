@@ -7,11 +7,11 @@ from pathlib import Path
 
 from autogis.core.common.landxml import (
     LandXMLSurface,
-    METERS_PER_LANDXML_UNIT,
     authority_crs,
     linear_unit_scale,
     parse_epsg,
     parse_landxml_surface,
+    projected_linear_unit,
     read_source_metadata,
     write_landxml_surface,
 )
@@ -66,24 +66,6 @@ def _load_crs(crs_text: str, *, target: bool = False):
         raise ValueError(
             f"Source CRS {authority_code} must be geographic or projected.")
     return crs, authority_code
-
-
-def _linear_unit(crs, crs_text: str) -> str:
-    axis_factors = [axis.unit_conversion_factor for axis in crs.axis_info[:2]]
-    if len(axis_factors) != 2 or not math.isclose(
-            axis_factors[0], axis_factors[1],
-            rel_tol=1e-12, abs_tol=1e-15):
-        raise ValueError(
-            f"{crs_text} does not have two matching horizontal linear axes.")
-    for unit, factor in METERS_PER_LANDXML_UNIT.items():
-        if math.isclose(
-                axis_factors[0], factor, rel_tol=1e-9, abs_tol=1e-12):
-            return unit
-    raise ValueError(
-        f"{crs_text} uses unsupported horizontal unit "
-        f"{crs.axis_info[0].unit_name or 'unknown'} "
-        f"({axis_factors[0]!r} metres per unit); LandXML output supports "
-        f"{', '.join(METERS_PER_LANDXML_UNIT)}.")
 
 
 def _unit_label(unit: str) -> str:
@@ -358,10 +340,10 @@ def transform_landxml_surface(
                 "source coordinates.")
 
     inferred_source_unit = (
-        _linear_unit(source, source_authority)
+        projected_linear_unit(source, source_authority)
         if source.is_projected else "degree"
     )
-    inferred_target_unit = _linear_unit(target, target_authority)
+    inferred_target_unit = projected_linear_unit(target, target_authority)
     if (
         source.is_projected
         and declared_unit

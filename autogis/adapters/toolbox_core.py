@@ -203,7 +203,8 @@ def export_tin_landxml(arcpy_module, input_tin: str, output_path: Path, *,
     the data, e.g. a meters-elevation TIN on a State Plane feet CRS).
     """
     from autogis.core.common.landxml import (
-        METERS_PER_LANDXML_UNIT, parse_epsg, write_landxml_surface)
+        METERS_PER_LANDXML_UNIT, parse_epsg, validate_epsg_unit,
+        write_landxml_surface)
 
     if not surface_name or not surface_name.strip():
         raise ValueError("Civil 3D surface name must not be blank.")
@@ -238,6 +239,8 @@ def export_tin_landxml(arcpy_module, input_tin: str, output_path: Path, *,
         raise ValueError(
             f"Input TIN uses {actual_meters_per_unit:g} meters per unit, "
             f"which does not match LandXML unit {linear_unit!r}.")
+
+    validate_epsg_unit(expected_epsg, linear_unit)
 
     vertical_reference = getattr(spatial_reference, "VCS", None)
     if vertical_reference is not None:
