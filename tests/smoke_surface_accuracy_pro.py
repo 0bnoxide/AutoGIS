@@ -1,7 +1,9 @@
 """Opt-in Pro wheel parity. Use a fresh local scratch directory per reference run."""
 import argparse
+import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -166,7 +168,20 @@ def compare(sa, api, root, target, out):
     assert (target / "autogis/core/common/report_assets/report.css").stat().st_size
     print("Engine", package, dist.version, sa.REVISION, sa.digest(package))
     out.mkdir(parents=True)
+    history = out / "history.csv"
+    os.environ["AUTOGIS_RUN_HISTORY"] = str(history)
     cases = json.loads((root / "cases.json").read_text(encoding="utf-8"))
+    recorded = 0
+
+    def audit_row():
+        nonlocal recorded
+        with history.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        recorded += 1
+        assert len(rows) == recorded
+        assert rows[-1]["tool_name"] == "assess-surface-accuracy"
+        return rows[-1]
+
     actual = []
     for i, case in enumerate(cases, 1):
         args = case["args"] | {"folder": str(out)}
@@ -185,11 +200,26 @@ def compare(sa, api, root, target, out):
             assert reason in str(exc), str(exc)
             if runs:
                 assert reason in (runs[0] / "processing.log").read_text(encoding="utf-8")
+            if args["prefix"] != "NoXY":  # NoXY fails native validation before execute.
+                row = audit_row()
+                assert row["status"] == "error" and int(row["qa_count_error"]) == 1
+                assert int(row["qa_count_warning"]) == int(args["prefix"] == "WrongFoot")
+                assert reason in row["message"], row
             print("PASS rejected", args["prefix"], reason)
             continue
         assert case["manifest"], args
         expected = read_manifest(case["manifest"])
         model = read_manifest(str(result[0]))
+        row = audit_row()
+        summary = json.loads(row["outputs"])
+        assert row["status"] == "success" and int(row["qa_count_error"]) == 0
+        assert int(row["qa_count_warning"]) == len(model["warnings"]) + len(model["errors"])
+        assert summary["assessment_status"] == model["status"]
+        assert summary["failed_surfaces"] == model["errors"]
+        assert Path(summary["manifest"]) == Path(result[0])
+        if model["errors"]:
+            assert "PARTIAL" in row["message"] and all(k in row["message"] for k in model["errors"])
+        print("PASS history", model["status"], row["qa_count_warning"], "warnings")
         print("Comparing", case["manifest"], result[0])
         outputs = model.pop("outputs")
         expected.pop("outputs")

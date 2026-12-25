@@ -965,15 +965,7 @@ class AssessSurfaceAccuracy(object):
     @surface_accuracy.protect_sources
     @toolbox_core.record_pyt_run("assess-surface-accuracy", site_config_param=None)
     def execute(self, parameters, messages):
-        try:
-            tool = surface_accuracy.engine()
-            surface_accuracy.dependencies([str(v) for v in parameters[0].values])
-            messages.addMessage(f"Surface Accuracy {surface_accuracy.VERSION} "
-                                f"({surface_accuracy.REVISION})")
-            return tool.execute(parameters, messages)
-        except surface_accuracy.EngineError as exc:
-            messages.addErrorMessage(str(exc))
-            raise
+        return surface_accuracy.execute(parameters, messages)
 
 
 class CompareDroneSurfaces(object):

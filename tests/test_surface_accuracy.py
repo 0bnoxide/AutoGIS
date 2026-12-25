@@ -1,5 +1,8 @@
 """The optional engine must never affect unrelated AutoGIS tools."""
+import csv
+from importlib import import_module
 from importlib.machinery import SourceFileLoader
+import json
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -78,12 +81,15 @@ def test_missing_report_dependency_is_actionable(monkeypatch):
         sa.dependencies(["grid.tif"])
 
 
-def test_wrapper_delegates_parameters_and_execution(monkeypatch):
+def test_wrapper_delegates_parameters_and_execution(monkeypatch, tmp_path):
     monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")
     module = load_toolbox(monkeypatch)
     from autogis.adapters import surface_accuracy as sa
     calls = []
-    params = [SimpleNamespace(name="surfaces", values=["a.tif"], valueAsText="a.tif")]
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('{"status":"COMPLETE","warnings":[],"errors":{}}', encoding="utf-8")
+    params = [SimpleNamespace(name="surfaces", values=["a.tif"], valueAsText="a.tif"),
+              SimpleNamespace(name="manifest", valueAsText=str(manifest))]
     fake = SimpleNamespace(getParameterInfo=lambda: params,
                            updateParameters=lambda p: calls.append(p),
                            updateMessages=lambda p: calls.append(p),
@@ -139,3 +145,128 @@ def test_shadowed_package_is_rejected_before_import(monkeypatch, tmp_path):
     monkeypatch.setattr(sa.util, "find_spec", lambda name: wrong)
     with pytest.raises(sa.EngineError, match="shadows"):
         sa.engine()
+
+
+@pytest.mark.parametrize(("source", "destination", "existing"), [
+    ("survey.shp", "survey.dbf", True),
+    ("A.tif", "A.tfw", True),
+    ("A.tif", "A.tif.aux.xml", False),
+    ("survey.shp", "survey.prj", False),
+    ("tin", "tin/log.csv", False),
+    ("a.gdb/Survey", "a.gdb/log.csv", False),
+    ("A.tif", "survey.csv", True),
+    ("A.tif", "other.csv", True),
+    ("A.tif", "link.csv", True),
+])
+def test_history_protects_components_before_execute(monkeypatch, tmp_path, source, destination, existing):
+    from autogis.adapters import surface_accuracy as sa
+
+    path = tmp_path / source
+    history = tmp_path / destination
+    if source == "tin":
+        path.mkdir()
+    elif ".gdb" in source:
+        path.parent.mkdir()
+    else:
+        path.touch()
+    if destination == "link.csv":
+        dbf = tmp_path / "survey.dbf"
+        dbf.touch()
+        history.hardlink_to(dbf)
+    elif existing:
+        history.write_bytes(b"field,measure\nA,3\n")
+    before = history.read_bytes() if existing else None
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(history))
+    params = [SimpleNamespace(name="surfaces", values=[path], valueAsText=str(path)),
+              SimpleNamespace(name="checkpoints", valueAsText=str(tmp_path / "survey.shp"))]
+    monkeypatch.setattr(sa, "engine", lambda: pytest.fail("unsafe history reached execution"))
+    with pytest.raises(sa.EngineError, match="AUTOGIS_RUN_HISTORY"):
+        load_toolbox(monkeypatch).AssessSurfaceAccuracy().execute(
+            params, SimpleNamespace(addErrorMessage=lambda text: None))
+    assert history.read_bytes() == before if existing else not history.exists()
+
+
+@pytest.mark.parametrize("conflict", ["cold", "cached_path", "cached_spec", "namespace", "cached_child"])
+def test_first_engine_resolution(monkeypatch, tmp_path, conflict):
+    from autogis.adapters import surface_accuracy as sa
+
+    name = "_qa_engine_" + conflict
+    pkg = tmp_path / name
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text(f"VERSION = {sa.VERSION!r}")
+    (pkg / "binding.py").write_text("class Assess: pass")
+    core = pkg / "core.py"
+    core.write_text("# identical")
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setattr(sa, "PACKAGE", name)
+    monkeypatch.setattr(sa, "DIGEST", sa.digest(pkg))
+    dist = SimpleNamespace(version=sa.VERSION, locate_file=lambda _: pkg)
+    monkeypatch.setattr(sa.metadata, "distribution", lambda _: dist)
+    try:
+        if conflict == "cold":
+            (pkg / "core").mkdir()
+            (pkg / "core/__init__.py").write_bytes(core.read_bytes())
+        else:
+            parent = import_module(name)
+            if conflict == "cached_path":
+                parent.__path__ = [str(tmp_path), str(pkg)]
+            elif conflict == "cached_spec":
+                parent.__spec__.submodule_search_locations = [str(tmp_path)]
+            elif conflict == "namespace":
+                parent.__spec__.origin = None
+            elif conflict == "cached_child":
+                child = import_module(name + ".core")
+                child.__spec__.origin = str(tmp_path / "core.py")
+        with pytest.raises(sa.EngineError, match="Restart"):
+            sa.engine()
+        assert name + ".binding" not in sys.modules
+        if conflict == "cold":
+            assert name + ".core" not in sys.modules
+        else:
+            assert sys.modules[name] is parent
+    finally:
+        for key in (name + ".core", name + ".binding", name):
+            sys.modules.pop(key, None)
+
+
+@pytest.mark.parametrize(("status", "expected", "warnings", "errors"), [
+    ("COMPLETE", "success", 0, 0), ("Mask", "success", 1, 0),
+    ("PARTIAL", "success", 5, 0), ("Rejected", "error", 0, 1),
+    ("All surfaces failed.", "error", 3, 1),
+])
+def test_assessment_history(monkeypatch, tmp_path, status, expected, warnings, errors):
+    from autogis.adapters import surface_accuracy as sa
+
+    history = tmp_path / "runs.csv"
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(history))
+    model = {"status": "PARTIAL" if status == "PARTIAL" else "COMPLETE",
+             "warnings": ["mask conflict"] * (3 if status == "PARTIAL" else warnings),
+             "errors": {"US": "unit mismatch", "BandMetres": "band Z unit"} if status == "PARTIAL" else {}}
+    manifest = tmp_path / "manifest.json"
+    params = [SimpleNamespace(name="surfaces", valueAsText="A;US;BandMetres", values=["A", "US", "BandMetres"]),
+              SimpleNamespace(name="manifest", valueAsText=str(manifest))]
+
+    def execute(p, m):
+        if errors:
+            raise ValueError(status + " bad units")
+        manifest.write_text(json.dumps(model), encoding="utf-8")
+
+    monkeypatch.setattr(sa, "engine", lambda: SimpleNamespace(execute=execute))
+    monkeypatch.setattr(sa, "dependencies", lambda paths: None)
+    tool = load_toolbox(monkeypatch).AssessSurfaceAccuracy()
+    messages = SimpleNamespace(addMessage=lambda msg: None)
+    if errors:
+        with pytest.raises(ValueError):
+            tool.execute(params, messages)
+    else:
+        tool.execute(params, messages)
+    with history.open(newline="", encoding="utf-8") as f:
+        row, = csv.DictReader(f)
+    assert (row["status"], int(row["qa_count_warning"]), int(row["qa_count_error"])) == (
+        expected, warnings, errors)
+    if errors:
+        assert "bad units" in row["message"]
+    else:
+        assert json.loads(row["outputs"])["assessment_status"] == model["status"]
+        if status == "PARTIAL":
+            assert "PARTIAL" in row["message"] and "US" in row["message"]
