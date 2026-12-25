@@ -191,7 +191,8 @@ def test_export_tin_rejects_conflicting_crs_before_extraction(tmp_path):
         export_tin_landxml(
             arcpy, "tin", tmp_path / "surface.xml",
             surface_name="Groundwater", crs="EPSG:2256", linear_unit="USSurveyFoot")
-    assert not arcpy.checked_out and not arcpy.triangulated
+    assert not arcpy.checked_out
+    assert not arcpy.triangulated
     assert not (tmp_path / "surface.xml").exists()
 
 

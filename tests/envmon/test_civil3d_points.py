@@ -122,8 +122,10 @@ def test_export_civil3d_unit_conflict_preserves_package(tmp_path, crs, unit, exp
             "--out-dir", str(out), "--landxml", "--units", unit]
     result = CliRunner().invoke(autogis, args)
     assert result.exit_code == 2, result.output
-    assert "--units" in result.output and "EPSG:" in result.output
-    assert expected in result.output and unit in result.output
+    assert "--units" in result.output
+    assert "EPSG:" in result.output
+    assert expected in result.output
+    assert unit in result.output
     assert not out.exists()
 
     out.mkdir()
