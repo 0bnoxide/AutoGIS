@@ -68,3 +68,101 @@ stale, cached code. To reload:
 
 When in doubt after an import-graph change, restart Pro — it is the only
 reliable way to clear cached `autogis.*` modules.
+
+## 5. Assess Surface Accuracy (optional, draft)
+
+Use the **two-wheel** path below in place of step 2 for this tool. Keep an existing
+editable setup in its own clone. Never mix a different checkout's toolbox with
+installed code. The approved standalone `SurfaceAccuracy.pyt` remains usable
+without AutoGIS. The two tools share the standalone engine and its native Assess
+controls. **Compare Drone Surfaces** still computes change between surfaces.
+
+### Prepare a private pair
+
+From the reviewed AutoGIS source directory use a development Python with
+setuptools, wheel and pip already installed. Set `$source` to the authorized
+local standalone Git repository and `$build` to a fresh private build directory
+outside that repository. Use PowerShell.
+
+```powershell
+python -m tools.build_surface_accuracy $source "$build\engine"
+if ($LASTEXITCODE) { throw "Engine build failed" }
+python -m pip wheel . --no-index --no-deps --no-build-isolation --no-cache-dir -w "$build\app"
+if ($LASTEXITCODE) { throw "AutoGIS build failed" }
+$app = (Get-ChildItem "$build\app\autogis-*.whl").FullName
+$engine = (Get-ChildItem "$build\engine\autogis_surface_accuracy_engine-0.9.1-*.whl").FullName
+Get-FileHash -Path $app,$engine
+```
+
+The builder reads immutable Git objects at tag `v0.9.1`, commit
+`d36620c5821530938ae565ee767412e5a48e593b`. It verifies the package and native
+binding against SHA-256 `42f873329b2f882c8476b56f1aa10e72c99f28572d5f2f813cc949ce4005339c`.
+This digest covers source contents. Archive each pair's wheel hashes separately
+because build timestamps can change. Keep both artifacts local. The standalone
+repository grants no explicit public redistribution license. See [ADR-0154](adr/0154-surface-accuracy-engine.md)
+for the release process.
+
+### Install and check the entry point
+
+Use an authorized, dedicated **clone** with an active Pro license, Python 3.11+
+and AutoGIS base dependencies already present. Check the interpreter before
+installing. If a dependency is missing, resolve it in a compatible clone through
+your normal Pro environment process. These offline commands do not upgrade
+Esri libraries. Run in the clone from outside both repositories with the same
+absolute wheel paths.
+
+```powershell
+python -I -c "import sys,arcpy; print(sys.executable, arcpy.GetInstallInfo()['Version'])"
+python -I -m pip install --no-index --no-deps $app $engine
+if ($LASTEXITCODE) { throw "Wheel installation failed" }
+python -I -c "from autogis.adapters import surface_accuracy as s; import inspect; t=s.engine(); print(s.Path(s.__file__).with_name('toolbox.pyt'),inspect.getfile(type(t)),s.VERSION,s.DIGEST,len(t.getParameterInfo()))"
+```
+
+Check both paths against that clone and expect 31 parameters. Restart Pro with
+the clone selected and add the **printed toolbox.pyt** in Catalog. Open **AutoGIS
+Suite → Assess Surface Accuracy**. The CLI command `autogis envmon assess-surface-accuracy`
+points to the Pro tool. An absent, shadowed or mismatched companion blocks this
+tool. Check the wheel pair, restart Pro and reopen the dialog. A successful
+toolbox import or parameter probe alone does not verify an assessment.
+
+NumPy, SciPy, Matplotlib and openpyxl are required. File rasters use GDAL with
+`ExceptionMgr`. Direct LAS/LAZ and LAS datasets need PDAL and pyproj.
+TIN and LAS dataset extraction require an available 3D Analyst license.
+Raster and direct LAS/LAZ sampling use no Spatial Analyst checkout.
+
+### Supply observations and interpret results
+
+* Use original, unrounded observations. Choose **PNEZD** for
+  `P1,1200,400000,100,CHK` and **PENZD** for `P1,400000,1200,100,CHK`.
+  Both mean easting 400000 and northing 1200. No digit or RTK heuristic applies.
+  For named CSV select **Header** and enter the actual names in
+  `ID,X,Y,Z,description,cover` order, for example `Point,E,N,Elevation_ft`.
+  For **Features** use `SurveyID,,,Elev` or choose geometry Z on a Z-enabled
+  point class. Keep leading zeroes. Review every invalid row and reason.
+* Supply the text XY WKID and confirm each height WKID and unit separately.
+  A column name does not establish a datum. The synthetic example uses 26915
+  for XY and 8228 with international ft for both heights. Use `usft` only
+  for US survey feet. Missing or mismatched vertical references require
+  correction or a supported, explicitly configured transformation. The engine
+  rejects ambiguous or conflicting band units and honors both masks and NoData.
+* Select nearest or bilinear raster sampling. TIN uses linear facets. Projected
+  clouds default to class 2 and linear Delaunay interpolation with a 5 m maximum
+  triangle edge. Tile larger inputs with overlap before the 1,000,000-return
+  cap. LAS datasets with constraints are unsupported. Terrain samples use
+  a configurable projected spacing and support a common reference surface.
+* Choose an existing scratch output folder. Keep `AUTOGIS_RUN_HISTORY` separate
+  from inputs or set it to `off`. Open the returned manifest, log, geodatabase,
+  layer files, PDF and workbook in the new run folder. A **PARTIAL** assessment
+  needs review of every failed surface. Read the manifest for completeness even
+  if the Pro process succeeded. Keep report files private because they include
+  dataset paths and observations.
+* Signed residual is surface Z minus surveyed Z. Absolute residual ≤0.25
+  international ft passes the default point test. Overall acceptance needs
+  separately declared criteria. Flagged rows remain included unless an exclusion
+  has an ID and reason. Compare rankings only on common included IDs. With no
+  common IDs there is no paired ranking. Formal ASPRS compliance is always
+  **NOT EVALUABLE** in this release.
+
+See [verification and limitations](qa/surface-accuracy.md) and the pinned
+standalone README, `examples/acceptance.json`, `docs/METHODS.md` and
+`docs/STANDARDS.md` for the complete JSON settings, thresholds and evidence.
