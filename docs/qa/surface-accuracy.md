@@ -10,7 +10,7 @@ The approved standalone project is authoritative. Test synthetic observations at
 
 ## Release pair and scope
 
-AutoGIS application change `d6389c47a699365c078274c5f8a45b70a4553a69`
+AutoGIS application change `825e59438fcdebc867df47f2a098b9953ed1cae4`
 builds on `fd20ad66a28be13a42c274e448021e2708fadc4f`. The reviewed independent
 application revision `091040fa130387498d78d319f6e380999c2e49f8` and upstream
 `v0.9.1` (`d36620c5821530938ae565ee767412e5a48e593b`) differ only in documentation.
@@ -34,7 +34,7 @@ Keep the clean installation targets separate from the empty working directory.
 Use a new evidence directory per rerun.
 
 ```powershell
-python -B -m pytest -q tests/test_surface_accuracy.py tests/test_toolbox_import.py tests/test_toolbox_run_recording.py tests/test_gui_reachability.py tests/envmon/test_cli_compare_drone_surfaces.py tests/test_cli_package.py tests/test_qualification.py tests/coordination/test_hook_check.py
+python -B -m pytest -q tests/test_surface_accuracy.py tests/test_toolbox_import.py tests/test_toolbox_run_recording.py tests/test_gui_reachability.py tests/envmon/test_cli_compare_drone_surfaces.py tests/test_cli_package.py tests/test_qualification.py tests/coordination/test_hook_check.py tests/core/common/test_run_history.py tests/core/common/test_run_history_concurrency.py
 python -B -m pytest -q -rs
 python -I tests/smoke_wheel_install.py
 $qa = Join-Path (Get-Location) "build\surface-replay"
@@ -60,7 +60,7 @@ availability. The second generates fixtures in a minimal snapshot of pinned
 Git blobs, runs the original numerical tests in an ArcPy-free child process
 and executes the original native tool. The third opens the installed AutoGIS
 toolbox and calls `AssessSurfaceAccuracy` with the same paths. The harness
-removes editable fallback finders for the process, checks origins, verifies
+removes editable fallback finders for the process, checks the history CSV in the new comparison output folder, verifies origins,
 version and digest, and compares package bytes. It imports standalone report
 test helpers only after all AutoGIS executions. Keep pytest's ordinary temporary
 directory outside any checkout because the coordination tests simulate a
@@ -81,8 +81,8 @@ count explicitly. These are synthetic headless results.
 | --- | --- | --- |
 | BOUNDARY_SHAPE | PASS | `explicit_layouts` exercises both unequal-digit orders, exact .25 and .2500001 ft, and six named rows including a blank ID, both duplicate occurrences and NaN. Pinned `Review.test_precision` and `test_mask` verify near-limit display and conflicting validity signals. |
 | CONTRACT_REACHABILITY | PASS | `test_registry_and_redirect`, `test_toolbox_probes_all_registered_tools` and Pro `base` / `compare` exercise CLI discovery, coexistence with CompareDroneSurfaces, 31 native parameters with the engine, and actual execution returning a manifest. Headerless rows treated as Header fail. |
-| IDENTITY_PROVENANCE | PASS | `test_builder_rejects_moved_tag_before_writing`, `test_identity_fails_closed` and `test_shadowed_package_is_rejected_before_import` check moved tag, version, digest, cache and shadowing. `Review.test_unit` rejects an explicit metre band presented as feet. |
-| SIDE_EFFECT_SAFETY | PASS | `test_history_cannot_overwrite_a_survey_on_failure` protects a survey named run_history.csv. `integration.safeguards` and `advanced` verify input hashes and schemas, disjoint coverage, exclusions and no ranking after partial failure. Rejected runs produce no assessment products. |
+| IDENTITY_PROVENANCE | PASS | `test_builder_rejects_moved_tag_before_writing`, `test_identity_fails_closed`, `test_shadowed_package_is_rejected_before_import` and `test_first_engine_resolution` check moved tag, version, digest, cold sibling package shadowing, cached child specs and namespace paths. `Review.test_unit` rejects an explicit metre band presented as feet. |
+| SIDE_EFFECT_SAFETY | PASS | `test_history_cannot_overwrite_a_survey_on_failure`, `test_history_protects_components_before_execute` and `test_non_history_is_never_appended` cover direct paths, aliases, DBF, TFW, new companions, TIN and geodatabase paths, and the locked writer. `integration.safeguards` and `advanced` verify input hashes and schemas, disjoint coverage, exclusions and no ranking after partial failure. Rejected runs produce no assessment products. |
 | ENVIRONMENT_SEAM | PASS | `smoke_wheel_install.py` runs outside the source in a clean ArcPy-free virtual environment. `smoke_surface_accuracy_pro.py` runs fresh Pro processes against isolated targets, checks package contents and exercises raster, linear TIN including hard erase, LAS, LAZ, LASD and report generation. |
 
 The acceptance fixture has A RMSE .25 ft on 2/2 passing and B RMSE
@@ -92,6 +92,46 @@ plane gives tied ranks. Only common length rankings use max(1e-10 m,
 1e-12 relative) against the best score. Tolerance decisions are exact.
 Partial and disjoint cases have no leaders. The per-point limit does not set
 an overall project criterion.
+
+## Follow-up to independent review
+
+The initial review found three failures on `edfc0b8`. Synthetic repetitions on
+that revision reproduced both sidecar appends, the first-use shadow import
+and a partial assessment with zero history warnings. The replacement code
+checks every engine module's fresh resolution and cached identity before
+loading the binding. It leaves existing modules in place. A stale package
+requires an installation repair and fresh process.
+
+The assessment wrapper checks the history path before entering the recorder.
+The shared CSV writer rechecks the header under the existing lock before
+appending to any nonempty file. If the header is wrong, it logs the failure
+without changing the file. The wrapper also blocks empty or future source
+companions. A native repeat left the synthetic DBF and world file at 410 and
+34 bytes, respectively, with unchanged content. A cold byte-identical
+`core/__init__.py` shadow resulted in no binding, core import or assessment.
+
+For v0.9.1 each failed surface emits a warning in addition to the manifest
+warning list. Count those GP events once. Keep the process outcome separate
+from the completeness field per [ADR-0068](../adr/0068-pyt-run-history-recording.md).
+`test_assessment_history` and the Pro comparator check both. The three-surface
+Conflict case has two failures and three further warnings. The recorded call
+is `success` with five warnings, zero GP errors, a `PARTIAL` message and both
+failure reasons. The mask-conflict case has two warnings. An all-failed
+single-surface call has one warning and one error. An invalid Z declaration
+has one error. Native XY validation can reject before execution. The repeat
+of the review fixtures compared 13 assessments and five rejections, including
+90 assessment rows, 211 PDF pages and 221 workbook sheets per entry point.
+
+## Distribution boundary
+
+The private companion contains upstream Python sources and a derived binding.
+Keep both local. The AutoGIS changes contain adapter code, tests, build logic
+and documentation. The builder contains source markers for the class and
+pipeline import, and requires the authorized Git objects to create the wheel.
+The QA harness reads upstream tests only during an authorized local replay.
+An adapter-only release would still require a separately authorized companion.
+Do not attach generated wheels, snapshots, reports or local evidence to a
+public change. Obtain explicit rights before distributing private material.
 
 ## Limitations and further review
 

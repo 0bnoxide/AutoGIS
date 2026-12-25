@@ -151,10 +151,19 @@ Raster and direct LAS/LAZ sampling use no Spatial Analyst checkout.
   cap. LAS datasets with constraints are unsupported. Terrain samples use
   a configurable projected spacing and support a common reference surface.
 * Choose an existing scratch output folder. Keep `AUTOGIS_RUN_HISTORY` separate
-  from inputs or set it to `off`. Open the returned manifest, log, geodatabase,
+  from inputs or set it to `off`. Use a separate CSV outside all source
+  datasets. The tool refuses multiply linked files, source components and
+  nonempty files without the AutoGIS history header. Do not use names reserved
+  for raster or shapefile companions, even if those files do not exist yet.
+  Open the returned manifest, log, geodatabase,
   layer files, PDF and workbook in the new run folder. A **PARTIAL** assessment
-  needs review of every failed surface. Read the manifest for completeness even
-  if the Pro process succeeded. Keep report files private because they include
+  needs review of every failed surface. The history status records the Pro
+  call outcome. A call that produces results with warnings retains `success`
+  under ADR-0068. Check `outputs.assessment_status` for completeness and
+  `outputs.failed_surfaces` for the affected inputs and reasons. The history
+  message also identifies partial results. An exception during execution
+  records `error`. Validation can stop before the recorder starts.
+  Keep report files private because they include
   dataset paths and observations.
 * Signed residual is surface Z minus surveyed Z. Absolute residual ≤0.25
   international ft passes the default point test. Overall acceptance needs
