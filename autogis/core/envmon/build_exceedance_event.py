@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import (SCREEN_UNIT, require_sample_days, rows_in_unit,
-                           sample_day, validate_iso_date, well_result_rows)
+from .report_input import (SCREEN_UNIT, drop_non_finite_detects, require_sample_days,
+                           rows_in_unit, sample_day, validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
@@ -143,7 +143,8 @@ def build_exceedance_event(
         # rows that can be chosen are checked, and a refused latest row is not
         # replaced by an older one.
         if rule == "max_exceedance_per_location":
-            grp = rows_in_unit(grp, SCREEN_UNIT, qa, nd_lenient=True)
+            grp = drop_non_finite_detects(
+                rows_in_unit(grp, SCREEN_UNIT, qa, nd_lenient=True), qa)
             if not grp:
                 continue
 
@@ -157,7 +158,8 @@ def build_exceedance_event(
             chosen = max(tied, key=day) if len(tied) > 1 else tied[0]
             reason = "max exceedance ratio per location"
         else:  # latest_per_location / specific_event_date / date_range_latest
-            chosen = rows_in_unit([max(grp, key=day)], SCREEN_UNIT, qa, nd_lenient=True)
+            chosen = drop_non_finite_detects(rows_in_unit(
+                [max(grp, key=day)], SCREEN_UNIT, qa, nd_lenient=True), qa)
             if not chosen:
                 continue
             chosen = chosen[0]

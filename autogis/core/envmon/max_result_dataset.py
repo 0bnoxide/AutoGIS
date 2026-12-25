@@ -10,8 +10,8 @@ from typing import Optional
 from ..common.config import ND_QUALIFIERS
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
-from .report_input import (SCREEN_UNIT, require_sample_days, rows_in_unit,
-                           sample_day, validate_iso_date, well_result_rows)
+from .report_input import (SCREEN_UNIT, drop_non_finite_detects, require_sample_days,
+                           rows_in_unit, sample_day, validate_iso_date, well_result_rows)
 
 
 @dataclass
@@ -68,8 +68,9 @@ def build_max_result_dataset(
 
     # #771: results in SCREEN_UNIT, the unit screening_levels must be in;
     # after the filters, so a row outside the report can't fail it.
-    rows = rows_in_unit(rows, SCREEN_UNIT, qa, nd_lenient=True,
-                        nd_qualifiers=nd_qualifiers)
+    rows = drop_non_finite_detects(
+        rows_in_unit(rows, SCREEN_UNIT, qa, nd_lenient=True,
+                     nd_qualifiers=nd_qualifiers), qa, nd_qualifiers)
 
     # Group
     groups: dict[tuple, list] = {}
