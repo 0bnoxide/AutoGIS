@@ -442,6 +442,7 @@ def test_run_child_streams_lines_and_hands_over_the_process(tmp_path):
     assert err.strip() == "oops"
     assert sorted(lines) == ["one", "oops", "two"]   # both pipes, no newlines
     assert len(procs) == 1 and procs[0].returncode == 3
+    assert procs[0].stdout.closed and procs[0].stderr.closed   # no leaked pipes
 
 
 def test_run_child_lines_arrive_before_the_child_exits(tmp_path):
