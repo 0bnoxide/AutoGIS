@@ -57,3 +57,36 @@ def test_out_hard_link_to_optional_input_refused_before_read(tmp_path):
     assert f"--out must not overwrite an input file: {levels}" in result.output
     assert out.samefile(levels)
     assert out.read_bytes() == b"Benzene: 5\n"
+
+
+@pytest.mark.parametrize("out, manifest", [
+    ("src/a.csv", "manifest.csv"),
+    ("merged.csv", "src/a.csv"),
+    ("merged.csv", "./merged.csv"),
+])
+def test_merge_checks_both_outputs_after_expansion(tmp_path, monkeypatch, out, manifest):
+    monkeypatch.chdir(tmp_path)
+    Path("src").mkdir()
+    src = Path("src/a.csv")
+    src.write_bytes(b"SampleID\nA\n")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "merge-event-results", "--results-dir", "src",
+        "--out", out, "--manifest", manifest])
+
+    assert result.exit_code == 1, result.output
+    assert "must not overwrite" in result.output
+    assert src.read_bytes() == b"SampleID\nA\n"
+    assert not Path("merged.csv").exists()
+    assert not Path("manifest.csv").exists()
+
+
+def test_event_report_output_cannot_replace_optional_history(tmp_path):
+    src = tmp_path / "history.csv"
+    src.write_bytes(b"tool_name\nread\n")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "generate-event-report", "--site", "S", "--event", "E",
+        "--history-csv", str(src), "--output", str(src)])
+
+    assert result.exit_code == 1, result.output
+    assert "--output must not overwrite" in result.output
+    assert src.read_bytes() == b"tool_name\nread\n"

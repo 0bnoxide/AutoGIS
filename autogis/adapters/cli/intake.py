@@ -16,7 +16,9 @@ from autogis.adapters.cli._shared import (
     _guard,
     _read_csv_rows,
     _read_yaml,
+    _reject_output_alias,
     _reject_report_path_in_artifact,
+    _same_file,
     _render_qa,
     envmon,
     qa_report_options,
@@ -462,6 +464,11 @@ def merge_event_results_cmd(result_paths, results_dir, event_labels,
     paths = [Path(p) for p in result_paths]
     if results_dir:
         paths += sorted(Path(results_dir).glob("*.csv"))
+    _reject_output_alias("--out", out, paths)
+    if manifest_path:
+        _reject_output_alias("--manifest", manifest_path, paths)
+        if _same_file(manifest_path, out):
+            raise click.ClickException("--manifest must not overwrite --out")
     labels = [l.strip() for l in event_labels.split(",")] if event_labels else None
     from autogis.core.envmon.event_results_merger import _DEFAULT_DEDUP_KEY
     result = merge_event_results(

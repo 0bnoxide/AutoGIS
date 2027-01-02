@@ -153,20 +153,25 @@ _SEMANTIC_EXIT_CODES = {"diff-survey-schema": {2, 3}, "reconcile-event": {2},
                         "trace-survey123": {2}}
 
 
+def _reject_output_alias(option, out, inputs):
+    for src in filter(None, inputs):
+        if _same_file(out, src):
+            raise click.ClickException(
+                f"{option} must not overwrite an input file: {src}")
+
+
 def _reject_result_overwrite(ctx):
-    """Protect all file inputs of --results/--history-csv reports (#776)."""
-    out = ctx.params.get("out")
-    if not out or not any("--results" in p.opts or "--history-csv" in p.opts
-                          for p in ctx.command.params):
+    """Protect file inputs of single-source result and history reports (#776).
+
+    merge-event-results checks its full source list after directory expansion.
+    """
+    if "results_path" not in ctx.params and "history_csv" not in ctx.params:
         return
-    for param in ctx.command.params:
-        if not isinstance(param.type, click.Path) or not param.type.exists:
-            continue
-        value = ctx.params.get(param.name)
-        for src in value if param.multiple else (value,):
-            if src and _same_file(out, src):
-                raise click.ClickException(
-                    f"--out must not overwrite an input file: {src}")
+    name = "out" if "out" in ctx.params else "output"
+    if out := ctx.params.get(name):
+        inputs = (ctx.params.get(p.name) for p in ctx.command.params
+                  if isinstance(p.type, click.Path) and p.name not in (name, "report"))
+        _reject_output_alias(f"--{name}", out, inputs)
 
 
 def _record_tool_name(ctx) -> str:
