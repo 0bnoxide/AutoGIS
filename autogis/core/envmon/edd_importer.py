@@ -33,6 +33,9 @@ def read_edd_file(path: Path, profile: LabEDDProfile,
     (wqx_csv, equis_xls) emit warnings through it.
     """
     path = Path(path)
+    if "qc_run_id" in profile.columns and profile.format != "equis_xls":
+        profile.qc_run_column(qa if qa is not None else QACollector())
+        return []
     if profile.format == "flat_csv":
         return _read_flat_csv(path, profile)
     if profile.format == "two_tab_xlsx":
@@ -659,7 +662,8 @@ def run_edd_import(
     # siblings; per-row QA.ERROR alone does not gate the writer.
     bad += sum(1 for r in qa.records[qa_start:]
                if r.category in {"equis_test_key_collision",
-                                 "equis_invalid_run_timestamp"})
+                                 "equis_invalid_run_timestamp",
+                                 "equis_invalid_qc_run_id"})
 
     if bad:
         # Abort before any append: reject the whole batch for adjudication so

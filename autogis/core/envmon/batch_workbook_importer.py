@@ -143,9 +143,14 @@ def run_batch_import(
             # Structural reader failures reject this workbook before records
             # accumulate; earlier files and ordinary per-row QA do not gate it.
             if any(r.severity == SEV_ERROR and r.category in {
-                    "equis_invalid_run_timestamp", "equis_test_key_collision"}
+                    "equis_invalid_run_timestamp", "equis_test_key_collision",
+                    "equis_invalid_qc_run_id"}
                    for r in qa.records[qa_start:]):
                 raise ValueError("EQuIS run identity failed validation; see QA records")
+            if "qc_run_id" in profile.columns and any(
+                    row.get("__equis_stream") == "qc" for row in raw_rows):
+                # This CSV path can only emit analytical results, not Env_QCResults.
+                raise ValueError("Use import-edd for lab run IDs on QC results.")
             samples, results = normalize_edd_rows(
                 raw_rows, profile, site_id, batch_id,
                 analyte_dictionary or {}, screening_levels or {},

@@ -77,11 +77,14 @@ def read_equis_xls(path: Path, profile,
     path = Path(path)
     loader = (_load_xlsx_sheets if path.suffix.casefold() == ".xlsx"
               else _load_xls_sheets)
+    run_column = profile.qc_run_column(qa)
+    if "qc_run_id" in profile.columns and not run_column:
+        return []
     timestamp_columns = _timestamp_columns(
         {_COL_ANALYSIS_DATE, _COL_ANALYSIS_TIME}, profile.source_aliases)
     sheets = loader(path, [profile.sample_sheet, profile.result_sheet,
                            profile.batch_sheet, profile.test_sheet],
-                    timestamp_columns if profile.test_sheet else ())
+                    timestamp_columns if profile.test_sheet else (), run_column)
     return transform_equis_sheets(sheets.get(profile.sample_sheet, []),
                                   sheets.get(profile.result_sheet, []),
                                   sheets.get(profile.batch_sheet, []),
@@ -90,7 +93,7 @@ def read_equis_xls(path: Path, profile,
 
 
 def _load_xls_sheets(path: Path, names: list[str],
-                     timestamp_columns=()) -> dict[str, list[dict]]:
+                     timestamp_columns=(), run_column="") -> dict[str, list[dict]]:
     import xlrd  # required dep, lazy so nothing else pays the import
     wb = xlrd.open_workbook(str(path))
     out: dict[str, list[dict]] = {}
@@ -106,7 +109,8 @@ def _load_xls_sheets(path: Path, names: list[str],
         rows = []
         for r in range(1, sheet.nrows):
             issues = {}
-            for h, c in zip(headers, sheet.row(r)):
+            cells = sheet.row(r)
+            for h, c in zip(headers, cells):
                 if h in timestamp_columns and c.ctype == xlrd.XL_CELL_DATE:
                     value = xlrd.xldate_as_datetime(c.value, wb.datemode)
                     if c.value < 1:
@@ -121,7 +125,11 @@ def _load_xls_sheets(path: Path, names: list[str],
                         except xlrd.xldate.XLDateError:
                             issues[h] = "BIFF timestamp origin cannot be verified"
             row = {h: _cell_text(c, wb.datemode)
-                   for h, c in zip(headers, sheet.row(r)) if h}
+                   for h, c in zip(headers, cells) if h}
+            # Coercion can erase leading zeros or round a numeric lab ID.
+            if run_column and (headers.count(run_column) != 1 or
+                               cells[headers.index(run_column)].ctype != xlrd.XL_CELL_TEXT):
+                row.pop(run_column, None)
             if timestamp_columns:
                 row["__equis_timestamp_issues"] = issues
             row["__sheet_row"] = r + 1   # 1-based, header = row 1
@@ -131,7 +139,7 @@ def _load_xls_sheets(path: Path, names: list[str],
 
 
 def _load_xlsx_sheets(path: Path, names: list[str],
-                      timestamp_columns=()) -> dict[str, list[dict]]:
+                      timestamp_columns=(), run_column="") -> dict[str, list[dict]]:
     import openpyxl  # required dep, lazy (R1)
     wb = openpyxl.load_workbook(str(path), read_only=True, data_only=True)
     try:
@@ -147,7 +155,7 @@ def _load_xlsx_sheets(path: Path, names: list[str],
             headers = [_norm_header(_xlsx_cell_text(v)) for v in first]
             identity_columns = {openpyxl.utils.get_column_letter(col)
                                 for col, h in enumerate(headers, start=1)
-                                if h in timestamp_columns}
+                                if h in timestamp_columns or (run_column and h == run_column)}
             raw = (_xlsx_timestamp_sources(path, {name: identity_columns})
                    if identity_columns else {})
             proof = raw.get(name)
@@ -173,6 +181,14 @@ def _load_xlsx_sheets(path: Path, names: list[str],
                             issues[h] = issue
                 row = {h: _xlsx_cell_text(v)
                        for h, v in zip(headers, values) if h}
+                if run_column and run_column in row:
+                    index = headers.index(run_column)
+                    coord = f"{openpyxl.utils.get_column_letter(index + 1)}{r}"
+                    source = (proof or {}).get(coord)
+                    if (headers.count(run_column) != 1 or not isinstance(values[index], str)
+                            or not source or source[0] not in {"s", "inlineStr", "str"}
+                            or source[2]):
+                        row.pop(run_column)
                 if timestamp_columns:
                     row["__equis_timestamp_issues"] = issues
                 row["__sheet_row"] = r
@@ -386,6 +402,7 @@ def transform_equis_sheets(sample_rows: list[dict], result_rows: list[dict],
                            test_rows: Optional[list[dict]] = None) -> list[dict]:
     """Join + synthesize; returns flat rows, QC rows tagged __equis_stream."""
     test_rows = test_rows or []
+    run_column = profile.qc_run_column(qa)
     if profile.source_aliases:
         for rows in (sample_rows, result_rows, batch_rows, test_rows):
             _apply_source_aliases(rows, profile.source_aliases)
@@ -480,6 +497,18 @@ def transform_equis_sheets(sample_rows: list[dict], result_rows: list[dict],
             date = _get(row, _COL_ANALYSIS_DATE)
             time = _get(row, _COL_ANALYSIS_TIME)
             run_token = f"{date}@{time}" if (date or time) else ""
+        elif run_column and row.get("__equis_stream") == "qc":
+            # Only the direct result cell can identify a run, never sample metadata.
+            value = src.get(run_column)
+            if (isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value)
+                    and value.upper() not in {"NA", "NULL", "NONE"}):
+                run_token = f"RUN={value.upper()}"
+            else:
+                qa.add(SEV_ERROR, "equis_invalid_qc_run_id",
+                       "Missing or invalid lab analysis ID on a QC result. "
+                       "Export one stable text ID per run, including singleton rows.",
+                       source_sheet=profile.result_sheet, source_row=row_num,
+                       source_column=run_column)
         _compose_dilution_key(row, run_token)
         _route_limits(row, qa, row_num)
         _synthesize_reportable(row)
