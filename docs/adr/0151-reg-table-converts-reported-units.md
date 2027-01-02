@@ -27,7 +27,9 @@ Failure uses the blocking `reg_table_non_finite_result` error and stale-output
 handling from [ADR-0152](0152-reg-table-refusal-flags-stale-out.md).
 The table displays `ND` for `U`, `UJ`, `ND`, `BDL` and for the canonical
 EDD export's explicit `IsNonDetect=1`, including blank or compound qualifiers.
-A simultaneous `IsDetected=1` contradicts a nondetect and blocks the workbook.
+Populated detection flags must be numeric zero or one, including `0.0` and
+`1.0` in canonical CSVs (ADR-0140). Invalid flags or a simultaneous
+`IsDetected=1` on a nondetect block the workbook.
 Detection status participates in the duplicate check alongside value and qualifier.
 
 ## Consequences

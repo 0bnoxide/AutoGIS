@@ -86,13 +86,48 @@ def _event_date(text: str) -> Optional[date]:
     return parse_excel_date(text)
 
 
+def _decimal_field(row: dict, field: str) -> Optional[Decimal]:
+    """Use the CSV number rule, retaining exact flags and sample depths."""
+    value = row.get(field)
+    text = "" if value is None else str(value).strip()
+    if not text:
+        return None
+    parse_finite_float(value, column=field)
+    try:
+        with localcontext() as ctx:
+            ctx.prec = len(text)
+            number = Decimal(text)
+            if not number:
+                return Decimal(0)
+            if number.adjusted() < ctx.Emin:
+                raise InvalidOperation
+            return number.normalize()
+    except InvalidOperation:
+        raise InputError("number cannot be represented", column=field) from None
+
+
+def _detection_flag(row: dict, field: str) -> bool:
+    value = _decimal_field(row, field)
+    if value not in (None, 0, 1):
+        raise InputError("expected 0 or 1", column=field)
+    return value == 1
+
+
 def _table_reading(r: dict, qa: QACollector) -> Optional[tuple]:
     """Validate detects before and after conversion. Nondetects print as ND."""
     loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
     qual = (r.get("ResultQualifier") or "").strip().upper()
     # The canonical EDD export can flag a nondetect with no qualifier.
-    nd = qual in ND_QUALIFIERS or str(r.get("IsNonDetect", "")).strip() == "1"
-    if nd and str(r.get("IsDetected", "")).strip() == "1":
+    try:
+        nd = _detection_flag(r, "IsNonDetect") or qual in ND_QUALIFIERS
+        detected = _detection_flag(r, "IsDetected")
+    except InputError as exc:
+        qa.add(SEV_ERROR, "reg_table_invalid_detection_flag",
+               f"{loc} {analyte} ({r.get('SampleID', '')}, {r.get('SampleDate', '')}): {exc}",
+               location_id=loc, analyte_name=analyte,
+               recommended_action="Fix the detection flags; no workbook was written.")
+        return None
+    if nd and detected:
         qa.add(SEV_ERROR, "nondetect_detected_conflict",
                f"{loc} {analyte} ({r.get('SampleID', '')}, {r.get('SampleDate', '')}): "
                "result marked both detected and nondetect",
@@ -156,25 +191,10 @@ def _sample_dimensions(row: dict) -> tuple:
         raise InputError("cannot be represented in an Excel cell", column="ResultFraction")
     depths = []
     for field in ("DepthTop_ft", "DepthBottom_ft"):
-        value = row.get(field)
-        text = "" if value is None else str(value).strip()
-        if not text:
-            depths.append(None)
-            continue
-        parse_finite_float(value, column=field)
-        # Don't merge distinct CSV depths by rounding the key to binary float.
-        try:
-            with localcontext() as ctx:
-                ctx.prec = len(text)
-                depth = Decimal(text)
-                if depth.adjusted() < ctx.Emin:
-                    raise InvalidOperation
-                depth = depth.normalize()
-                if len(str(depth)) > 32767:
-                    raise InvalidOperation
-                depths.append(depth)
-        except InvalidOperation:
-            raise InputError("depth cannot be represented", column=field) from None
+        depth = _decimal_field(row, field)
+        if depth is not None and len(str(depth)) > 32767:
+            raise InputError("depth cannot be represented in an Excel cell", column=field)
+        depths.append(depth)
     return (fraction, *depths)
 
 

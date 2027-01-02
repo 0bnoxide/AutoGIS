@@ -230,11 +230,33 @@ def test_detection_status_is_part_of_a_reading(tmp_path):
     assert [r.category for r in res.qa.records] == ["reg_table_conflicting_results"]
 
 
-def test_contradictory_detection_flags_refuse_the_table(tmp_path):
-    row = dict(_row("MW-1", "6", "ug/L"), IsDetected="1", IsNonDetect="1")
+@pytest.mark.parametrize("non_detect, detected, qual", [
+    ("1", "1", ""), ("1", "1.0", ""), ("0", "1.0", "U")])
+def test_contradictory_detection_flags_refuse_the_table(tmp_path, non_detect, detected, qual):
+    row = dict(_row("MW-1", "6", "ug/L", qual=qual), IsDetected=detected, IsNonDetect=non_detect)
     res, _ = _build([row], tmp_path)
     assert res.workbook_path is None
     assert [r.category for r in res.qa.records] == ["nondetect_detected_conflict"]
+
+
+@pytest.mark.parametrize("nd, detected, expected", [
+    ("1.0", "0.0", "ND"), ("0", "1e0", "6.0**"), ("", "", "6.0**"),
+    ("garbled", "0", None), ("0.9", "0", None), ("2", "0", None),
+    ("1.00000000000000001", "0", None), ("1", "nan", None), ("0", "-1", None)])
+def test_cli_canonical_detection_flags(tmp_path, nd, detected, expected):
+    src, out, levels = tmp_path / "r.csv", tmp_path / "out.xlsx", tmp_path / "levels.yaml"
+    src.write_text("LocationID,AnalyteName,ResultNumeric,Units,IsNonDetect,IsDetected\n"
+                   f"MW-1,Benzene,6,ug/L,{nd},{detected}\n")
+    levels.write_text("Benzene: 5\n")
+    result = CliRunner().invoke(main, [
+        "envmon", "generate-reg-tables", "--results", str(src),
+        "--screening-levels", str(levels), "--out", str(out)])
+    if expected is None:
+        assert result.exit_code == 1 and not out.exists(), result.output
+        assert "reg_table_invalid_detection_flag" in result.output
+    else:
+        assert result.exit_code == 0, result.output
+        assert openpyxl.load_workbook(out).active["B4"].value == expected
 
 
 def test_non_finite_nondetect_still_prints_nd(tmp_path):
