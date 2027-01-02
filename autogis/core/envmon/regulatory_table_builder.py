@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-import math
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
@@ -16,7 +15,7 @@ from ..common.config import ND_QUALIFIERS
 from .report_input import SCREEN_UNIT, row_in_unit, well_result_rows
 from .result_parser import parse_excel_date
 from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
-from ..common.tabular import optional_finite_float
+from ..common.tabular import InputError, optional_finite_float, parse_finite_float
 from ..common.units import UnitError
 
 _FILL_EXCEED = PatternFill(fill_type="solid", fgColor="FF9999")
@@ -87,25 +86,25 @@ def _event_date(text: str) -> Optional[date]:
 
 
 def _to_table_unit(r: dict, qa: QACollector) -> tuple:
-    """(row with ResultValue in TABLE_UNIT, ok). A nondetect whose unit can't be
-    converted passes unchanged: it prints as ND and its value is not shown.
-    Text with no digits ("NA") needs no unit; text with digits ("<0.001")
-    prints as-is, so it must already be in TABLE_UNIT."""
-    text = r.get("ResultValue", "").strip()
+    """Validate detects before and after conversion. Nondetects print as ND."""
     loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
     detect = r.get("ResultQualifier", "").strip().upper() not in ND_QUALIFIERS
-    if detect and optional_finite_float(text) is None and _non_finite(text):
-        # #774: would print unscreened
+    try:
+        if detect:
+            parse_finite_float(r.get("ResultValue"))
+        converted = row_in_unit(r, TABLE_UNIT, nd_lenient=True)
+        if detect:
+            parse_finite_float(converted["ResultValue"])  # conversion can overflow
+        return converted, True
+    except InputError:
         qa.add(QARecord(SEV_ERROR, "reg_table_non_finite_result",
                         f"{loc} {analyte} ({r.get('SampleID', '')}, "
                         f"{r.get('SampleDate', '')}): detected ResultValue "
-                        f"{text!r} is not a finite number",
+                        f"{r.get('ResultValue', '')!r} must be a finite number in {TABLE_UNIT}",
                         location_id=loc, analyte_name=analyte,
-                        recommended_action="Fix the result value in the input; "
+                        recommended_action="Fix the result value or qualifier in the input; "
                                            "no workbook was written."))
         return r, False
-    try:
-        return row_in_unit(r, TABLE_UNIT, nd_lenient=True), True
     except UnitError as exc:
         qa.add(QARecord(SEV_ERROR, "reg_table_unconvertible_units",
                         f"{loc} {analyte} ({r.get('SampleID', '')}, "
@@ -114,13 +113,6 @@ def _to_table_unit(r: dict, qa: QACollector) -> tuple:
                         recommended_action="Fix ReportedUnits in the input; "
                                            "no workbook was written."))
         return r, False
-
-
-def _non_finite(text: str) -> bool:
-    try:
-        return not math.isfinite(float(text))
-    except (ValueError, OverflowError):
-        return False
 
 
 def _flag_stale(out_path: Path, qa: QACollector) -> None:
@@ -265,12 +257,10 @@ def write_regulatory_workbook(
                     cell.value = "—"
                 else:
                     qual = r.get("ResultQualifier", "").upper().strip()
-                    val_str = r.get("ResultValue", "")
                     if qual in ND_QUALIFIERS:
                         cell.value = nd_text
-                    elif (val := optional_finite_float(val_str)) is None:
-                        cell.value = val_str
                     else:
+                        val = parse_finite_float(r["ResultValue"])
                         mcl = sl.get(analyte)
                         if mcl is None:
                             mcl = spec.screening_levels.get(analyte)

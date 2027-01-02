@@ -1,6 +1,7 @@
 """#757: generate-reg-tables converts ReportedUnits to the table's ug/L and
 refuses rows whose units it cannot convert (owner, 2026-12-21: "Convert to ug/L")."""
 import csv
+import json
 
 import openpyxl
 import pytest
@@ -149,12 +150,43 @@ def test_nondetects_in_two_units_are_not_a_conflict(tmp_path):
     assert res.workbook_path is not None and cells == {"MW-1": "ND", "MW-2": "ND"}
 
 
-def test_text_detect_with_digits_must_already_be_in_ug_per_l(tmp_path):
-    res, _ = _build([_row("MW-1", "<0.001", "mg/L")], tmp_path)
+@pytest.mark.parametrize("bad", ["1,000", ">100", "1_000", "<0.001", "<0.5", "NA", "", "ND"])
+def test_cli_unscreenable_detect_refuses_workbook(tmp_path, bad):
+    src, out, report = tmp_path / "r.csv", tmp_path / "r.xlsx", tmp_path / "qa.json"
+    with src.open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=_HEADER)
+        writer.writeheader()
+        writer.writerow(_row("MW-1", bad, "ug/L", sid="S1"))
+    sl = tmp_path / "sl.yaml"
+    sl.write_text("Benzene: 5\n")
+    result = CliRunner().invoke(main, [
+        "envmon", "generate-reg-tables", "--results", str(src),
+        "--screening-levels", str(sl), "--out", str(out), "--report", str(report)])
+    assert result.exit_code == 1 and not out.exists(), result.output
+    assert "reg_table_non_finite_result: MW-1 Benzene (S1, 2026-06-01)" in result.output
+    assert repr(bad) in result.output and "Exceedances:" not in result.output
+    assert json.loads(report.read_text(encoding="utf-8"))["status"] == "FAIL"
+
+
+@pytest.mark.parametrize("qual", ["ND", " u ", "UJ", "BDL"])
+def test_explicit_nondetect_can_still_carry_text(tmp_path, qual):
+    res, cells = _build([_row("MW-1", "<0.001", "mg/L", qual=qual),
+                         _row("MW-2", "", "", qual=qual)], tmp_path)
+    assert cells == {"MW-1": "ND", "MW-2": "ND"} and res.exceedance_count == 0
+
+
+@pytest.mark.parametrize("value", ["<0.001", "1e308"])
+def test_invalid_or_overflowing_detect_in_other_units(tmp_path, value):
+    res, _ = _build([_row("MW-1", value, "mg/L", qual="J")], tmp_path, sl={})
     assert res.workbook_path is None
-    assert [r.category for r in res.qa.records].count("reg_table_unconvertible_units") == 1
-    res, cells = _build([_row("MW-1", "<1", "ug/L"), _row("MW-2", "NA", "")], tmp_path)
-    assert cells == {"MW-1": "<1", "MW-2": "NA"}
+    assert [r.category for r in res.qa.records] == ["reg_table_non_finite_result"]
+
+
+def test_invalid_detect_outside_latest_primary_event_is_ignored(tmp_path):
+    res, cells = _build([_row("MW-1", ">100", "ug/L", date="2026-05-01"),
+                         _row("MW-1", "1_000", "ug/L", sid="S1-TB"),
+                         _row("MW-1", "6e-3", "mg/L", qual="J")], tmp_path)
+    assert cells == {"MW-1": "6.0**"} and res.exceedance_count == 1
 
 
 @pytest.mark.parametrize("bad", ["inf", "nan", "-Infinity", "1e999"])

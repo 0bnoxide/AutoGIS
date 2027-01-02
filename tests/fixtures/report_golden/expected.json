@@ -608,7 +608,7 @@
      "2026-06-15",
      "Benzene",
      "<0.5",
-     "",
+     "U",
      "ug/L",
      "1.0",
      "0.5",
@@ -728,7 +728,7 @@
    "MW-1,MW-1-Q2,2026-06-15,Toluene,,U,ug/L,1000.0,,,below,False,False,latest sample per location",
    "MW-2,MW-2-Q2,2026-06-15,Benzene,3.25,,ug/L,5.0,,0.65,below,False,True,latest sample per location",
    "MW-2,MW-2-Q2,2026-06-15,Toluene,0.0,,ug/L,1000.0,,0.0,below,False,True,latest sample per location",
-   "MW-3,MW-3-Q2,2026-06-15,Benzene,,,ug/L,5.0,,,below,False,False,latest sample per location",
+   "MW-3,MW-3-Q2,2026-06-15,Benzene,,U,ug/L,5.0,,,below,False,False,latest sample per location",
    "MW-3,MW-3-Q2,2026-06-15,Toluene,-1.5,,ug/L,1000.0,,-0.0015,below,False,True,latest sample per location"
   ],
   "stdout": [
@@ -745,7 +745,7 @@
    "MW-1,MW-1-Q1,2026-03-15,Toluene,100.0,,ug/L,1000.0,,0.1,below,False,True,max exceedance ratio per location",
    "MW-2,MW-2-Q2,2026-06-15,Benzene,3.25,,ug/L,5.0,,0.65,below,False,True,max exceedance ratio per location",
    "MW-2,MW-2-Q2,2026-06-15,Toluene,0.0,,ug/L,1000.0,,0.0,below,False,True,max exceedance ratio per location",
-   "MW-3,MW-3-Q2,2026-06-15,Benzene,,,ug/L,5.0,,,below,False,False,max exceedance ratio per location",
+   "MW-3,MW-3-Q2,2026-06-15,Benzene,,U,ug/L,5.0,,,below,False,False,max exceedance ratio per location",
    "MW-3,MW-3-Q2,2026-06-15,Toluene,-1.5,,ug/L,1000.0,,-0.0015,below,False,True,max exceedance ratio per location"
   ],
   "stdout": [
@@ -762,7 +762,7 @@
    "MW-1,Toluene,100.0,,ug/L,2026-03-15,MW-1-Q1,1,2,1000.0,0.1,False,2026-03-15,2026-03-15",
    "MW-2,Benzene,3.25,,ug/L,2026-06-15,MW-2-Q2,1,2,5.0,0.65,False,2026-06-15,2026-06-15",
    "MW-2,Toluene,0.0,,ug/L,2026-06-15,MW-2-Q2,1,2,1000.0,0.0,False,2026-06-15,2026-06-15",
-   "MW-3,Benzene,,,ug/L,2026-06-15,MW-3-Q2,0,1,5.0,,False,,",
+   "MW-3,Benzene,,U,ug/L,2026-06-15,MW-3-Q2,0,1,5.0,,False,,",
    "MW-3,Toluene,-1.5,,ug/L,2026-06-15,MW-3-Q2,1,1,1000.0,-0.0015,False,2026-06-15,2026-06-15"
   ],
   "stdout": [
@@ -956,7 +956,7 @@
     ],
     [
      "MW-3",
-     "<0.5",
+     "ND",
      "-1.5",
      null,
      null

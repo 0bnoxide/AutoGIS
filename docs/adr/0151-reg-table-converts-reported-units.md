@@ -16,6 +16,17 @@ Owner, 2026-12-21: "Convert to ug/L."
 - `units.convert()` rounds its result to 12 significant digits, so 0.0049 mg/L is 4.9 ug/L and not 4.8999999999999995; otherwise a level equal to a result would be flagged as an exceedance. This applies to every caller of `convert()`, at a precision far below any lab's.
 - `load_flat_screening_levels(path, unit=...)` converts a nested entry's declared `units` to `unit`; an unknown or cross-dimension unit is a `ConfigError` (superseded in part by ADR-0153: a matrix wholly in another dimension is skipped, and a file left with no levels is a `ConfigError`). Flat `{Analyte: value}` files carry no units and are taken as `unit`. `generate-reg-tables` passes `unit=TABLE_UNIT`. Without `unit` the loader behaves as before.
 
+### Amendment for unparseable detects (#778, 2027-01-01)
+
+The owner approved refusing detects that are not valid numbers and preserving
+correctly qualified nondetects. This supersedes the text exception above for
+the regulatory table. A blank, `NA`, `1,000`, `1_000`, `>100`, or `<0.001`
+without an explicit nondetect qualifier must never pass unscreened. The result
+must be finite both before and after conversion, even without screening levels.
+Failure uses the blocking `reg_table_non_finite_result` error and stale-output
+handling from [ADR-0152](0152-reg-table-refusal-flags-stale-out.md).
+The table still displays `ND` for `U`, `UJ`, `ND`, and `BDL`.
+
 ## Consequences
 - Workbooks change only for inputs that had non-ug/L detects: their values now print in ug/L and can newly exceed.
 - Inputs with blank or unknown units on a detect, which used to pass, now refuse the table.
