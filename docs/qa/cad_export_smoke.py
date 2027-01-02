@@ -15,9 +15,11 @@ one output folder per scenario:
 * ``mismatch`` — CRS parameter EPSG:32100 differs from the layer CRS. The
   tool must fail with the CRS-mismatch diagnostic and leave its output
   folder empty (no CAD file, projection note or mapping report).
+* ``--drawings`` adds DWG and DXF readback for nine points, five lines and
+  a triangular polygon. It checks every XY vertex and mapped CAD style.
 
-Both scenarios also check that the source feature class gained no fields and
-that no staged ``autogis_cad_*`` dataset is left in the scratch GDB.
+All scenarios check for added source fields and leftover staged
+``autogis_cad_*`` datasets in the scratch GDB.
 
 Windows + ArcGIS Pro only; ordinary CI never runs it (the pytest suite only
 covers the reader and process protocol without arcpy). From the repo root:
@@ -186,7 +188,91 @@ def _scenario_mismatch(arcpy, run, tool, fc, mapping, out_dir):
               [f.name for f in arcpy.ListFields(fc)] == fields_before)
 
 
-def run_once(arcpy, tool, scratch_root: Path | None) -> bool:
+DRAWING_LAYERS = {
+    "Point": ("fixture_points", "AUTOGIS-FIX-PT", 1),
+    "Polyline": ("fixture_lines", "AUTOGIS-FIX-LN", 3),
+    "Polygon": ("fixture_polygon", "AUTOGIS-FIX-PG", 5),
+}
+
+
+def _drawing_features():
+    fixture = REPO / "tests" / "fixtures" / "civil3d_handoff"
+    features = {}
+    for kind, name, count in (("Point", "points", 9), ("Polyline", "lines", 5)):
+        data = json.loads((fixture / f"{name}.json").read_text(encoding="utf-8"))
+        if data["spatialReference"]["wkid"] != LAYER_EPSG or len(data["features"]) != count:
+            raise ValueError(f"Unexpected {name} fixture CRS or count")
+        features[kind] = [f["geometry"] for f in data["features"]]
+    features["Polygon"] = [{"rings": [[[1968500, 500000], [1968500, 500200],
+                                       [1968700, 500200], [1968500, 500000]]]}]
+    return features
+
+
+def _drawing_key(layer, color, linetype, geometry):
+    if "x" in geometry:
+        vertices = [(geometry["x"], geometry["y"])]
+    else:
+        vertices, = geometry.get("paths") or geometry["rings"]
+    # The source is 2D. ArcPy's CAD reader adds a zero Z.
+    return layer, color, linetype, tuple(tuple(v[:2]) for v in vertices)
+
+
+def _expected_rows(features):
+    return {
+        kind: Counter(_drawing_key(layer, color, "Continuous", geom)
+                      for geom in features[kind])
+        for kind, (_, layer, color) in DRAWING_LAYERS.items()
+    }
+
+
+def _matches_rows(kind, rows, expected):
+    # ArcPy can expose the same closed CAD boundary in both virtual classes.
+    return rows == expected[kind] or (
+        kind == "Polyline" and rows == expected[kind] + expected["Polygon"])
+
+
+def _drawings(arcpy, run, tool, root, gdb):
+    features = _drawing_features()
+    expected = _expected_rows(features)
+    sources, styles = {}, {}
+    for kind, (name, layer, color) in DRAWING_LAYERS.items():
+        source = root / f"{name}.json"
+        source.write_text(json.dumps({
+            "geometryType": "esriGeometry" + kind,
+            "spatialReference": {"wkid": LAYER_EPSG},
+            "fields": [{"name": "name", "type": "esriFieldTypeString", "length": 16}],
+            "features": [{"geometry": geom, "attributes": {"name": str(i)}}
+                         for i, geom in enumerate(features[kind])],
+        }), encoding="utf-8")
+        fc = str(gdb / name)
+        arcpy.conversion.JSONToFeatures(str(source), fc)
+        sources[fc] = [f.name for f in arcpy.ListFields(fc)]
+        styles[name] = {"cad_layer": layer, "color": color, "linetype": "Continuous"}
+    mapping = root / "drawings.json"
+    mapping.write_text(json.dumps(styles), encoding="utf-8")
+    for ext in ("dwg", "dxf"):
+        out = root / ext
+        out.mkdir()
+        drawing = out / f"shapes.{ext}"
+        ok, messages = _invoke(arcpy, tool, ";".join(sources), str(mapping),
+                               f"EPSG:{LAYER_EPSG}", ext.upper() + "_R2018",
+                               str(drawing), str(out))
+        run.check(f"{ext}: source fields unchanged", all(
+            [f.name for f in arcpy.ListFields(fc)] == fields for fc, fields in sources.items()))
+        run.check(f"{ext}: no staged scratch datasets", not _staged_residue(arcpy))
+        if not run.check(f"{ext}: drawing written", ok and drawing.is_file(),
+                         str(drawing) if ok else messages):
+            continue
+        for kind in DRAWING_LAYERS:
+            fields = ["Layer", "LyrColor", "LyrLnType", "SHAPE@JSON"]
+            with arcpy.da.SearchCursor(str(drawing / kind), fields) as cursor:
+                rows = Counter(_drawing_key(layer, color, line, json.loads(shape))
+                               for layer, color, line, shape in cursor)
+            run.check(f"{ext}: {kind} XY, layer, color and linetype",
+                      _matches_rows(kind, rows, expected), f"CAD rows read: {sum(rows.values())}")
+
+
+def run_once(arcpy, tool, scratch_root: Path | None, drawings=False) -> bool:
     root = Path(tempfile.mkdtemp(prefix="autogis-cad-smoke-", dir=scratch_root))
     print(f"Run folder: {root}")
     run = _Run()
@@ -221,6 +307,8 @@ def run_once(arcpy, tool, scratch_root: Path | None) -> bool:
             residue = _staged_residue(arcpy)
             run.check(f"{name}: no staged scratch datasets", not residue,
                       f"found {residue}" if residue else "")
+        if drawings:
+            _drawings(arcpy, run, tool, root, gdb)
     print(f"Run {'PASS' if run.passed else 'FAIL'}: {root}")
     return run.passed
 
@@ -320,7 +408,8 @@ def _check(args, isolate):
         isolate()
     try:
         tool = arcpy.ImportToolbox(str(TOOLBOX)).BuildCADExportPackage
-        passed = [run_once(arcpy, tool, args.scratch_root) for _ in range(args.runs)]
+        passed = [run_once(arcpy, tool, args.scratch_root, args.drawings)
+                  for _ in range(args.runs)]
     finally:
         arcpy.management.ClearWorkspaceCache()
     print(f"\n{sum(passed)}/{len(passed)} run(s) passed.")
@@ -331,6 +420,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--runs", type=int, default=1,
                     help="repeat in fresh temp folders (default 1)")
+    ap.add_argument("--drawings", action="store_true",
+                    help="also check DWG/DXF points, polylines, polygons and layer properties")
     ap.add_argument("--scratch-root", type=Path, default=None,
                     help="parent for run folders (default: system temp)")
     args = ap.parse_args(argv)

@@ -167,8 +167,15 @@ DXF back:
 Exit 0 means every check passed, 1 means a check failed, and 2 means ArcPy
 or the intended checkout was unavailable and nothing ran. Read
 `$LASTEXITCODE` after the command returns. A printed summary alone cannot
-confirm success. The harness does not replace the viewer, DWG, color,
-linetype or Output Coordinate System checks below.
+confirm success. Add `--drawings` for a separate
+DWG_R2018 and DXF_R2018 readback in each run. This uses the synthetic
+Civil 3D fixture's nine points and five polylines plus a triangle. ArcPy
+reads each drawing's Point, Polyline and Polygon classes and compares
+all XY vertices, mapped layer names, colors 1/3/5 and Continuous linetype.
+The closed triangle can appear in both Polyline and Polygon. Only that exact
+boundary may be repeated in Polyline. The original 9/5 handoff fixture is
+unchanged. The native viewer and Output Coordinate System checks below
+remain separate.
 
 The command runs both cases in one isolated child. On Windows with Pro
 3.6.1, native shutdown after `ExportCAD` can hang even after Python reports
