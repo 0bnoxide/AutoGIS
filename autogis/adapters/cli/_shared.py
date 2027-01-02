@@ -535,8 +535,12 @@ def _matches_parent(folder, pattern, parent):
 def _glob_selects(folder, pattern, history):
     """Match the filename even if the ledger has not been created yet."""
     spec = Path(pattern)
-    return any(dest.match(spec.name) and _matches_parent(folder, spec.parent, dest.parent)
-               for dest in (history, Path(_path_key(history))))
+    if any(dest.match(spec.name) and _matches_parent(folder, spec.parent, dest.parent)
+           for dest in (history, Path(_path_key(history)))):
+        return True
+    # A matching dangling link can point out of the scanned directory.
+    # Creating its target would make the importer include it on the next scan.
+    return any(_same_file(history, entry) for entry in folder.glob(pattern))
 
 
 def _directory_selects(history, command, params):

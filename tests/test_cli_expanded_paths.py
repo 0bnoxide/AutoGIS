@@ -521,15 +521,26 @@ def test_unrelated_batch_pattern_keeps_history(monkeypatch, pattern, ledger):
     assert b"list-tools" in data and b"run-recipe" in data
 
 
-def test_dangling_ledger_symlink_would_introduce_batch_input(monkeypatch):
+@pytest.mark.parametrize("ledger,link,pattern", [
+    ("src/book.csv", "book.csv", None),
+    ("audit.txt", "book.csv", None),
+    ("audit.txt", "book.csv", "b*.csv"),
+    ("audit.txt", "book.xlsx", None),
+])
+def test_dangling_ledger_symlink_would_introduce_batch_input(monkeypatch, ledger, link, pattern):
     Path("src").mkdir()
+    Path("src/existing.xlsx").touch()
     Path("p.yaml").write_bytes(b"{}")
+    target = Path("audit.txt").resolve()
     try:
-        Path("src/ledger.csv").symlink_to("../outside.txt")
+        (Path("src") / link).symlink_to(target)
     except OSError as exc:
         pytest.skip(f"symlinks unavailable: {exc}")
-    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "src/ledger.csv")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", ledger)
     result = _recipe(("list-tools", {}), ("batch-import-workbooks", {
-        "edd_dir": "src", "profile": "p.yaml", "site": "S", "output_dir": "out"}))
+        "edd_dir": "src", "profile": "p.yaml", "site": "S", "pattern": pattern, "output_dir": "out"}))
     assert "[step 1] halt" in result.output
-    assert not Path("outside.txt").exists()
+    assert not target.exists()
+    if pattern is None:
+        manifest = Path("out/batch_manifest.csv").read_bytes()
+        assert b"existing.xlsx" in manifest and link.encode() not in manifest
