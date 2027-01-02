@@ -70,6 +70,8 @@ class LabEDDProfile:
         """Opt in only with a dedicated, lab-certified result-sheet column (#244)."""
         if "qc_run_id" not in self.columns:
             return ""
+        from .equis_reader import EQUIS_READER_INPUTS
+
         name = self.columns["qc_run_id"]
         # No alternate headers, synthesized metadata, or repurposed data fields.
         mapped = {source for role, spec in self.columns.items() if role != "qc_run_id"
@@ -79,11 +81,12 @@ class LabEDDProfile:
                 and self.columns.get("dilution_factor") == "__equis_method_dilution_key"
                 and isinstance(name, str) and name and name == name.strip().casefold()
                 and not name.startswith(("__", "#"))
-                and name not in mapped and name not in self.source_aliases
-                and name not in self.source_aliases.values()
-                and name not in {"analysis_date", "analysis_time", "test_batch_id",
-                                 "lab_sample_id", "result_value", "qc_spike_recovery",
-                                 "dilution_factor", "test_type", "column_number", "basis"}):
+                and name not in mapped and name not in EQUIS_READER_INPUTS
+                and isinstance(self.source_aliases, dict)
+                and all(isinstance(k, str) and isinstance(v, str)
+                        for k, v in self.source_aliases.items())
+                and name not in self.source_aliases
+                and name not in self.source_aliases.values()):
             return name
         qa.add(SEV_ERROR, "equis_invalid_qc_run_id",
                "qc_run_id requires one dedicated, normalized EQuIS result column "

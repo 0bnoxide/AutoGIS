@@ -220,7 +220,13 @@ validation alone cannot establish it.
   inserts one record each time. Replaying either ID skips its existing key,
   even with a corrected recovery. The append operation never updates a value.
 - Missing, duplicate or invalid ID headers and unusable cells on QC rows
-  trigger `equis_invalid_qc_run_id`. A repeated full key still triggers
+  trigger `equis_invalid_qc_run_id`. This includes XLSX shared strings that
+  change during decoding. Opted-in exports must preserve the other key
+  inputs across revisions. Require unambiguous sample joins and a matching
+  analysis batch for every QC row when the profile declares that field.
+  Duplicate normalized headers, conflicting samples or analysis batches
+  and unmatched result samples block the file.
+  A repeated full key still triggers
   `edd_key_collision`, even for identical values. The TEXT(64) guard still
   rejects overlength keys. All three failures stop every result and sample
   append. Use `envmon import-edd` for these profiles. The analytical-only
