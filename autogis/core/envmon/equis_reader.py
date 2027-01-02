@@ -89,7 +89,7 @@ def read_equis_xls(path: Path, profile,
     loader = (_load_xlsx_sheets if path.suffix.casefold() == ".xlsx"
               else _load_xls_sheets)
     run_column = profile.qc_run_column(qa)
-    if "qc_run_id" in profile.columns and not run_column:
+    if run_column is None:
         return []
     timestamp_columns = _timestamp_columns(
         {_COL_ANALYSIS_DATE, _COL_ANALYSIS_TIME}, profile.source_aliases)
@@ -125,9 +125,14 @@ def _load_xls_sheets(path: Path, names: list[str],
         if sheet.nrows == 0:
             out[name] = []
             continue
-        headers = [_norm_header(_cell_text(c, wb.datemode))
-                   for c in sheet.row(0)]
+        first = sheet.row(0)
+        headers = [_norm_header(_cell_text(c, wb.datemode)) for c in first]
         if run_column and _ambiguous_headers(headers, name, qa):
+            return {}
+        run_index = headers.index(run_column) if run_column and run_column in headers else None
+        if run_index is not None and first[run_index].ctype != xlrd.XL_CELL_TEXT:
+            qa.add(SEV_ERROR, _INVALID_QC_RUN, "Expected a literal text run ID header.",
+                   source_sheet=name, source_row=1)
             return {}
         rows = []
         for r in range(1, sheet.nrows):
@@ -150,8 +155,7 @@ def _load_xls_sheets(path: Path, names: list[str],
             row = {h: _cell_text(c, wb.datemode)
                    for h, c in zip(headers, cells) if h}
             # Coercion can erase leading zeros or round a numeric lab ID.
-            if (run_column and run_column in row
-                    and cells[headers.index(run_column)].ctype != xlrd.XL_CELL_TEXT):
+            if run_index is not None and cells[run_index].ctype != xlrd.XL_CELL_TEXT:
                 row.pop(run_column)
             if timestamp_columns:
                 row["__equis_timestamp_issues"] = issues
@@ -181,19 +185,27 @@ def _load_xlsx_sheets(path: Path, names: list[str],
             identity_columns = {openpyxl.utils.get_column_letter(col)
                                 for col, h in enumerate(headers, start=1)
                                 if h in timestamp_columns or (run_column and h == run_column)}
-            raw = (_xlsx_timestamp_sources(path, {name: identity_columns})
+            raw = (_xlsx_timestamp_sources(path, {name: identity_columns},
+                                           include_header=bool(run_column))
                    if identity_columns else {})
-            proof = raw.get(name)
+            proof = raw.get(name) or {}
             shared = _shared_run_ids(path, proof) if run_column else {}
+            run_index = headers.index(run_column) if run_column and run_column in headers else None
+            if run_index is not None:
+                letter = openpyxl.utils.get_column_letter(run_index + 1)
+                if not _literal_run_text(first[run_index], proof.get(f"{letter}1"), shared):
+                    qa.add(SEV_ERROR, _INVALID_QC_RUN, "Expected a literal text run ID header.",
+                           source_sheet=name, source_row=1)
+                    return {}
             rows = []
             for r, values in enumerate(rows_iter, start=2):
                 issues = ({h: "Timestamp package source proof is unavailable"
                            for h in headers if h in timestamp_columns}
-                          if identity_columns and proof is None else {})
+                          if identity_columns and raw.get(name) is None else {})
                 for col, (h, v) in enumerate(zip(headers, values), start=1):
                     if h in timestamp_columns:
                         coordinate = f"{openpyxl.utils.get_column_letter(col)}{r}"
-                        source = (proof or {}).get(coordinate)
+                        source = proof.get(coordinate)
                         # data_only maps uncached formulas to None. Their
                         # nonblank source must not become a genuine blank key.
                         issue = ""
@@ -207,15 +219,9 @@ def _load_xlsx_sheets(path: Path, names: list[str],
                             issues[h] = issue
                 row = {h: _xlsx_cell_text(v)
                        for h, v in zip(headers, values) if h}
-                if run_column and run_column in row:
-                    index = headers.index(run_column)
-                    coord = f"{openpyxl.utils.get_column_letter(index + 1)}{r}"
-                    source = (proof or {}).get(coord)
-                    if (not isinstance(values[index], str)
-                            or not source or source[0] not in {"s", "inlineStr", "str"}
-                            or source[2] or (source[0] == "s" and
-                                             shared.get(source[1]) != values[index])):
-                        row.pop(run_column)
+                if run_index is not None and run_column in row and not _literal_run_text(
+                        values[run_index], proof.get(f"{letter}{r}"), shared):
+                    row.pop(run_column)
                 if timestamp_columns:
                     row["__equis_timestamp_issues"] = issues
                 row["__sheet_row"] = r
@@ -226,7 +232,13 @@ def _load_xlsx_sheets(path: Path, names: list[str],
         wb.close()
 
 
-def _shared_run_ids(path: Path, proof: dict | None) -> dict[str, str]:
+def _literal_run_text(value, source, shared) -> bool:
+    if not isinstance(value, str) or not source or source[2]:
+        return False
+    return source[0] == "inlineStr" or (source[0] == "s" and shared.get(source[1]) == value)
+
+
+def _shared_run_ids(path: Path, proof: dict) -> dict[str, str]:
     """Compare the original text because openpyxl strips x005F_ from shared strings."""
     import xml.etree.ElementTree as ET
     from zipfile import ZipFile
@@ -234,7 +246,7 @@ def _shared_run_ids(path: Path, proof: dict | None) -> dict[str, str]:
     from openpyxl.cell.text import Text
     from openpyxl.xml.constants import SHARED_STRINGS, SHEET_MAIN_NS
 
-    needed = {index for kind, index, _ in (proof or {}).values() if kind == "s"}
+    needed = {index for kind, index, _ in proof.values() if kind == "s"}
     if not needed:
         return {}
     with ZipFile(path) as archive:
@@ -254,7 +266,8 @@ def _shared_run_ids(path: Path, proof: dict | None) -> dict[str, str]:
         return strings
 
 
-def _xlsx_timestamp_sources(path: Path, columns: dict[str, set[str]]) -> dict:
+def _xlsx_timestamp_sources(path: Path, columns: dict[str, set[str]],
+                            *, include_header=False) -> dict:
     """Stream only identity-cell proof from the actual OPC worksheet parts."""
     import posixpath
     import xml.etree.ElementTree as ET
@@ -286,7 +299,7 @@ def _xlsx_timestamp_sources(path: Path, columns: dict[str, set[str]]) -> dict:
                     continue
                 member = (target.lstrip("/") if target.startswith("/") else
                           posixpath.normpath(posixpath.join(directory, target)))
-                out[name] = _stream_timestamp_cells(archive, member, columns[name])
+                out[name] = _stream_timestamp_cells(archive, member, columns[name], include_header)
     except (BadZipFile, KeyError, ET.ParseError, OSError, ValueError):
         return dict.fromkeys(columns)
     return out
@@ -315,7 +328,7 @@ def _xlsx_workbook_part(archive) -> str:
     return book_part
 
 
-def _stream_timestamp_cells(archive, member: str, columns: set[str]) -> dict | None:
+def _stream_timestamp_cells(archive, member: str, columns: set[str], include_header=False) -> dict | None:
     import xml.etree.ElementTree as ET
     from openpyxl.utils.cell import column_index_from_string, get_column_letter
     ns = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -345,7 +358,9 @@ def _stream_timestamp_cells(archive, member: str, columns: set[str]) -> dict | N
                     column_index = column_index_from_string(match[1])
                 column = get_column_letter(column_index)
                 coordinate = f"{column}{row_index}"
-                if column in columns and row_index > 1:
+                if column in columns and (include_header or row_index > 1):
+                    if include_header and coordinate in proof:
+                        return None
                     proof[coordinate] = (element.attrib.get("t", "n"),
                                          element.findtext("m:v", None, ns),
                                          element.find("m:f", ns) is not None)
@@ -458,6 +473,8 @@ def transform_equis_sheets(sample_rows: list[dict], result_rows: list[dict],
     """Join + synthesize; returns flat rows, QC rows tagged __equis_stream."""
     test_rows = test_rows or []
     run_column = profile.qc_run_column(qa)
+    if run_column is None:
+        return []
     if profile.source_aliases:
         for rows in (sample_rows, result_rows, batch_rows, test_rows):
             _apply_source_aliases(rows, profile.source_aliases)

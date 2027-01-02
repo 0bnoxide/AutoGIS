@@ -222,21 +222,45 @@ def test_malformed_aliases_block_at_profile_boundary(tmp_path, monkeypatch, prof
     assert not stored and batches[0][0] == "ERROR"
 
 
-@pytest.mark.parametrize("value,expected", [("A001", "PASS"), ("ABx005F_1", "ERROR")])
-def test_shared_string_cannot_silently_change_id(tmp_path, monkeypatch, profile, value, expected):
+@pytest.mark.parametrize("columns", [None, ["qc_run_id"], "qc_run_id"])
+def test_non_mapping_columns_block(tmp_path, monkeypatch, profile, columns):
+    profile.columns = columns
+    qa = QACollector()
+    validate_edd_profile(profile, qa)
+    assert qa.has_blocking()
+    stored, batches = _writer(monkeypatch)
+    _import(_export(tmp_path, "A17"), profile, QACollector())
+    assert not stored and batches[0][0] == "ERROR"
+
+
+@pytest.mark.parametrize("row,value,expected", [
+    (2, "A001", "PASS"), (2, "ABx005F_1", "ERROR"),
+    (1, "#Certified_Run_ID", "PASS"), (1, "certified_runx005F__id", "ERROR"),
+    (1, "formula", "ERROR"), (1, "numeric", "ERROR"),
+])
+def test_shared_string_cannot_silently_change_id(tmp_path, monkeypatch, profile, row, value, expected):
     import xml.etree.ElementTree as ET
     from zipfile import ZipFile
 
-    path = _export(tmp_path, value)
+    path = _export(tmp_path, "A001")
     with ZipFile(path) as archive:
         parts = {name: archive.read(name) for name in archive.namelist()}
     ns = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
     member = "xl/worksheets/sheet2.xml"
     sheet = ET.fromstring(parts[member])
-    cell = sheet.find(f"{ns}sheetData/{ns}row[@r='2']")[-1]
+    cell = sheet.find(f"{ns}sheetData/{ns}row[@r='{row}']")[-1]
     cell.remove(cell.find(ns + "is"))
-    cell.set("t", "s")
-    ET.SubElement(cell, ns + "v").text = "0"
+    if value == "formula":
+        cell.set("t", "str")
+        ET.SubElement(cell, ns + "f").text = '"other"'
+        ET.SubElement(cell, ns + "v").text = "#Certified_Run_ID"
+    elif value == "numeric":
+        profile.columns["qc_run_id"] = "25"
+        cell.set("t", "n")
+        ET.SubElement(cell, ns + "v").text = "25"
+    else:
+        cell.set("t", "s")
+        ET.SubElement(cell, ns + "v").text = "0"
     parts[member] = ET.tostring(sheet)
     table = ET.Element(ns + "sst")
     ET.SubElement(ET.SubElement(table, ns + "si"), ns + "t").text = value

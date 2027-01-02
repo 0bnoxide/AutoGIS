@@ -220,8 +220,9 @@ validation alone cannot establish it.
   inserts one record each time. Replaying either ID skips its existing key,
   even with a corrected recovery. The append operation never updates a value.
 - Missing, duplicate or invalid ID headers and unusable cells on QC rows
-  trigger `equis_invalid_qc_run_id`. This includes XLSX shared strings that
-  change during decoding. Opted-in exports must preserve the other key
+  trigger `equis_invalid_qc_run_id`. The ID header must itself be literal
+  text. Check both the header and each ID against XLSX shared strings to
+  catch lossy decoding. Opted-in exports must preserve the other key
   inputs across revisions. Require unambiguous sample joins and a matching
   analysis batch for every QC row when the profile declares that field.
   Duplicate normalized headers, conflicting samples or analysis batches

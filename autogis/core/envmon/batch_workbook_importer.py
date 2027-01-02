@@ -99,7 +99,7 @@ def run_batch_import(
         BatchImportResult with manifest, samples, and results.
     """
     from .edd_profile import LabEDDProfile
-    from .edd_importer import read_edd_file, normalize_edd_rows
+    from .edd_importer import EDD_IDENTITY_ERRORS, read_edd_file, normalize_edd_rows
 
     if qa is None:
         qa = QACollector()
@@ -142,9 +142,7 @@ def run_batch_import(
             raw_rows = read_edd_file(wb_path, profile, qa)
             # Structural reader failures reject this workbook before records
             # accumulate; earlier files and ordinary per-row QA do not gate it.
-            if any(r.severity == SEV_ERROR and r.category in {
-                    "equis_invalid_run_timestamp", "equis_test_key_collision",
-                    "equis_invalid_qc_run_id"}
+            if any(r.severity == SEV_ERROR and r.category in EDD_IDENTITY_ERRORS
                    for r in qa.records[qa_start:]):
                 raise ValueError("EQuIS run identity failed validation; see QA records")
             if "qc_run_id" in profile.columns and any(

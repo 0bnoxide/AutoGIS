@@ -66,8 +66,11 @@ class LabEDDProfile:
             path=path,
         )
 
-    def qc_run_column(self, qa: QACollector) -> str:
-        """Opt in only with a dedicated, lab-certified result-sheet column (#244)."""
+    def qc_run_column(self, qa: QACollector) -> str | None:
+        """Return a certified result header, "" for opt-out or None on invalid input."""
+        if not isinstance(self.columns, dict):
+            qa.add(SEV_ERROR, "edd_profile_bad_columns", "Profile columns must be a mapping.")
+            return None
         if "qc_run_id" not in self.columns:
             return ""
         from .equis_reader import EQUIS_READER_INPUTS
@@ -91,7 +94,7 @@ class LabEDDProfile:
         qa.add(SEV_ERROR, "equis_invalid_qc_run_id",
                "qc_run_id requires one dedicated, normalized EQuIS result column "
                "and the standard dilution key, without a test sheet.")
-        return ""
+        return None
 
     def resolve_column(self, row: dict, field: str) -> str | None:
         """Return the row value for a canonical field, or None if not found.
@@ -109,7 +112,8 @@ class LabEDDProfile:
 
 
 def validate_edd_profile(profile: LabEDDProfile, qa: QACollector) -> None:
-    profile.qc_run_column(qa)
+    if profile.qc_run_column(qa) is None:
+        return
     if profile.format not in _VALID_FORMATS:
         qa.add(SEV_ERROR, "edd_profile_bad_format",
                f"Unknown format '{profile.format}'; expected one of "
