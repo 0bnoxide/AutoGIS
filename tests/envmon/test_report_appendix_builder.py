@@ -188,10 +188,12 @@ def test_appendix_columns_are_calendar_days(tmp_path, reverse, options, dates, v
 @pytest.mark.parametrize("day,options,error", [
     ("", [], "SampleDate"), ("2/30/2025", [], "SampleDate"),
     ("9/1/2025", ["--event-dates", "2025-09-01,bad"], "--event-dates"),
+    ("9/1/2025", ["--event-dates", ""], "--event-dates"),
 ])
 def test_appendix_refuses_unreadable_dates(tmp_path, day, options, error):
     result, out = _appendix(tmp_path, [f"MW-1,A,{day},Benzene,2,,ug/L"], *options)
-    assert result.exit_code == 1 and error in result.output, result.output
+    assert result.exit_code == 1, result.output
+    assert error in result.output
     assert not out.exists()
 
 
@@ -203,6 +205,8 @@ def test_appendix_refuses_conflicting_primaries_before_writing(tmp_path, other):
     out.write_bytes(b"prior workbook")
     for order in (rows, rows[::-1]):
         result, _ = _appendix(tmp_path, order)
-        assert result.exit_code == 1 and "conflicting" in result.output, result.output
-        assert "MW-1" in result.output and "2025-10-01" in result.output
+        assert result.exit_code == 1, result.output
+        assert "conflicting" in result.output
+        assert "MW-1" in result.output
+        assert "2025-10-01" in result.output
         assert out.read_bytes() == b"prior workbook"
