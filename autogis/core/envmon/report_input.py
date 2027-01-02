@@ -18,6 +18,7 @@ Both helpers are arcpy-free and operate on plain dicts/strings.
 """
 from __future__ import annotations
 
+import math
 import re
 from datetime import date, datetime
 from typing import Dict, List, Optional, Sequence
@@ -154,6 +155,31 @@ def rows_in_unit(rows: Sequence[dict], unit: str,
                        location_id=loc, analyte_name=analyte,
                        recommended_action="Fix the unit or the value in the "
                                           "input and run again.")
+    return out
+
+
+def drop_non_finite_detects(rows: Sequence[dict], qa: QACollector,
+                            nd_qualifiers=ND_QUALIFIERS) -> List[dict]:
+    """*rows* without detects whose ResultValue is a textual nan/inf, each
+    left out with a blocking ``result_non_finite`` ERROR (#780): read as a
+    number-less value it would pass as a nondetect."""
+    out = []
+    for r in rows:
+        text = str(r.get("ResultValue") or "").strip()
+        detect = str(r.get("ResultQualifier") or "").strip().upper() not in nd_qualifiers
+        try:
+            bad = detect and not math.isfinite(float(text))
+        except (ValueError, OverflowError):
+            bad = False
+        if not bad:
+            out.append(r)
+            continue
+        loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
+        qa.add(SEV_ERROR, "result_non_finite",
+               f"{loc} {analyte} ({r.get('SampleID', '')}, {r.get('SampleDate', '')}): "
+               f"detected ResultValue {text!r} is not a finite number; left out",
+               location_id=loc, analyte_name=analyte,
+               recommended_action="Fix the result value in the input and run again.")
     return out
 
 
