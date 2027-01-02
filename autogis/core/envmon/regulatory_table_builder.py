@@ -13,7 +13,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import SCREEN_UNIT, row_in_unit, well_result_rows
+from .report_input import SCREEN_UNIT, require_unambiguous_sites, row_in_unit, well_result_rows
 from .result_parser import parse_excel_date
 from ..common.qa import QACollector, QARecord, SEV_ERROR, SEV_INFO, SEV_WARNING
 from ..common.tabular import InputError, optional_finite_float, parse_finite_float
@@ -241,6 +241,12 @@ def write_regulatory_workbook(
         by_well[r.get("LocationID", "")].append(r)
     checked: list = []  # (row, event label) pairs to check for conflicts
     refused = False
+    # Two sites can reuse a well name. They are not fractions of one well.
+    try:
+        require_unambiguous_sites(result_rows)
+    except ValueError as exc:
+        qa.add(SEV_ERROR, "reg_table_ambiguous_site", str(exc))
+        refused = True
     for loc, rows in by_well.items():
         raw = {r.get("SampleDate", "").strip() for r in rows}
         days = {_event_date(t) for t in raw}

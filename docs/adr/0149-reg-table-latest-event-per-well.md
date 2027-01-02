@@ -95,6 +95,8 @@ on that day cannot be filled from an older day for the same fraction or depth.
   and `DepthBottom_ft`, add the populated fields after Location and show one
   row for each observed combination per well. A single combination keeps
   the original layout. Count wells once and screen each displayed detect.
+  As in [ADR-0155](0155-report-selection-ties.md), refuse a LocationID
+  shared across sites. Those wells cannot be labeled as one location.
 - Trim fraction labels and standardize Total and Dissolved to uppercase.
   Compare depths as exact decimals in feet. Blank endpoints stay distinct
   from zero. Write labels exceeding Excel numeric precision as text.

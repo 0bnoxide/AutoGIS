@@ -222,6 +222,15 @@ def test_edd_nondetect_flags_reach_the_workbook(tmp_path):
         "ND", "ND", "ND", "7.0**"]
 
 
+def test_two_sites_cannot_appear_as_fractions_of_one_well(tmp_path):
+    rows = [dict(_row("MW-1", "12", "ug/L"), SiteID="A", ResultFraction="Total"),
+            dict(_row("MW-1", "3", "ug/L"), SiteID="B", ResultFraction="Dissolved")]
+    for batch in (rows, rows[::-1]):
+        res, _ = _build(batch, tmp_path)
+        assert res.workbook_path is None
+        assert [r.category for r in res.qa.records] == ["reg_table_ambiguous_site"]
+
+
 def test_detection_status_is_part_of_a_reading(tmp_path):
     detect = dict(_row("MW-1", "6", "ug/L"), IsDetected="1", IsNonDetect="0")
     nd = dict(detect, IsDetected="0", IsNonDetect="1")
