@@ -176,7 +176,7 @@ def test_workflow_dem_uses_default_format_and_dataset(monkeypatch):
     assert not Path("job").exists()
 
 
-def test_event_status_default_ledger_and_explicit_input(monkeypatch):
+def test_event_status_default_and_explicit_ledger_are_audited(monkeypatch):
     monkeypatch.delenv("AUTOGIS_RUN_HISTORY", raising=False)
     args = ["event-status", "--site-id", "S", "--event-id", "E", "--accept"]
     assert _run(*args).exit_code == 0
@@ -184,7 +184,8 @@ def test_event_status_default_ledger_and_explicit_input(monkeypatch):
     original = ledger.read_bytes()
     assert b"event-status" in original
     assert _run(*args, "--run-history", str(ledger)).exit_code == 0
-    assert ledger.read_bytes() == original
+    assert ledger.read_bytes().count(b"event-status") == 2
+    assert ledger.read_bytes().startswith(original)
 
 
 def test_history_skips_derived_sidecar_and_records_distinct_retry(monkeypatch):
@@ -344,3 +345,191 @@ def test_workflow_rejects_multiple_values_for_one_directory():
     with pytest.raises(ValueError, match="exactly one argument"):
         run_step(step, job_dir="job")
     assert not Path("job").exists()
+
+
+@pytest.fixture
+def no_history_write(monkeypatch):
+    # Prove the preflight itself worked, independently of the writer's header guard.
+    from autogis.core.common.run_history import RunHistory
+    monkeypatch.setattr(RunHistory, "write", lambda *args: pytest.fail("unsafe append attempted"))
+
+
+def test_history_remembers_replaced_dem_alias(monkeypatch, no_history_write):
+    monkeypatch.setattr(opentopo, "_default_http_get", lambda url: (200, {}, iter([b"new"])))
+    Path("dem.tif").write_bytes(b"old")
+    os.link("dem.tif", "history.csv")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "history.csv")
+    result = _run("download-dem", "--bbox", "0", "0", "1", "1", "--api-key", "synthetic",
+                  "--out", "dem", "--overwrite")
+    assert result.exit_code == 0, result.output
+    assert Path("dem.tif").read_bytes() == b"new"
+    assert Path("history.csv").read_bytes() == b"old"
+
+
+def test_history_remembers_removed_batch_output_alias(monkeypatch, no_history_write):
+    Path("list.csv").write_bytes(b"workbook_path,profile_path,site_id\nmissing.csv,p.yaml,S\n")
+    Path("out").mkdir()
+    Path("out/result_records.csv").write_bytes(b"prior")
+    os.link("out/result_records.csv", "history.csv")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "history.csv")
+    result = _run("batch-import-workbooks", "--manifest", "list.csv", "--output-dir", "out")
+    assert result.exit_code == 1 and "no_workbooks_imported" in result.output
+    assert not Path("out/result_records.csv").exists()
+    assert Path("history.csv").read_bytes() == b"prior"
+
+
+@pytest.mark.parametrize("target", ["points_pnezd.csv", "projection_note.txt", "points_pnezd.xml"])
+def test_civil3d_artifacts_are_neither_ledger_nor_report(monkeypatch, no_history_write, target):
+    Path("pts.csv").write_bytes(b"location_id,x,y,z\nA,0,0,1\nB,1,0,2\n")
+    args = ["export-civil3d", "--points", "pts.csv", "--crs", "EPSG:2256",
+            "--units", "foot", "--landxml", "--out-dir", "out"]
+    artifact = Path("out") / target
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(artifact))
+    assert _run(*args).exit_code == 0
+    assert b"export-civil3d" not in artifact.read_bytes()
+    before = _files()
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")
+    assert _run(*args, "--report", str(artifact)).exit_code == 1
+    assert _files() == before
+
+
+def _recipe(*steps):
+    import sys
+
+    data = [{"command": ["envmon", name], "values": values} for name, values in steps]
+    Path("recipe.json").write_text(json.dumps({"name": "R", "steps": data}), encoding="utf-8")
+    return _run("run-recipe", "recipe.json", "--job-root", "jobs", "--local-python", sys.executable)
+
+
+def test_recipe_readiness_sees_earlier_producer(monkeypatch):
+    monkeypatch.delenv("AUTOGIS_RUN_HISTORY", raising=False)
+    Path("pts.csv").write_bytes(b"location_id,x,y,z\nA,0,0,1\nB,1,0,2\n")
+    result = _recipe(("export-civil3d", {"points_csv": "pts.csv", "crs": "EPSG:2256",
+                                        "out_dir": "out"}),
+                     ("evaluate-readiness", {"run_history": "run_history.csv", "site_id": "S",
+                                             "required_tools": ["export-civil3d"]}))
+    assert result.exit_code == 0, result.output
+    records = Path("run_history.csv").read_bytes()
+    assert b"evaluate-readiness" in records and b"run-recipe" in records
+
+
+def test_recipe_manifest_rewritten_by_earlier_step(monkeypatch):
+    header = b"workbook_path,profile_path,site_id\n"
+    Path("list.csv").write_bytes(header + b"old.csv,p.yaml,S\n")
+    Path("new.csv").write_bytes(header + b"future.csv,p.yaml,S\n")
+    Path("future.csv").touch()
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "future.csv")
+    result = _recipe(("merge-event-results", {"result_paths": ["new.csv"], "out": "list.csv"}),
+                     ("batch-import-workbooks", {"manifest": "list.csv", "output_dir": "out"}))
+    assert result.exit_code == 1 and "profile_not_found" in result.output
+    assert b"future.csv" in Path("out/batch_manifest.csv").read_bytes()
+    assert Path("future.csv").read_bytes() == b""
+
+
+@pytest.mark.parametrize("pattern", [None, "*.csv", "h*.csv", "nested/*.csv", "**/*.csv"])
+def test_future_directory_selection_never_picks_up_ledger(monkeypatch, pattern):
+    Path("src").mkdir()
+    history = Path("src/nested/history.csv" if pattern == "nested/*.csv" else "src/history.csv")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(history))
+    if pattern == "*.csv":
+        Path("src/a.csv").write_bytes(b"SampleID\nA\n")
+        step = ("merge-event-results", {"results_dir": "src", "out": "merged.csv"})
+    else:
+        Path("src/a.xlsx").write_bytes(b"workbook")
+        Path("profile.yaml").write_bytes(b"{}")
+        step = ("batch-import-workbooks", {"edd_dir": "src", "profile": "profile.yaml",
+                                           "pattern": pattern, "site": "S", "output_dir": "out"})
+    result = _recipe(("list-tools", {}), step)
+    assert "[step 0] continue" in result.output
+    assert not history.exists()
+
+
+def test_dangling_previous_qa_alias_stops_before_launch():
+    Path("job").mkdir()
+    qa = Path("job/qa.csv")
+    try:
+        qa.symlink_to("merged.csv")
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    Path("src.csv").write_bytes(b"SampleID\nA\n")
+    step = Step(("envmon", "merge-event-results"),
+                {"result_paths": ["src.csv"], "out": "job/merged.csv"})
+    result = run_step(step, "job")
+    assert result.decision is Decision.HALT
+    assert qa.is_symlink()
+    assert not Path("job/merged.csv").exists()
+
+
+def test_gui_runner_protects_later_input_without_click_context(monkeypatch):
+    from autogis.adapters.workflow.runner import Workflow, WorkflowRunner
+
+    Path("input.csv").touch()
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "input.csv")
+    steps = (Step(("envmon", "list-tools")),
+             Step(("envmon", "merge-event-results"),
+                  {"result_paths": ["input.csv"], "out": "merged.csv"}))
+    runner = WorkflowRunner(Workflow("R", steps), "jobs")
+    assert runner.advance().decision is Decision.CONTINUE
+    assert Path("input.csv").read_bytes() == b""
+
+
+@pytest.mark.parametrize("ledger", ["out/run_history.csv", "other.csv"])
+def test_qualify_refusal_does_not_log_into_future_source(monkeypatch, ledger):
+    Path("out").mkdir()
+    src = Path("out/run_history.csv")
+    src.touch()
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", ledger)
+    result = _recipe(("qualify", {"out_dir": "out"}),
+                     ("merge-event-results", {"result_paths": [str(src)], "out": "merged.csv"}))
+    assert "[step 0] halt" in result.output
+    assert src.read_bytes() == b""
+
+
+def test_retry_with_new_alias_rechecks_history(monkeypatch, no_history_write):
+    def fake_get(url):
+        os.link("source.csv", "history.csv")
+        return 200, {}, iter([b"new"])
+
+    monkeypatch.setattr(opentopo, "_default_http_get", fake_get)
+    Path("source.csv").write_bytes(b"source")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "history.csv")
+    result = _run("download-dem", "--bbox", "0", "0", "1", "1", "--api-key", "synthetic",
+                  "--out", "dem", "--report", "source.csv")
+    assert result.exit_code == 0, result.output
+    assert Path("source.csv").samefile("history.csv")
+
+
+def test_explicit_ledger_does_not_exempt_other_inputs(monkeypatch):
+    Path("ledger.csv").touch()
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "ledger.csv")
+    result = _run("event-status", "--site-id", "S", "--event-id", "E", "--accept",
+                  "--run-history", "ledger.csv", "--workbook", "ledger.csv")
+    assert result.exit_code == 0, result.output
+    assert Path("ledger.csv").read_bytes() == b""
+
+
+@pytest.mark.parametrize("pattern", ["book*.csv", "books/**/*.csv"])
+@pytest.mark.parametrize("ledger", ["src/history.csv", "logs/history.csv"])
+def test_unrelated_batch_pattern_keeps_history(monkeypatch, pattern, ledger):
+    Path("src").mkdir()
+    Path("p.yaml").write_bytes(b"{}")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", ledger)
+    result = _recipe(("list-tools", {}), ("batch-import-workbooks", {
+        "edd_dir": "src", "profile": "p.yaml", "pattern": pattern, "site": "S", "output_dir": "out"}))
+    assert "[step 1] halt" in result.output
+    data = Path(ledger).read_bytes()
+    assert b"list-tools" in data and b"run-recipe" in data
+
+
+def test_dangling_ledger_symlink_would_introduce_batch_input(monkeypatch):
+    Path("src").mkdir()
+    Path("p.yaml").write_bytes(b"{}")
+    try:
+        Path("src/ledger.csv").symlink_to("../outside.txt")
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "src/ledger.csv")
+    result = _recipe(("list-tools", {}), ("batch-import-workbooks", {
+        "edd_dir": "src", "profile": "p.yaml", "site": "S", "output_dir": "out"}))
+    assert "[step 1] halt" in result.output
+    assert not Path("outside.txt").exists()

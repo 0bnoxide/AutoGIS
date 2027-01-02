@@ -12,7 +12,7 @@ from autogis.core.envmon.synthetic_workbook import MESSINESS
 from autogis.runtime.capabilities import RUNTIME_CLASSES, TOOL_REGISTRY
 from autogis.adapters.cli._shared import (
     _guard,
-    _history_destination,
+    _path_options,
     _read_records,
     _read_yaml,
     _render_qa,
@@ -163,7 +163,6 @@ def run_recipe_cmd(recipe, job_root, local_python, timeout,
     import subprocess
     import tempfile
 
-    from autogis.adapters.workflow.executor import recipe_paths
     from autogis.adapters.workflow.runner import RunState, WorkflowRunner
     from autogis.adapters.recipe_workflow import recipe_to_workflow
     from autogis.core.common.config import ConfigError
@@ -176,15 +175,11 @@ def run_recipe_cmd(recipe, job_root, local_python, timeout,
 
     root = (Path(job_root) if job_root
             else Path(tempfile.mkdtemp(prefix="autogis_recipe_")))
-    # An early step or the recipe itself could append to a later step's file.
     ctx = click.get_current_context()
-    try:
-        history = _history_destination(ctx, recipe_paths(workflow, root))
-    except (OSError, ValueError, RuntimeError, KeyError, TypeError):
-        history = None  # e.g. a manifest that an earlier step has yet to create
-    ctx.meta["autogis.skip_history"] = history is None
+    inputs = [path for _, path in _path_options(ctx.command, ctx.params)]
     runner = WorkflowRunner(workflow, root, local_python=local_python,
-                            timeout=timeout)
+                            timeout=timeout, history_inputs=inputs)
+    ctx.meta["autogis.skip_history"] = runner.skip_history
     click.echo(f"Running recipe '{workflow.name}' "
                f"({len(workflow.steps)} step(s)) under {root}")
 
@@ -525,7 +520,8 @@ def qualify_cmd(out_dir, self_test):
     """Qualify the installed ArcGIS Pro runtime and Python toolbox."""
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    os.environ["AUTOGIS_RUN_HISTORY"] = str(out_dir / "run_history.csv")
+    if os.environ.get("AUTOGIS_RUN_HISTORY", "").lower() != "off":
+        os.environ["AUTOGIS_RUN_HISTORY"] = str(out_dir / "run_history.csv")
     try:
         _guard("qualify")
     except click.ClickException as exc:

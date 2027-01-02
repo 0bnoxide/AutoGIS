@@ -511,31 +511,70 @@ def _same_file(a, b) -> bool:
 _FILE_TEXT_OPTIONS = frozenset({"boundary_fc", "sites", "events"})
 
 
-def _history_destination(ctx, extra_paths=()):
-    """Skip the best-effort append when it would modify a command file (#765)."""
+def _history_file():
     dest = os.environ.get("AUTOGIS_RUN_HISTORY", "")
-    if dest.lower() == "off" or ctx.meta.get("autogis.skip_history"):
+    if dest.lower() == "off":
         return None
-    history = Path(dest) if dest else Path.cwd() / "run_history.csv"
-    for what, path in _path_options(ctx.command, ctx.params):
-        # event-status deliberately reads and updates its audit ledger (ADR-0093).
-        if (ctx.command.name == "event-status" and what == "--run-history"
-                and ctx.get_parameter_source("run_history_path") is click.core.ParameterSource.DEFAULT):
-            continue
+    return Path(dest) if dest else Path.cwd() / "run_history.csv"
+
+
+def _matches_parent(folder, pattern, parent):
+    if not any(c in str(pattern) for c in "*?["):
+        return _same_file(parent, folder / pattern)
+    if parent.exists():
+        return any(_same_file(parent, p) for p in folder.glob(str(pattern)))
+    # The recorder creates missing parents. Conservatively include possible
+    # wildcard directories under the fixed prefix, even for recursive **.
+    for part in pattern.parts:
+        if any(c in part for c in "*?["):
+            break
+        folder /= part
+    return ".." in pattern.parts or Path(_path_key(parent)).is_relative_to(_path_key(folder))
+
+
+def _glob_selects(folder, pattern, history):
+    """Match the filename even if the ledger has not been created yet."""
+    spec = Path(pattern)
+    return any(dest.match(spec.name) and _matches_parent(folder, spec.parent, dest.parent)
+               for dest in (history, Path(_path_key(history))))
+
+
+def _directory_selects(history, command, params):
+    """Could creating a ledger add an input to a later directory scan?"""
+    if command.name == "merge-event-results" and params.get("results_dir"):
+        return _glob_selects(Path(params["results_dir"]), "*.csv", history)
+    if command.name == "batch-import-workbooks" and params.get("edd_dir"):
+        folder, pattern = Path(params["edd_dir"]), params.get("pattern")
+        # A later step can switch to or from the Excel fallback.
+        return _glob_selects(folder, pattern or "*.csv", history) or (
+            pattern is None and _glob_selects(folder, "*.xlsx", history))
+    return False
+
+
+def _history_destination(ctx):
+    """Skip the best-effort append when it would modify a command file (#765)."""
+    history = _history_file()
+    if history is None or ctx.meta.get("autogis.skip_history"):
+        return None
+    if _directory_selects(history, ctx.command, ctx.params):
+        return None
+    for _, path in _path_options(ctx.command, ctx.params, for_history=True):
         if _same_file(history, path):
             return None
     # Even a refusal before expansion (e.g. a guard failure) can reach _record.
     paths = ctx.meta.get("autogis.expanded_paths")
     if paths is None:
         paths = _expanded_paths(ctx.command, ctx.params)
-    if any(_same_file(history, p) for p in paths):
-        return None
-    return None if any(_same_file(history, p) for p in extra_paths) else history
+    return None if any(_same_file(history, p) for p in paths) else history
 
 
-def _path_options(command, params):
+def _path_options(command, params, *, for_history=False):
     """Paths declared by Click, including repeated options and file arguments."""
     for param in command.params:
+        # Ledger consumers (including readiness and event-status) must see the
+        # producer records. Other inputs and the report still protect this path.
+        if for_history and "--run-history" in param.opts:
+            continue
         value = params.get(param.name)
         for path in value if isinstance(value, (list, tuple)) else (value,):
             if not path:
@@ -554,6 +593,11 @@ def _check_expanded_report(report, paths=None):
         paths = _expanded_paths(ctx.command, ctx.params)
     files = tuple(paths)
     ctx.meta["autogis.expanded_paths"] = files
+    # Replacement or cleanup can break a hard link before the final check.
+    try:
+        ctx.meta["autogis.skip_history"] = _history_destination(ctx) is None
+    except (OSError, ValueError, RuntimeError):
+        ctx.meta["autogis.skip_history"] = True
     _check_report_writable(report, files)
 
 
@@ -608,6 +652,12 @@ def _expanded_paths(command, params):
         yield from _batch_files(rows, params["output_dir"])
     elif command.name == "download-dem":
         yield from _dem_files(params)
+    elif command.name == "export-civil3d":
+        out = Path(params["out_dir"])
+        yield out / "points_pnezd.csv"
+        yield out / "projection_note.txt"
+        if params.get("landxml"):
+            yield out / "points_pnezd.xml"
 
 
 def _report_collision(command, params, *, expand=False):

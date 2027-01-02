@@ -10,6 +10,7 @@ import click
 from autogis.adapters.param_types import CommaList
 from autogis.core.envmon.soil_interval_selector import IntervalTier
 from autogis.adapters.cli._shared import (
+    _check_expanded_report,
     _check_report_writable,
     _guard,
     _render_qa,
@@ -916,6 +917,7 @@ def export_civil3d_cmd(points_csv, crs, out_dir, start_number, landxml, units,
             raise click.UsageError(f"--units: {exc}") from None
 
     qa = QACollector()
+    _check_expanded_report(report)
     records = load_gwe_points_csv(Path(points_csv), qa=qa)
     pts = build_pnezd(records, crs=crs, start_number=start_number, qa=qa)
     out = Path(out_dir)
