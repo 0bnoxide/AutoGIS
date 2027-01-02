@@ -10,8 +10,8 @@ The approved standalone project is authoritative. Test synthetic observations at
 
 ## Release pair and scope
 
-AutoGIS `0.1.1rc1` application change `b2b8cace2e31c41ab1fe20e76e0f449506053caf`
-builds on `fd20ad66a28be13a42c274e448021e2708fadc4f`. The reviewed independent
+AutoGIS `0.1.1rc2` application change `625664b53e5814fce924ec18cee6acf2f3eccf4c`
+builds on `7bb6dda30d740a2652b02cdb7b3f484289b796a2`. The reviewed independent
 application revision `091040fa130387498d78d319f6e380999c2e49f8` and upstream
 `v0.9.1` (`d36620c5821530938ae565ee767412e5a48e593b`) differ only in documentation.
 The builder reads the tag's Git objects, preserving the standalone checkout.
@@ -59,8 +59,8 @@ The isolated targets above are synthetic test installations. Before using
 a persistent clone follow the paired upgrade and fresh-process verifier in
 [Pro installation](../pro-install.md#install-and-check-the-entry-point).
 Check archive hashes against trusted build records. To test replacement in a
-disposable environment, install the old AutoGIS 0.1.0 and the same companion.
-The new verifier must reject it. Upgrade with the exact reviewed pair and
+disposable environment, install the prior AutoGIS 0.1.1rc1 and the same companion.
+The current verifier must reject it. Upgrade with the exact reviewed pair and
 repeat verification in a fresh process before running the fixture comparison.
 
 The first Pro process checks the diagnostic parameter and unrelated tool
@@ -90,7 +90,7 @@ count explicitly. These are synthetic headless results.
 | BOUNDARY_SHAPE | PASS | `explicit_layouts` exercises both unequal-digit orders, exact .25 and .2500001 ft, and six named rows including a blank ID, both duplicate occurrences and NaN. Pinned `Review.test_precision` and `test_mask` verify near-limit display and conflicting validity signals. |
 | CONTRACT_REACHABILITY | PASS | `test_registry_and_redirect`, `test_toolbox_probes_all_registered_tools` and Pro `base` / `compare` exercise CLI discovery, coexistence with CompareDroneSurfaces, 31 native parameters with the engine, and actual execution returning a manifest. `test_assessment_history` checks GP counts through exceptions and partial results. Headerless rows treated as Header fail. |
 | IDENTITY_PROVENANCE | PASS | `test_builder_rejects_moved_tag_before_writing`, `test_identity_fails_closed`, `test_shadowed_package_is_rejected_before_import` and `test_first_engine_resolution` check moved tag, version, digest, cold sibling package shadowing, cached child specs and namespace paths. `test_installer_rejects_previous_app` checks stale bytes and wrong wheel hash. `Review.test_unit` rejects an explicit metre band presented as feet. |
-| SIDE_EFFECT_SAFETY | PASS | `test_history_cannot_overwrite_a_survey_on_failure`, `test_history_protects_components_before_execute` and `test_non_history_is_never_appended` cover direct paths, aliases, DBF, TFW, new companions, TIN and geodatabase paths, and the locked writer. `test_history_cannot_occupy_a_referenced_index` and `test_output_container_checked_without_history` cover absent and empty LASX and work or report folders at or inside source containers. `integration.safeguards` and `advanced` verify input hashes and schemas, disjoint coverage, exclusions and no ranking after partial failure. Rejected runs produce no assessment products. |
+| SIDE_EFFECT_SAFETY | PASS | `test_history_cannot_overwrite_a_survey_on_failure`, `test_history_protects_components_before_execute` and `test_non_history_is_never_appended` cover direct paths, aliases, DBF, TFW, new companions, TIN and geodatabase paths, and the locked writer. `test_extended_path_cannot_bypass_input_boundary` covers both directions of Windows extended paths. `test_history_cannot_occupy_a_referenced_index` and `test_output_container_checked_without_history` cover absent and empty LASX and work or report folders at or inside source containers. `integration.safeguards` and `advanced` verify input hashes and schemas, disjoint coverage, exclusions and no ranking after partial failure. Rejected runs produce no assessment products. |
 | ENVIRONMENT_SEAM | PASS | `smoke_wheel_install.py` runs outside the source in a clean ArcPy-free virtual environment. `smoke_surface_accuracy_pro.py` runs fresh Pro processes against isolated targets, checks package contents and exercises raster, linear TIN including hard erase, LAS, LAZ, LASD and report generation. The fresh verifier rejected the old application and checked both upgraded wheel payloads and receipts. |
 
 The acceptance fixture has A RMSE .25 ft on 2/2 passing and B RMSE
@@ -163,6 +163,19 @@ Common terrain failure lost warning counts. The new tests failed first.
   controls recorded two, five and zero warnings respectively. These counts
   cover explicit pipeline messages. They exclude diagnostics emitted
   internally by nested ArcGIS operations.
+
+## Windows path aliases
+
+After the main branch update, independent review reproduced an additional
+source-directory collision on Windows. An extended-length path can designate
+the same TIN as a normal path even though the resolved strings differ. On
+the previous build, an engine failure created a history CSV inside that TIN
+under either spelling. The current preflight also compares physical file
+identities of existing inputs against the destination and its ancestors,
+including the container of a virtual file geodatabase path. Missing history
+files still require a safe parent. A volume reporting an unusable file ID
+stops the assessment before writes. The Windows regression runs through the
+toolbox with the prefix on each side for work, report and history paths.
 
 ## Distribution boundary
 

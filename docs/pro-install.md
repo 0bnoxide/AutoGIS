@@ -115,7 +115,7 @@ Python from outside both repositories. Keep the approved absolute paths, digests
 and verifier from the reviewed checkout above. Check the interpreter before
 installing. These offline commands update only the two selected packages.
 
-The AutoGIS candidate `0.1.1rc1` supersedes both earlier `0.1.0` builds. Pip can
+The AutoGIS candidate `0.1.1rc2` supersedes `0.1.1rc1` and `0.1.0`. Pip can
 retain a different wheel with the same version even when given the correct
 file. If either installed version already matches but came from a different
 build, start with a clean authorized clone. Give future changed builds distinct
@@ -172,7 +172,10 @@ Raster and direct LAS/LAZ sampling use no Spatial Analyst checkout.
   a configurable projected spacing and support a common reference surface.
 * Choose existing scratch work and report folders outside all input datasets,
   including directory rasters and TINs. Avoid geodatabases and aliases into
-  those folders. Set `AUTOGIS_RUN_HISTORY` to a separate ordinary `.csv` file
+  those folders. The adapter checks filesystem IDs for existing paths and
+  their ancestors to catch alternate Windows names. If the volume supplies
+  no usable file IDs, choose storage with verifiable identities.
+  Set `AUTOGIS_RUN_HISTORY` to a separate ordinary `.csv` file
   in an existing folder or to `off`. The default is `run_history.csv` in the
   working directory. Both the supplied and resolved file must be CSV. This
   keeps reserved sidecars such as a referenced LAS file's future `.lasx` free
