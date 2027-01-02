@@ -373,13 +373,35 @@ def _map_http_error(qa: QACollector, status: int, dataset: DemDataset,
                f"failure, retry later")
 
 
+def raster_path(out_path, output_format, ds, box) -> Path:
+    """The actual destination, including the format suffix or automatic name."""
+    expected_ext = _FORMAT_EXT[output_format]
+    out = Path(out_path) if out_path else Path(derive_out_name(
+        ds, box, output_format))
+    if not out.suffix:
+        out = out.with_suffix(expected_ext)
+    elif out.suffix.lower() != expected_ext:
+        raise ValueError(
+            f"{output_format} output path must end in {expected_ext}; "
+            f"got {out.name!r}")
+    return out
+
+
+def staging_path(out_path: Path) -> Path:
+    return out_path.with_name(out_path.name + ".part")
+
+
+def sidecar_path(out_path: Path) -> Path:
+    return out_path.with_name(out_path.name + ".json")
+
+
 def _write_sidecar(out_path: Path, dataset: DemDataset,
                    bbox: tuple[float, float, float, float],
                    redacted_url: str) -> Path:
     """Provenance + citation sidecar (<out>.json). Written only after the
     downloaded raster has been renamed into place."""
     west, south, east, north = bbox
-    sidecar = out_path.with_name(out_path.name + ".json")
+    sidecar = sidecar_path(out_path)
     sidecar.write_text(json.dumps({
         "dataset": dataset.code,
         "endpoint": dataset.endpoint,
@@ -412,15 +434,7 @@ def download_dem(
     ds = get_dataset(dataset)
     box = resolve_bbox(bbox=bbox, aoi_path=aoi_path)
     key = resolve_api_key(api_key)
-    expected_ext = _FORMAT_EXT[output_format]
-    out = Path(out_path) if out_path else Path(derive_out_name(
-        ds, box, output_format))
-    if not out.suffix:
-        out = out.with_suffix(expected_ext)
-    elif out.suffix.lower() != expected_ext:
-        raise ValueError(
-            f"{output_format} output path must end in {expected_ext}; "
-            f"got {out.name!r}")
+    out = raster_path(out_path, output_format, ds, box)
     if out.exists() and not overwrite:
         raise FileExistsError(
             f"{out} already exists; pass --overwrite to replace it")
@@ -443,7 +457,7 @@ def download_dem(
 
     total = int(headers.get("Content-Length") or 0) or None
     out.parent.mkdir(parents=True, exist_ok=True)
-    part = out.with_name(out.name + ".part")
+    part = staging_path(out)
     written = 0
     try:
         with part.open("wb") as fh:

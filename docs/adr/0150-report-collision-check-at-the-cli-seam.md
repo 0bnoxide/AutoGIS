@@ -22,8 +22,14 @@ The existing per-command guards stay: they also check writability, inputs that a
 
 ## Consequences
 - Every current and future command with `--report` and a path option gets the check with no per-command list.
-- Files a command expands from a folder or manifest, and output names it derives (`download-dem` adds `.tif` and a `.json` sidecar), are not option values, so they are not compared (#766). A report written *inside* an `--out-dir` is likewise not compared with the files the command will create there; only commands with their own artifact guard (`export-wqx`, report packages) catch that.
+- The expanded-path checks below cover the listed commands. Other commands that write files inside an output folder still need their own artifact guard.
 - On a case-insensitive macOS volume, two case variants of a path that exists for neither are not caught (`normcase` leaves case alone on POSIX; file IDs need both files).
+
+## Expanded files and automatic history (#765, #766)
+
+The merge and boring-log commands check the CSVs in their input folders. Batch imports check the resolved workbook and profile paths in both input modes, plus the three files the importer writes or removes. The DEM downloader checks the actual raster path, its temporary download, its provenance sidecar and a shapefile's projection file. The CLI checks the file list before consuming it. The workflow executor checks the requested report before launching the child and checks a previous job report before removing it.
+
+The automatic recorder skips its best-effort append on success or refusal when the destination aliases a command file, including the QA path. It uses the same expanded files as the command when available. A refusal before expansion still checks those paths before recording. The event-status audit keeps its intentional default ledger update (ADR-0093) and protects explicit inputs. A recipe checks all step paths before launching the first child. If history could change one of those files or the check cannot establish safety (including nested recipes), the recipe and its children skip the append. This does not change the run-history format or locking.
 
 ## Alternatives considered
 - Add `_check_report_writable(report, inputs=[...])` to each of the 81 unguarded commands: 81 hand-kept input lists that drift as options change.

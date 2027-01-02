@@ -107,6 +107,49 @@ def _resolve_command(path: Sequence[str]) -> click.Command:
     return node
 
 
+def _step_value(param, value):
+    """Match build_argv and the child's paste-quote cleanup for file checks."""
+    from autogis.adapters.cli._shared import _strip_paste_quotes
+
+    if value is None:
+        if isinstance(param.type, click.Path) and isinstance(param.default, (str, Path)):
+            return param.default
+        return None
+    if getattr(param, "is_flag", False):
+        return value
+    if isinstance(value, (list, tuple)):
+        if param.multiple or param.nargs != 1:
+            return [_strip_paste_quotes(str(x)) for x in value]
+        if isinstance(param, click.Argument):
+            if len(value) != 1:
+                raise ValueError(f"{param.name} needs exactly one argument")
+            value = value[0]
+    return _strip_paste_quotes(str(value))
+
+
+def _step_values(step, leaf):
+    return {p.name: _step_value(p, step.values.get(p.name)) for p in leaf.params}
+
+
+def recipe_paths(workflow, root):
+    """Files a recipe's children use, including later steps' inputs."""
+    from autogis.adapters.cli._shared import _expanded_paths, _path_options
+
+    for index, step in enumerate(workflow.steps):
+        if step.command is None:
+            continue
+        leaf = _resolve_command(step.command)
+        if leaf.name == "run-recipe":
+            raise ValueError("Nested recipe paths cannot be preflighted")
+        values = _step_values(step, leaf)
+        if leaf.name == "event-status" and step.values.get("run_history_path") is None:
+            values.pop("run_history_path")  # intentional ledger update (ADR-0093)
+        yield root / f"step_{index:02d}" / "qa.csv"
+        for _, path in _path_options(leaf, values):
+            yield path
+        yield from _expanded_paths(leaf, values)
+
+
 def needs_arcpy_env(path: Sequence[str]) -> bool:
     """True when the tool is LOCAL (arcpy) per the capability registry.
 
@@ -377,14 +420,18 @@ def run_step(step: Step, job_dir: str | Path, *,
     # The child writes to the job-dir qa.csv, so it can't see the user's own
     # --report; check it here, before the copy-out could replace an input (#747).
     # Strip paste quotes as the child's parse_args will, or '"a.csv"' slips past.
-    from autogis.adapters.cli._shared import _report_collision, _strip_paste_quotes
-    values = {k: ([_strip_paste_quotes(x) for x in v] if isinstance(v, (list, tuple))
-                  else _strip_paste_quotes(v)) for k, v in step.values.items()}
-    if (error := _report_collision(_resolve_command(command), values)):
+    from autogis.adapters.cli._shared import _report_collision
+    leaf = _resolve_command(command)
+    values = _step_values(step, leaf)
+    if (error := _report_collision(leaf, values, expand=True)):
         return StepResult(Decision.HALT, error)
     job_dir = Path(job_dir)
-    job_dir.mkdir(parents=True, exist_ok=True)
     qa_csv = job_dir / "qa.csv"
+    if qa_csv.exists():  # a reused job directory may also hold a source file
+        error = _report_collision(leaf, dict(values, report=qa_csv), expand=True)
+        if error:
+            return StepResult(Decision.HALT, error)
+    job_dir.mkdir(parents=True, exist_ok=True)
     # A reused job_dir (retry-in-place) can leave a prior step's qa.csv on
     # disk. If the child dies before writing a fresh report (or never
     # declares --report at all), decide() would otherwise read the stale
@@ -397,10 +444,11 @@ def run_step(step: Step, job_dir: str | Path, *,
     # upgrade-schema's) raises UnicodeEncodeError -> spurious HALT.
     # PYTHONUNBUFFERED: a piped child block-buffers stdout, so without it no
     # line would reach on_line until the step ended.
-    returncode, stdout, stderr = _run_child(
-        argv, {**os.environ, "PYTHONIOENCODING": "utf-8",
-               "PYTHONUNBUFFERED": "1"},
-        timeout, on_line, on_process)
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None and ctx.meta.get("autogis.skip_history"):
+        env["AUTOGIS_RUN_HISTORY"] = "off"
+    returncode, stdout, stderr = _run_child(argv, env, timeout, on_line, on_process)
     result = decide(returncode, qa_csv,
                     pause_on_warning=step.pause_on_warning,
                     stdout=stdout, stderr=stderr)
