@@ -935,6 +935,9 @@ def _reject_harvest_input_overwrite(harvest_dir, *out_paths):
                 raise click.ClickException(
                     f"cannot verify output path {p}: {exc}") from exc
             checked_outputs.append(target)
+        else:
+            # A sibling probe can succeed beside a dangling or looping link (#760).
+            _check_report_writable(p)
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.exists():
