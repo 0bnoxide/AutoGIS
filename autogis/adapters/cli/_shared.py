@@ -459,6 +459,12 @@ def _stat_or_none(path, *, follow_symlinks=True):
         raise
 
 
+def _path_key(value):
+    path = os.path.normcase(os.path.realpath(value))
+    # Win32 strips trailing periods and spaces even for a yet-to-be-created file.
+    return path.rstrip(". ") if _IS_WINDOWS else path
+
+
 def _same_file(a, b) -> bool:
     """True if paths ``a`` and ``b`` name one file, existing or not.
 
@@ -473,8 +479,7 @@ def _same_file(a, b) -> bool:
     sa, sb = _stat_or_none(Path(a)), _stat_or_none(Path(b))
     if sa is not None and sb is not None and sa.st_ino and sb.st_ino:
         return os.path.samestat(sa, sb)
-    return (os.path.normcase(os.path.realpath(a))
-            == os.path.normcase(os.path.realpath(b)))
+    return _path_key(a) == _path_key(b)
 
 
 # Text options that take a file or something else (a layer name, a list), so
@@ -482,10 +487,10 @@ def _same_file(a, b) -> bool:
 _FILE_TEXT_OPTIONS = frozenset({"boundary_fc", "sites", "events"})
 
 
-def _history_destination(ctx):
+def _history_destination(ctx, extra_paths=()):
     """Skip the best-effort append when it would modify a command file (#765)."""
     dest = os.environ.get("AUTOGIS_RUN_HISTORY", "")
-    if dest.lower() == "off":
+    if dest.lower() == "off" or ctx.meta.get("autogis.skip_history"):
         return None
     history = Path(dest) if dest else Path.cwd() / "run_history.csv"
     for what, path in _path_options(ctx.command, ctx.params):
@@ -499,7 +504,9 @@ def _history_destination(ctx):
     paths = ctx.meta.get("autogis.expanded_paths")
     if paths is None:
         paths = _expanded_paths(ctx.command, ctx.params)
-    return None if any(_same_file(history, p) for p in paths) else history
+    if any(_same_file(history, p) for p in paths):
+        return None
+    return None if any(_same_file(history, p) for p in extra_paths) else history
 
 
 def _path_options(command, params):
@@ -548,10 +555,13 @@ def _dem_files(params):
     box = None
     if not out:
         bbox = params.get("bbox")
+        if isinstance(bbox, str):  # same whitespace spelling as build_argv (#406)
+            bbox = bbox.split()
         box = opentopo.resolve_bbox(tuple(map(float, bbox)) if bbox else None, aoi)
     raster = opentopo.raster_path(out, fmt, ds, box)
     yield raster
     yield opentopo.sidecar_path(raster)
+    yield opentopo.staging_path(raster)
 
 
 def _expanded_paths(command, params):

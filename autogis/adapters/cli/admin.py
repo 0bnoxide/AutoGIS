@@ -12,6 +12,7 @@ from autogis.core.envmon.synthetic_workbook import MESSINESS
 from autogis.runtime.capabilities import RUNTIME_CLASSES, TOOL_REGISTRY
 from autogis.adapters.cli._shared import (
     _guard,
+    _history_destination,
     _read_records,
     _read_yaml,
     _render_qa,
@@ -162,6 +163,7 @@ def run_recipe_cmd(recipe, job_root, local_python, timeout,
     import subprocess
     import tempfile
 
+    from autogis.adapters.workflow.executor import recipe_paths
     from autogis.adapters.workflow.runner import RunState, WorkflowRunner
     from autogis.adapters.recipe_workflow import recipe_to_workflow
     from autogis.core.common.config import ConfigError
@@ -174,6 +176,13 @@ def run_recipe_cmd(recipe, job_root, local_python, timeout,
 
     root = (Path(job_root) if job_root
             else Path(tempfile.mkdtemp(prefix="autogis_recipe_")))
+    # An early step or the recipe itself could append to a later step's file.
+    ctx = click.get_current_context()
+    try:
+        history = _history_destination(ctx, recipe_paths(workflow, root))
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+        history = None  # e.g. a manifest that an earlier step has yet to create
+    ctx.meta["autogis.skip_history"] = history is None
     runner = WorkflowRunner(workflow, root, local_python=local_python,
                             timeout=timeout)
     click.echo(f"Running recipe '{workflow.name}' "

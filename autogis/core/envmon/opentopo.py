@@ -387,6 +387,10 @@ def raster_path(out_path, output_format, ds, box) -> Path:
     return out
 
 
+def staging_path(out_path: Path) -> Path:
+    return out_path.with_name(out_path.name + ".part")
+
+
 def sidecar_path(out_path: Path) -> Path:
     return out_path.with_name(out_path.name + ".json")
 
@@ -453,7 +457,7 @@ def download_dem(
 
     total = int(headers.get("Content-Length") or 0) or None
     out.parent.mkdir(parents=True, exist_ok=True)
-    part = out.with_name(out.name + ".part")
+    part = staging_path(out)
     written = 0
     try:
         with part.open("wb") as fh:

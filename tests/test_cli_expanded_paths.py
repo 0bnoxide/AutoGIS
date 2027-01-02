@@ -1,4 +1,5 @@
 """Reports and automatic history must leave command files intact (#765, #766)."""
+import json
 import os
 from pathlib import Path
 
@@ -220,3 +221,68 @@ def test_history_protects_directory_input_even_on_early_refusal(monkeypatch):
                   "--out", "merged.csv", "--report", "merged.csv")
     assert result.exit_code == 1
     assert _files() == {Path("src/a.csv"): b"SampleID\nA\n"}
+
+
+@pytest.mark.parametrize("refusal", [False, True])
+def test_recipe_keeps_parent_and_other_steps_out_of_input(monkeypatch, refusal):
+    Path("src").mkdir()
+    src = Path("src/a.csv")
+    src.write_bytes(b"SampleID\nA\n")
+    values = {"results_dir": "src", "out": "merged.csv"}
+    if refusal:
+        values["report"] = str(src)
+    recipe = {"name": "R", "steps": [
+        {"command": ["envmon", "list-tools"]},
+        {"command": ["envmon", "merge-event-results"], "values": values},
+    ]}
+    Path("r.json").write_text(json.dumps(recipe), encoding="utf-8")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(src))
+    result = _run("run-recipe", "r.json", "--job-root", "jobs")
+    assert result.exit_code == int(refusal), result.output
+    assert src.read_bytes() == b"SampleID\nA\n"
+    assert Path("merged.csv").exists() is not refusal
+
+
+@pytest.mark.parametrize("directory", [0, False])
+def test_workflow_checks_directory_as_passed_to_child(directory):
+    Path(str(directory)).mkdir()
+    src = Path(str(directory)) / "a.csv"
+    src.write_bytes(b"SampleID\nA\n")
+    step = Step(("envmon", "merge-event-results"),
+                {"results_dir": directory, "out": "merged.csv", "report": str(src)})
+    result = run_step(step, job_dir="job")
+    assert result.decision is Decision.HALT
+    assert _files() == {src: b"SampleID\nA\n"}
+
+
+def test_workflow_accepts_whitespace_bbox_and_rejects_bad_dataset(monkeypatch):
+    from autogis.adapters.workflow import executor
+
+    calls = []
+
+    def child(argv, *args):
+        calls.append(argv)
+        return 0, "", ""
+
+    monkeypatch.setattr(executor, "_run_child", child)
+    values = {"bbox": "-105 39 -104 40", "report": "safe.csv"}
+    step = Step(("envmon", "download-dem"), values)
+    assert run_step(step, job_dir="job").decision is Decision.CONTINUE
+    invalid = Step(step.command, dict(values, dataset=123))
+    assert run_step(invalid, job_dir="job").decision is Decision.HALT
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("link", [True, pytest.param(False, marks=pytest.mark.skipif(
+    os.name != "nt", reason="Win32 trailing dot alias"))])
+def test_derived_alias_never_replaces_raster(monkeypatch, link):
+    report = "original.csv" if link else "terrain.tif."
+    if link:
+        Path(report).write_bytes(b"old data")
+        os.link(report, "terrain.tif.part")
+    before = _files()
+    monkeypatch.setattr(opentopo, "_default_http_get", lambda url: (200, {}, iter([b"raster"])))
+    result = _run("download-dem", "--bbox", "0", "0", "1", "1", "--api-key", "synthetic",
+                  "--out", "terrain", "--report", report)
+    assert result.exit_code == 1, result.output
+    assert _files() == before

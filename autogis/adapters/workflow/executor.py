@@ -107,6 +107,43 @@ def _resolve_command(path: Sequence[str]) -> click.Command:
     return node
 
 
+def _step_values(step, leaf):
+    """Use the strings passed through build_argv and Click's paste-quote cleanup."""
+    from autogis.adapters.cli._shared import _strip_paste_quotes
+
+    def clean(value):
+        return _strip_paste_quotes(str(value))
+
+    values = {}
+    for param in leaf.params:
+        name = param.name
+        value = step.values.get(name)
+        if value is None:
+            continue
+        if getattr(param, "is_flag", False):
+            values[name] = value
+        elif isinstance(value, (list, tuple)) and (param.multiple or param.nargs != 1):
+            values[name] = [clean(x) for x in value]
+        else:
+            values[name] = clean(value)
+    return values
+
+
+def recipe_paths(workflow, root):
+    """Files a recipe's children use, including later steps' inputs."""
+    from autogis.adapters.cli._shared import _expanded_paths, _path_options
+
+    for index, step in enumerate(workflow.steps):
+        if step.command is None:
+            continue
+        leaf = _resolve_command(step.command)
+        values = _step_values(step, leaf)
+        yield root / f"step_{index:02d}" / "qa.csv"
+        for _, path in _path_options(leaf, values):
+            yield path
+        yield from _expanded_paths(leaf, values)
+
+
 def needs_arcpy_env(path: Sequence[str]) -> bool:
     """True when the tool is LOCAL (arcpy) per the capability registry.
 
@@ -375,10 +412,9 @@ def run_step(step: Step, job_dir: str | Path, *,
     # The child writes to the job-dir qa.csv, so it can't see the user's own
     # --report; check it here, before the copy-out could replace an input (#747).
     # Strip paste quotes as the child's parse_args will, or '"a.csv"' slips past.
-    from autogis.adapters.cli._shared import _report_collision, _strip_paste_quotes
-    values = {k: ([_strip_paste_quotes(x) for x in v] if isinstance(v, (list, tuple))
-                  else _strip_paste_quotes(v)) for k, v in step.values.items()}
+    from autogis.adapters.cli._shared import _report_collision
     leaf = _resolve_command(command)
+    values = _step_values(step, leaf)
     if (error := _report_collision(leaf, values, expand=True)):
         return StepResult(Decision.HALT, error)
     job_dir = Path(job_dir)
@@ -400,10 +436,11 @@ def run_step(step: Step, job_dir: str | Path, *,
     # upgrade-schema's) raises UnicodeEncodeError -> spurious HALT.
     # PYTHONUNBUFFERED: a piped child block-buffers stdout, so without it no
     # line would reach on_line until the step ended.
-    returncode, stdout, stderr = _run_child(
-        argv, {**os.environ, "PYTHONIOENCODING": "utf-8",
-               "PYTHONUNBUFFERED": "1"},
-        timeout, on_line, on_process)
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1"}
+    ctx = click.get_current_context(silent=True)
+    if ctx is not None and ctx.meta.get("autogis.skip_history"):
+        env["AUTOGIS_RUN_HISTORY"] = "off"
+    returncode, stdout, stderr = _run_child(argv, env, timeout, on_line, on_process)
     result = decide(returncode, qa_csv,
                     pause_on_warning=step.pause_on_warning,
                     stdout=stdout, stderr=stderr)
