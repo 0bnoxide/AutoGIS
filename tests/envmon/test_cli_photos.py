@@ -238,6 +238,25 @@ def test_photos_commands_reject_duplicate_output_paths(
     assert not out.exists()
 
 
+def test_photos_points_accepts_distinct_casefold_twins(tmp_path):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(b"[]")
+    csv, geo = tmp_path / "Strasse.txt", tmp_path / "Straße.txt"
+    csv.write_bytes(b"previous CSV")
+    geo.write_bytes(b"previous GeoJSON")
+    if csv.samefile(geo):
+        pytest.skip("filesystem treats the two names as aliases")
+
+    res = CliRunner().invoke(cli, [
+        "envmon", "photos", "points", "--harvest-dir", str(tmp_path),
+        "--out-csv", str(csv), "--out-geojson", str(geo)])
+
+    assert res.exit_code == 0, res.output
+    assert csv.read_bytes().startswith(b"photo_path,")
+    assert json.loads(geo.read_bytes()) == {"type": "FeatureCollection", "features": []}
+    assert manifest.read_bytes() == b"[]"
+
+
 def test_photos_points_rejects_hard_linked_outputs(
         tmp_path, make_photo_jpeg):
     h = _harvest(tmp_path, make_photo_jpeg)
