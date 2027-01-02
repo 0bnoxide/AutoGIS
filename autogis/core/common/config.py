@@ -449,6 +449,8 @@ def _other_dimension_matrix(analytes: dict, unit: str, path, matrix) -> bool:
         if value is None:
             continue
         try:
+            if isinstance(value, bool):  # float(True) == 1.0 (#781)
+                raise ValueError
             float(value)  # a skipped matrix still gets its typos reported
         except (TypeError, ValueError) as exc:
             raise ConfigError(
@@ -514,6 +516,8 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
             if v is None:
                 continue
             try:
+                if isinstance(v, bool):  # float(True) == 1.0 (#781)
+                    raise ValueError
                 out[str(k)] = float(v)
             except (TypeError, ValueError) as exc:
                 raise ConfigError(
@@ -535,6 +539,8 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
             if value is None:
                 continue
             try:
+                if isinstance(value, bool):  # float(True) == 1.0 (#781)
+                    raise ValueError
                 value = float(value)
             except (TypeError, ValueError) as exc:
                 raise ConfigError(

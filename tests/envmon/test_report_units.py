@@ -423,11 +423,12 @@ def test_trend_cli_mixed_levels_refused_for_a_soil_series(tmp_path):
     assert r.exit_code != 0 and "mg/kg" in r.output
 
 
-def test_skipped_matrix_still_reports_a_bad_value(tmp_path):
+@pytest.mark.parametrize("bad", ["abc", "true"])  # true: #781
+def test_skipped_matrix_still_reports_a_bad_value(tmp_path, bad):
     from autogis.core.common.config import ConfigError, load_flat_screening_levels
     p = tmp_path / "sl.yaml"
     p.write_text("GW:\n  Benzene:\n    value: 5\n    units: ug/L\n"
-                 "SOIL:\n  Benzene:\n    value: abc\n    units: mg/kg\n")
+                 f"SOIL:\n  Benzene:\n    value: {bad}\n    units: mg/kg\n")
     with pytest.raises(ConfigError, match="not a number"):
         load_flat_screening_levels(p, unit="ug/L")
 

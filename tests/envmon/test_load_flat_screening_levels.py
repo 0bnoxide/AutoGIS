@@ -163,3 +163,15 @@ def test_nonfinite_level_names_analyte(tmp_path, body):
     p.write_text(body, encoding="utf-8")
     with pytest.raises(ConfigError, match="Benzene.*finite"):
         load_flat_screening_levels(p)
+
+
+@pytest.mark.parametrize("body", [
+    "Benzene: true", "Benzene: yes", "GW: {Benzene: false}",
+    "screening_levels: {GW: {Benzene: {value: true}}}",
+])
+def test_boolean_level_is_not_a_number(tmp_path, body):
+    """#781: float(True) is 1.0, so a YAML boolean became a level of 1."""
+    p = tmp_path / "levels.yaml"
+    p.write_text(body, encoding="utf-8")
+    with pytest.raises(ConfigError, match="Benzene.*not a number"):
+        load_flat_screening_levels(p)

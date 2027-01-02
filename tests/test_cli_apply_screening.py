@@ -160,7 +160,9 @@ def test_nonfinite_screening_rejected_before_apply(tmp_path, body):
     assert out.read_bytes() == b"prior"
 
 
-@pytest.mark.parametrize("body", ["Benzene: .nan", "Benzene: {GW: {level: .inf}}"])
+@pytest.mark.parametrize("body", ["Benzene: .nan", "Benzene: {GW: {level: .inf}}",
+                                  "Benzene: true",
+                                  "screening_levels: {GW: {Benzene: {value: yes}}}"])
 def test_nonfinite_report_level_preserves_existing_output(tmp_path, body):
     src = Path(__file__).parent / "fixtures" / "report_golden" / "results.csv"
     levels, out = tmp_path / "sl.yaml", tmp_path / "out.csv"
@@ -170,5 +172,6 @@ def test_nonfinite_report_level_preserves_existing_output(tmp_path, body):
         "envmon", "build-max-result-dataset", "--results", str(src),
         "--screening-levels", str(levels), "--out", str(out)])
     assert result.exit_code == 1, result.output
-    assert "Benzene" in result.output and "finite" in result.output
+    assert "Benzene" in result.output
+    assert "finite" in result.output or "not a number" in result.output  # #781
     assert out.read_bytes() == b"prior"
