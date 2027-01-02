@@ -1,6 +1,6 @@
 # ADR-0155: Choose report results independently of input order
 
-**Status:** Proposed
+**Status:** Accepted
 
 **Date:** 2027-01-01
 
@@ -10,9 +10,13 @@ Reversing two primary rows could change a reported exceedance, the date
 of a maximum, or the sample ID attached to a nondetect (#755).
 The owner chose a calendar day per well and refusal on conflicting
 readings for the regulatory table (#710, ADR-0149). Issue #755 asks for
-the same refusal when a tie remains. Applying that rule here and using
-the latest occurrence of a repeated maximum are proposals. The owner
-has not separately approved the repeated-maximum rule.
+the same refusal when a tie remains.
+
+On 2027-01-01 (local date), the owner approved both policies for PR #793.
+Latest and date-range exceedance reports use each well's latest sampling
+day and leave older-only analytes absent. When a maximum occurs on
+several dates, report its most recent occurrence and reject unresolved
+conflicts among tied candidates.
 
 ## Decision
 
