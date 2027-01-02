@@ -159,7 +159,7 @@ def apply_screening_cmd(results_csv, screening_path, output, site_id, event_id,
     from autogis.core.common.qa import QACollector
     from autogis.core.common.records_csv import write_records_csv
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
-    from autogis.core.common.config import ConfigError, load_screening_levels
+    from autogis.core.common.config import ConfigError, load_raw_screening_levels
     from autogis.core.envmon.apply_screening import (
         ScreenedResultRecord, apply_screening_levels, from_canonical, is_canonical)
 
@@ -168,7 +168,7 @@ def apply_screening_cmd(results_csv, screening_path, output, site_id, event_id,
     screening = _read_yaml(screening_path)
     if is_canonical(screening):
         try:  # the shipped/canonical file shape, wrapped or not (#646)
-            screening = from_canonical(load_screening_levels(Path(screening_path)))
+            screening = from_canonical(load_raw_screening_levels(Path(screening_path)))
         except ConfigError as exc:
             raise click.ClickException(str(exc))
     updated = apply_screening_levels(results, screening, qa=qa)
