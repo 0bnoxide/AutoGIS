@@ -3,7 +3,9 @@ level path (autogis/core/envmon/table_normalizer.py), using the in-memory
 reader so no workbook file is needed.
 """
 
-from autogis.core.common.config import SheetProfile
+import pytest
+
+from autogis.core.common.config import ConfigError, SheetProfile
 from autogis.core.common.qa import QACollector
 from autogis.core.envmon.table_normalizer import normalize_matrix_table
 
@@ -18,6 +20,16 @@ def _sheet():
         "analyte_header_row": 1, "units_row": 2,
         "id_column": "A", "analyte_columns": {"from": "B", "to": "B"},
     })
+
+
+@pytest.mark.parametrize("value", [False, float("nan")])
+def test_invalid_screening_in_direct_normalizer_input(value):
+    reader = InMemoryWorkbookReader({("S", 1, 2): "Benzene", ("S", 3, 1): "MW-1"})
+    with pytest.raises(ConfigError, match="GW.*Benzene.*number"):
+        normalize_matrix_table(
+            reader, _sheet(), matrix="GW", analytical_group="TEST",
+            site_id="TEST", batch_id=BATCH, analyte_dictionary={"Benzene": {}},
+            screening_levels={"GW": {"Benzene": {"value": value}}}, qa=QACollector())
 
 
 def test_config_screening_level_unit_is_carried_through():

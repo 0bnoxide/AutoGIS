@@ -25,6 +25,8 @@ from typing import Any, Dict, List, Optional
 
 from openpyxl.utils import column_index_from_string
 
+from .tabular import InputError, parse_finite_float
+
 
 class ConfigError(Exception):
     """Blocking configuration problem (missing file/keys, bad column refs)."""
@@ -389,8 +391,8 @@ def load_analyte_dictionary(path: Path) -> dict:
     return analytes
 
 
-def load_screening_levels(path: Path) -> dict:
-    """Returns {matrix: {canonical_analyte: {value, units, source}}}."""
+def load_raw_screening_levels(path: Path) -> dict:
+    """Unwrap levels for callers with their own validation and diagnostics."""
     data = load_config(path)
     levels = data.get("screening_levels", data)
     if levels is None:  # a blank `screening_levels:` means no levels
@@ -400,9 +402,42 @@ def load_screening_levels(path: Path) -> dict:
     return levels
 
 
+def _screening_entry(entry, matrix, analyte, path=None):
+    if entry is None:
+        return None
+    prefix = f"{path}: " if path is not None else ""
+    if not isinstance(entry, dict):
+        raise ConfigError(f"{prefix}screening_levels.{matrix}.{analyte} must be a mapping")
+    value = entry.get("value")
+    if value is None:
+        return entry  # no established threshold
+    try:
+        number = parse_finite_float(value)
+    except InputError as exc:
+        raise ConfigError(
+            f"{prefix}screening level for {matrix!r}/{analyte!r}: {exc}") from exc
+    return {**entry, "value": number} if isinstance(value, str) else entry
+
+
+def load_screening_levels(path: Path) -> dict:
+    """Validate all canonical thresholds before an import opens a GDB batch."""
+    levels = load_raw_screening_levels(path)
+    for matrix, entries in levels.items():
+        if entries is None or str(matrix).startswith("_"):
+            continue
+        if not isinstance(entries, dict):
+            raise ConfigError(f"{path}: screening_levels.{matrix} must be a mapping")
+        for analyte, entry in entries.items():
+            if not str(analyte).startswith("_"):
+                entries[analyte] = _screening_entry(entry, matrix, analyte, path)
+    return levels
+
+
 def screening_for(screening_levels: dict, matrix: str,
                   canonical: str) -> Optional[dict]:
-    return (screening_levels.get(matrix, {}) or {}).get(canonical)
+    # Normalizers can also receive a dictionary directly, without a file load.
+    entry = (screening_levels.get(matrix, {}) or {}).get(canonical)
+    return _screening_entry(entry, matrix, canonical)
 
 
 def validate_screening_numbers(levels: dict, *, path=None) -> None:
@@ -492,7 +527,7 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
     otherwise matches, raises ``ConfigError`` (ADR-0153). Flat values carry no units and are taken as ``unit``
     (#757).
     """
-    raw = load_screening_levels(path)
+    raw = load_raw_screening_levels(path)
     validate_screening_numbers(raw, path=path)
     if not raw:
         return {}

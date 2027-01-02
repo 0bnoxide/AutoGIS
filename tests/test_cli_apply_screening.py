@@ -121,6 +121,23 @@ def test_shipped_canonical_screening_file_flags_exceedance(tmp_path):
     assert row["ScreeningLevelSource"].startswith("Montana DEQ")
 
 
+def test_boolean_canonical_level_keeps_warning_and_prior_result(tmp_path):
+    """#650: apply-screening diagnoses the matched entry without blocking the run."""
+    src, levels, out = tmp_path / "in.csv", tmp_path / "sl.yaml", tmp_path / "out.csv"
+    _write_csv(src, [_result_row(exceed="0")])
+    levels.write_text("screening_levels: {GW: {Benzene: {value: yes, units: ug/L}}}",
+                      encoding="utf-8")
+    r = CliRunner().invoke(autogis, [
+        "envmon", "apply-screening", "--results-csv", str(src),
+        "--screening", str(levels), "--output", str(out)])
+    assert r.exit_code == 0, r.output
+    assert "[WARNING] invalid_screening_entry" in r.output
+    with out.open(encoding="utf-8") as fh:
+        row = next(csv.DictReader(fh))
+    assert row["ExceedsScreeningLevel"] == "0"
+    assert row["ScreeningLevel"] == ""
+
+
 def test_unwrapped_canonical_screening_file_flags_exceedance(tmp_path):
     """#648 review: a canonical file without the screening_levels: wrapper screened nothing."""
     results = tmp_path / "r.csv"

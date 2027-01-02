@@ -138,6 +138,41 @@ class TestBatchImportWorkbooks:
         assert len(rows) == 1
         assert rows[0]["Status"] == "OK"
 
+    @pytest.mark.parametrize("value", [
+        "true", "false", "yes", "'yes'", ".nan", ".inf", "'-Inf'", "'1e999'",
+    ])
+    def test_bad_screening_level_stops_both_imports(self, tmp_path, monkeypatch, value):
+        """#788: reject bad thresholds before opening a GDB batch or replacing CSVs."""
+        from autogis.adapters.cli import intake
+        from autogis.core.envmon import edd_importer
+
+        profile, edd, levels = tmp_path / "p.yaml", tmp_path / "lab.csv", tmp_path / "sl.yaml"
+        self._make_edd_profile(profile)
+        self._make_edd_csv(edd)
+        levels.write_text("screening_levels:\n  GW:\n"
+                          f"    Benzene: {{value: {value}, units: ug/L}}\n", encoding="utf-8")
+        out = tmp_path / "out"
+        out.mkdir()
+        prior = out / "result_records.csv"
+        prior.write_bytes(b"prior")
+        common = ["--screening", str(levels), "--site", "TEST"]
+        monkeypatch.setattr(intake, "_guard", lambda name: None)
+        monkeypatch.setattr(edd_importer, "run_edd_import",
+                            lambda **kw: pytest.fail("reached GDB import"))
+        for args in (["batch-import-workbooks", "--edd-dir", str(tmp_path),
+                      "--profile", str(profile), "--output-dir", str(out)],
+                     ["import-edd", "--edd", str(edd), "--profile-path", str(profile),
+                      "--gdb", str(tmp_path / "unused.gdb")]):
+            r = _run("envmon", *args, *common)
+            assert r.exit_code == 1, r.output
+            assert r.output.startswith("Error:")
+            assert str(levels) in r.output
+            assert "GW" in r.output
+            assert "Benzene" in r.output
+            assert "not a number" in r.output or "not a finite number" in r.output
+            assert list(out.iterdir()) == [prior]
+            assert prior.read_bytes() == b"prior"
+
     def test_missing_workbook_marked_skip(self, tmp_path):
         prof_path = tmp_path / "profile.yaml"
         self._make_edd_profile(prof_path)
