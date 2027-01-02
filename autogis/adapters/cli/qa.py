@@ -3,7 +3,6 @@
 """
 
 import json
-import os
 import uuid
 from datetime import datetime as _dt
 from pathlib import Path
@@ -14,6 +13,7 @@ from autogis.adapters.param_types import IsoDate, SuggestedChoice, XorOption
 from autogis.runtime.capabilities import TOOL_REGISTRY
 from autogis.adapters.cli._shared import (
     _guard,
+    _history_destination,
     _load_json_option,
     _read_csv_rows,
     _read_records,
@@ -255,12 +255,12 @@ def _self_log_event_status(site_id, event_id, *, status, outputs, message):
     stays independent of the --run-history read target.
     """
     try:
-        dest = os.environ.get("AUTOGIS_RUN_HISTORY", "")
-        if dest.lower() == "off":
+        history = _history_destination(click.get_current_context())
+        if history is None:
             return
         from autogis.core.common.run_history import RunHistory, RunRecord
         now = _dt.now()
-        RunHistory(Path(dest) if dest else Path.cwd() / "run_history.csv").write(
+        RunHistory(history).write(
             RunRecord(
                 run_id=str(uuid.uuid4()), tool_name="event-status",
                 site_id=site_id, event_id=event_id, started_at=now,

@@ -290,9 +290,6 @@ class RecordingCommand(click.Command):
 
     def _record(self, ctx, started, exc):
         try:
-            dest = os.environ.get("AUTOGIS_RUN_HISTORY", "")
-            if dest.lower() == "off":
-                return
             tool_name = _record_tool_name(ctx) or ctx.info_name or self.name or ""
             if tool_name in _SELF_LOGGING_COMMANDS:
                 return
@@ -302,10 +299,13 @@ class RecordingCommand(click.Command):
             if (isinstance(exc, SystemExit)
                     and exc.code in _SEMANTIC_EXIT_CODES.get(tool_name, ())):
                 status = "success"
+            history = _history_destination(ctx)
+            if history is None:
+                return
             from autogis.core.common.run_history import RunHistory, RunRecord
 
             counts = ctx.meta.get(_QA_COUNTS_META_KEY, {})
-            RunHistory(Path(dest) if dest else Path.cwd() / "run_history.csv").write(
+            RunHistory(history).write(
                 RunRecord(
                     run_id=str(uuid.uuid4()),
                     tool_name=tool_name,
@@ -482,7 +482,101 @@ def _same_file(a, b) -> bool:
 _FILE_TEXT_OPTIONS = frozenset({"boundary_fc", "sites", "events"})
 
 
-def _report_collision(command, params):
+def _history_destination(ctx):
+    """Skip the best-effort append when it would modify a command file (#765)."""
+    dest = os.environ.get("AUTOGIS_RUN_HISTORY", "")
+    if dest.lower() == "off":
+        return None
+    history = Path(dest) if dest else Path.cwd() / "run_history.csv"
+    for what, path in _path_options(ctx.command, ctx.params):
+        # event-status deliberately reads and updates its audit ledger (ADR-0093).
+        if (ctx.command.name == "event-status" and what == "--run-history"
+                and ctx.get_parameter_source("run_history_path") is click.core.ParameterSource.DEFAULT):
+            continue
+        if _same_file(history, path):
+            return None
+    # Even a refusal before expansion (e.g. a guard failure) can reach _record.
+    paths = ctx.meta.get("autogis.expanded_paths")
+    if paths is None:
+        paths = _expanded_paths(ctx.command, ctx.params)
+    return None if any(_same_file(history, p) for p in paths) else history
+
+
+def _path_options(command, params):
+    """Paths declared by Click, including repeated options and file arguments."""
+    for param in command.params:
+        value = params.get(param.name)
+        for path in value if isinstance(value, (list, tuple)) else (value,):
+            if not path:
+                continue
+            if isinstance(param.type, click.Path):
+                # an --out may not exist yet, so name the option
+                yield ("an input file" if param.type.exists else param.opts[0]), path
+            elif param.name in _FILE_TEXT_OPTIONS and os.path.isfile(path):
+                yield param.opts[0], path
+
+
+def _check_expanded_report(report, paths=None):
+    # Reuse the exact list the command consumes, even if the directory changes.
+    ctx = click.get_current_context()
+    if paths is None:
+        paths = _expanded_paths(ctx.command, ctx.params)
+    files = tuple(paths)
+    ctx.meta["autogis.expanded_paths"] = files
+    _check_report_writable(report, files)
+
+
+def _batch_files(rows, output_dir):
+    for row in rows:
+        yield row["workbook_path"]
+        yield row["profile_path"]
+    for name in ("batch_manifest.csv", "sample_records.csv", "result_records.csv"):
+        yield Path(output_dir) / name
+
+
+def _dem_files(params):
+    from autogis.core.envmon import opentopo
+
+    aoi = params.get("aoi")
+    if aoi and Path(aoi).suffix.lower() == ".shp":
+        yield Path(aoi).with_suffix(".prj")
+    if params.get("dry_run") or params.get("list_datasets_flag"):
+        return
+    out = params.get("out_path")
+    fmt = params.get("output_format") or "GTiff"
+    ds = opentopo.get_dataset(params.get("dataset") or opentopo.DEFAULT_DATASET)
+    box = None
+    if not out:
+        bbox = params.get("bbox")
+        box = opentopo.resolve_bbox(tuple(map(float, bbox)) if bbox else None, aoi)
+    raster = opentopo.raster_path(out, fmt, ds, box)
+    yield raster
+    yield opentopo.sidecar_path(raster)
+
+
+def _expanded_paths(command, params):
+    """Files behind a directory, manifest or derived output (#765, #766)."""
+    if command.name == "merge-event-results" and params.get("results_dir"):
+        yield from Path(params["results_dir"]).glob("*.csv")
+    elif command.name in ("validate-boring-logs", "import-boring-logs"):
+        for name in ("boring_locations.csv", "lithology.csv", "samples.csv"):
+            yield Path(params["input_dir"]) / name
+    elif command.name == "batch-import-workbooks":
+        from autogis.core.envmon.batch_workbook_importer import (
+            manifest_rows_from_dir, read_manifest_csv)
+        if params.get("manifest"):
+            rows = read_manifest_csv(Path(params["manifest"]))
+        elif params.get("edd_dir") and params.get("profile"):
+            rows = manifest_rows_from_dir(Path(params["edd_dir"]), Path(params["profile"]),
+                                          params.get("site"), params.get("pattern"))
+        else:
+            return
+        yield from _batch_files(rows, params["output_dir"])
+    elif command.name == "download-dem":
+        yield from _dem_files(params)
+
+
+def _report_collision(command, params, *, expand=False):
     """The error for a ``--report`` that names the same file as another
     option of ``command`` (click param name -> value), else None (#747).
 
@@ -496,18 +590,8 @@ def _report_collision(command, params):
     report = params.get("report")
     if not report:
         return None
-    paths = []
-    for param in command.params:
-        value = params.get(param.name)
-        for path in value if isinstance(value, (list, tuple)) else (value,):
-            if param.name == "report" or not path:
-                continue
-            if isinstance(param.type, click.Path):
-                # an --out may not exist yet, so name the option
-                paths.append(("an input file" if param.type.exists
-                              else param.opts[0], path))
-            elif param.name in _FILE_TEXT_OPTIONS and os.path.isfile(path):
-                paths.append((param.opts[0], path))
+    paths = [(what, path) for what, path in _path_options(command, params)
+             if what != "--report"]
     history = os.environ.get("AUTOGIS_RUN_HISTORY", "")
     if history.lower() != "off":
         paths.append(("the run history", history or Path.cwd() / "run_history.csv"))
@@ -515,7 +599,14 @@ def _report_collision(command, params):
         for what, path in paths:
             if _same_file(report, path):
                 return f"--report must not overwrite {what}: {path}"
-    except (OSError, ValueError) as exc:  # unreadable: can't prove it's safe
+        # The executor copies to the requested report after the child finishes.
+        # CLI handlers check their actual expanded lists before using them.
+        if expand:
+            for path in _expanded_paths(command, params):
+                if _same_file(report, path):
+                    return f"--report must not overwrite an input file: {path}"
+    except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
+        # Workflow values have not yet passed through Click's argument parser.
         return f"cannot write {report}: {exc}"
     return None
 

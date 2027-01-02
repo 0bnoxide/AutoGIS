@@ -253,9 +253,8 @@ def test_report_must_not_replace_the_run_history(tmp_path, monkeypatch):
         "--out-dir", "o", "--units", "foot", "--report", str(history)])
     assert result.exit_code == 1, result.output
     assert "--report must not overwrite the run history" in result.output
-    # still the history: the old row kept, the refusal appended
-    assert history.read_text(encoding="utf-8").startswith(
-        "run_id,tool_name\nold,earlier\n")
+    # The refused report is also a command path: skip the append (#765).
+    assert history.read_text(encoding="utf-8") == "run_id,tool_name\nold,earlier\n"
     assert not (tmp_path / "o").exists()
     # with recording off, the same path is just a report path
     monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "off")

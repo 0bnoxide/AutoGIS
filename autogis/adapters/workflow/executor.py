@@ -378,11 +378,16 @@ def run_step(step: Step, job_dir: str | Path, *,
     from autogis.adapters.cli._shared import _report_collision, _strip_paste_quotes
     values = {k: ([_strip_paste_quotes(x) for x in v] if isinstance(v, (list, tuple))
                   else _strip_paste_quotes(v)) for k, v in step.values.items()}
-    if (error := _report_collision(_resolve_command(command), values)):
+    leaf = _resolve_command(command)
+    if (error := _report_collision(leaf, values, expand=True)):
         return StepResult(Decision.HALT, error)
     job_dir = Path(job_dir)
-    job_dir.mkdir(parents=True, exist_ok=True)
     qa_csv = job_dir / "qa.csv"
+    if qa_csv.exists():  # a reused job directory may also hold a source file
+        error = _report_collision(leaf, dict(values, report=qa_csv), expand=True)
+        if error:
+            return StepResult(Decision.HALT, error)
+    job_dir.mkdir(parents=True, exist_ok=True)
     # A reused job_dir (retry-in-place) can leave a prior step's qa.csv on
     # disk. If the child dies before writing a fresh report (or never
     # declares --report at all), decide() would otherwise read the stale

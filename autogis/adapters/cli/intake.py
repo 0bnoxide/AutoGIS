@@ -13,6 +13,8 @@ from autogis.core.common.units import UNIT_REGISTRY
 from autogis.core.envmon.opentopo import DEFAULT_DATASET, DEM_DATASETS
 from autogis.runtime.capabilities import TOOL_REGISTRY
 from autogis.adapters.cli._shared import (
+    _batch_files,
+    _check_expanded_report,
     _guard,
     _read_csv_rows,
     _read_yaml,
@@ -193,6 +195,7 @@ def validate_boring_logs_cmd(input_dir, report, fail_on):
     from autogis.core.envmon.import_boring_logs import (
         load_boring_package, validate_boring_package)
     qa = QACollector()
+    _check_expanded_report(report)
     locs, ivals, samps = load_boring_package(Path(input_dir), qa)
     validate_boring_package(locs, ivals, samps, qa)
     _render_qa(qa, report, fail_on)
@@ -241,6 +244,7 @@ def import_boring_logs_cmd(input_dir, gdb, report, fail_on):
     from autogis.core.envmon.import_boring_logs import (
         load_boring_package, validate_boring_package, import_boring_package)
     qa = QACollector()
+    _check_expanded_report(report)
     locs, ivals, samps = load_boring_package(Path(input_dir), qa)
     validate_boring_package(locs, ivals, samps, qa)
     if not qa.has_blocking(allow_warnings=True, allow_errors=False):
@@ -412,6 +416,7 @@ def download_dem_cmd(dataset, bbox, aoi, out_path, overwrite, output_format,
             click.echo("dry run: nothing downloaded.")
             return
 
+        _check_expanded_report(report)
         last_step = [0]
 
         def on_progress(done, total):
@@ -463,6 +468,7 @@ def merge_event_results_cmd(result_paths, results_dir, event_labels,
     if results_dir:
         paths += sorted(Path(results_dir).glob("*.csv"))
     labels = [l.strip() for l in event_labels.split(",")] if event_labels else None
+    _check_expanded_report(report, paths)
     from autogis.core.envmon.event_results_merger import _DEFAULT_DEDUP_KEY
     result = merge_event_results(
         paths, Path(out),
@@ -565,6 +571,7 @@ def batch_import_workbooks_cmd(manifest, edd_dir, profile, site, pattern,
                 % (pattern or "*.csv (or *.xlsx)", edd_dir))
     else:
         manifest_rows = read_manifest_csv(Path(manifest), qa=qa)   # seam names the file
+    _check_expanded_report(report, _batch_files(manifest_rows, output_dir))
     try:
         analyte_dict = load_analyte_dictionary(Path(analytes)) if analytes else {}
         screening_lvls = load_screening_levels(Path(screening)) if screening else {}
