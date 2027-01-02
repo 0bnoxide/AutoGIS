@@ -115,6 +115,34 @@ class TestBatchImportWorkbooks:
         ]
         _write_csv(path, rows)
 
+    def test_workflow_ledger_in_cwd_cannot_expand_batch_pattern(self, tmp_path, monkeypatch):
+        """The actual Windows child must pass the glob through to --edd-dir."""
+        import subprocess
+        import sys
+
+        src = tmp_path / "src"
+        src.mkdir()
+        self._make_edd_profile(tmp_path / "p.yaml")
+        self._make_edd_csv(src / "lab-a.csv")
+        other = (src / "lab-a.csv").read_text(encoding="utf-8").replace("S-001", "S-002")
+        (src / "lab-b.csv").write_text(other, encoding="utf-8")
+        steps = [
+            {"command": ["envmon", "list-tools"]},
+            {"command": ["envmon", "batch-import-workbooks"], "values": {
+                "edd_dir": "src", "profile": "p.yaml", "site": "S",
+                "pattern": "lab-*.csv", "output_dir": "out"}},
+        ]
+        (tmp_path / "recipe.json").write_text(json.dumps({"name": "R", "steps": steps}),
+                                              encoding="utf-8")
+        monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "lab-b.csv")
+        run = subprocess.run([sys.executable, "-m", "autogis", "envmon", "run-recipe",
+                              "recipe.json", "--job-root", "jobs"], cwd=tmp_path,
+                             capture_output=True, encoding="utf-8", timeout=60)
+        assert run.returncode == 0, run.stdout + run.stderr
+        assert b"list-tools" in (tmp_path / "lab-b.csv").read_bytes()
+        with (tmp_path / "out/result_records.csv").open(encoding="utf-8-sig") as fh:
+            assert sorted(row["SampleID"] for row in csv.DictReader(fh)) == ["S-001", "S-002"]
+
     def test_batch_processes_one_workbook(self, tmp_path):
         prof_path = tmp_path / "profile.yaml"
         wb_path = tmp_path / "lab_edd.csv"
