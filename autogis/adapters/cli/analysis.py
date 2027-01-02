@@ -144,7 +144,7 @@ def build_gwe_event_cmd(water_levels, event_date, out_path, exclude, perched,
               help="Screening levels YAML: the canonical screening_levels.yaml, or "
                    "analyte -> matrix -> {unit, level, source}.")
 @click.option("--output", required=True, type=click.Path(dir_okay=False),
-              help="Output CSV path (updated records).")
+              help="Output CSV path (updated records with ScreeningLevelUnits).")
 @click.option("--site", "site_id", default="",
               help="Site ID stamped on the run-history record so event-status "
                    "can find this screening-evaluation run (without it the record "
@@ -161,10 +161,10 @@ def apply_screening_cmd(results_csv, screening_path, output, site_id, event_id,
     from autogis.core.envmon.gdb_schema import AnalyticalResultRecord
     from autogis.core.common.config import ConfigError, load_screening_levels
     from autogis.core.envmon.apply_screening import (
-        apply_screening_levels, from_canonical, is_canonical)
+        ScreenedResultRecord, apply_screening_levels, from_canonical, is_canonical)
 
     qa = QACollector()
-    results = _read_records(results_csv, AnalyticalResultRecord, qa=qa)
+    results: list[AnalyticalResultRecord] = _read_records(results_csv, ScreenedResultRecord, qa=qa)
     screening = _read_yaml(screening_path)
     if is_canonical(screening):
         try:  # the shipped/canonical file shape, wrapped or not (#646)
@@ -173,7 +173,7 @@ def apply_screening_cmd(results_csv, screening_path, output, site_id, event_id,
             raise click.ClickException(str(exc))
     updated = apply_screening_levels(results, screening, qa=qa)
     out = write_records_csv(updated, Path(output),
-                            record_class=AnalyticalResultRecord)
+                            record_class=ScreenedResultRecord)
     click.echo(f"Written: {out}  ({len(updated)} record(s))")
     _render_qa(qa, report, fail_on)
 

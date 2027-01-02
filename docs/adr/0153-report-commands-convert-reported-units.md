@@ -17,10 +17,28 @@ Owner, 2026-12-22: "Fix all three" (#771, #773, #774). The issue asked each comm
   - `build-exceedance-event` with `latest_per_location`, `specific_event_date` or `date_range_latest` checks only the row it picks. If that row is refused, the location and analyte are left out, never replaced by an older row. `max_exceedance_per_location` checks every row before it compares them.
   - `generate-site-narrative` converts the max-results file's `max_result_value` from its `reported_units`, so an older file in mg/L still reads right next to the MCL. A file with no `reported_units` column is read as ug/L, as before. When rows are left out, the section says so instead of "No detections were reported".
 - `load_flat_screening_levels(path, unit=...)` skips a matrix whose levels are all in another dimension (a SOIL block in mg/kg when loading in ug/L) instead of raising `ConfigError`. A level with no declared unit counts as `unit`. An unknown unit raises, naming its level, and so does one level in another dimension inside a matrix that otherwise matches (a GW block with one mg/kg level is a typo). If skipping leaves no levels at all (a soil-only file, or a GW block whose only level is mistyped), `NoLevelsInUnit`, a `ConfigError`, is raised, so no levels never reads as no exceedances (#434). `generate-trend-charts` loads the file in both chart units up front: it fails only if neither loads, or if a unit some series uses fails for a reason other than holding no levels. A skipped matrix still has its values checked. When a unit some series uses holds no levels, a `trend_no_levels_in_unit` WARNING says so. A level with a declared soil unit never screens water results (a unitless level counts as the unit being loaded), and filling in a SOIL value in the shipped file no longer aborts the ug/L commands. This replaces ADR-0151's "cross-dimension unit is a `ConfigError`".
-- `generate-trend-charts` charts each series in its dimension's unit: water in ug/L, soil in mg/kg (`CHART_UNITS`), because the history CSV also carries soil results. The `ScreeningLevel` column is taken to be in the row's `ReportedUnits` and converted with the value. A `--screening-levels` override is loaded in each series' unit. Water and soil rows for one well and analyte become separate series.
+- `generate-trend-charts` charts each series in its dimension's unit: water in ug/L, soil in mg/kg (`CHART_UNITS`), because the history CSV also carries soil results. A `--screening-levels` override is loaded in each series' unit. Water and soil rows for one well and analyte become separate series.
+
+### Amendment for trend chart thresholds (#783, 2027-01-01)
+
+`apply-screening` keeps result concentrations in their original `Units` and
+writes the configured `ScreeningLevel` with its declared `ScreeningLevelUnits`
+in the output CSV. This leaves the geodatabase schema unchanged. For example,
+a 0.006 mg/L result screened at 5 ug/L plots at 6 against 5 ug/L.
+
+`generate-trend-charts` converts each populated level independently. Only
+history with explicit `ResultValue` and `ReportedUnits` and no separate
+level-unit column uses the shared `ReportedUnits` convention. Canonical
+`ResultNumeric` and `Units` alone provide no threshold unit.
+
+One chart can show one constant threshold. If populated levels disagree
+after conversion, or a value or unit is unusable, the workbook retains the
+dated points and omits the line with a `trend_ambiguous_screening_level`
+warning. A matching `--screening-levels` override supplies the line and
+resolves the warning. Blank levels alone require no warning.
 
 ## Consequences
-- Outputs change only for inputs with non-ug/L results (non-mg/kg soil results in trend charts). Their values now show in ug/L and can newly exceed.
+- Converted result values can newly exceed the screening level. Older canonical CSVs need an explicit threshold unit or matching override to show a line.
 - A detect with a blank or unknown unit, which used to pass, now fails these runs. Soil (mg/kg) results now fail the five ug/L commands, as they already did the regulatory table.
 - A flat `{Analyte: value}` file carries no units and is taken as ug/L (as a series' unit for trend charts), as in ADR-0151.
 

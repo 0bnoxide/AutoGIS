@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date as _date
+from math import isfinite
 from pathlib import Path
 from typing import Optional
 
@@ -20,8 +21,9 @@ from openpyxl.chart import LineChart, Reference
 from openpyxl.utils import get_column_letter
 
 from .report_input import SCREEN_UNIT, rows_in_unit, well_result_rows
+from ..common.qa import QACollector, SEV_WARNING
 from ..common.tabular import optional_finite_float, read_rows
-from ..common.units import dimension_of
+from ..common.units import UnitError, convert, dimension_of
 
 # #771: each series is charted in its dimension's unit, so soil history still
 # charts (in mg/kg) while water history is in the report family's ug/L.
@@ -49,6 +51,30 @@ class TrendSeries:
     values: list[float] = field(default_factory=list)
     screening_level: Optional[float] = None
     units: str = ""
+    # The CLI can still supply a matching YAML override before the workbook is written.
+    _omitted_level_qa: Optional[QACollector] = field(default=None, init=False,
+                                                    repr=False, compare=False)
+
+    def warn_if_level_omitted(self):
+        if self.screening_level is None and self._omitted_level_qa is not None:
+            self._omitted_level_qa.add(
+                SEV_WARNING, "trend_ambiguous_screening_level",
+                f"{self.location_id} {self.analyte_name} ({self.units}): screening line omitted "
+                "because levels conflict or their units or values are missing or invalid.",
+                location_id=self.location_id, analyte_name=self.analyte_name,
+                recommended_action="Supply ScreeningLevelUnits or a matching --screening-levels override.")
+            self._omitted_level_qa = None
+
+
+def _chart_level(row, unit):
+    level = optional_finite_float(row["ScreeningLevel"])
+    if level is None:
+        return None
+    try:
+        converted = convert(level, row.get("ScreeningLevelUnits"), unit)
+    except UnitError:
+        return None
+    return converted if isfinite(converted) else None
 
 
 def load_history_csv(path: Path, *, qa=None, analytes=None,
@@ -58,22 +84,27 @@ def load_history_csv(path: Path, *, qa=None, analytes=None,
     units are checked.
 
     Rows are skipped when ResultValue is empty, 'ND', 'NONE', 'N/A', or
-    non-numeric. ScreeningLevel is taken from the first row that carries one and
-    back-filled if an earlier row of the same key lacked it.
+    non-numeric. Only draw a single, unambiguous ScreeningLevel per series.
+    A missing or conflicting basis warns at write time unless overridden.
     """
     path = Path(path)
     groups: dict[tuple[str, str, str], TrendSeries] = {}
 
-    # #771: the value and the ScreeningLevel column (in the row's
-    # ReportedUnits) are converted to CHART_UNITS; a blank or unknown unit is
-    # an ERROR. Rows with no number are skipped anyway, so their units don't matter.
-    rows = [r for r in well_result_rows(read_rows(path, qa=qa), qa)
+    # Only explicit report history shares its result unit with ScreeningLevel.
+    # Capture that basis before #339 backfills ReportedUnits from canonical Units.
+    history = read_rows(path, qa=qa)
+    for row in history:
+        if row.get("ResultValue", "").strip():
+            row.setdefault("ScreeningLevelUnits", row.get("ReportedUnits", ""))
+
+    levels = defaultdict(set)
+    rows = [r for r in well_result_rows(history, qa)
             if optional_finite_float(r.get("ResultValue", "")) is not None
             and (analytes is None or r.get("AnalyteName", "").strip() in analytes)
             and (wells is None or r.get("LocationID", "").strip() in wells)]
     for raw in rows:
         unit = CHART_UNITS.get(dimension_of(raw.get("ReportedUnits")), SCREEN_UNIT)
-        converted = rows_in_unit([raw], unit, qa, qualifier=None, also=("ScreeningLevel",))
+        converted = rows_in_unit([raw], unit, qa, qualifier=None)
         if not converted:
             continue
         row = converted[0]
@@ -87,20 +118,21 @@ def load_history_csv(path: Path, *, qa=None, analytes=None,
             continue
 
         key = (loc, analyte, units)  # water and soil rows never share a series
-        sl = optional_finite_float(row.get("ScreeningLevel", ""))
         if key not in groups:
-            groups[key] = TrendSeries(
-                location_id=loc, analyte_name=analyte,
-                units=units, screening_level=sl,
-            )
-        elif groups[key].screening_level is None:
-            groups[key].screening_level = sl
+            groups[key] = TrendSeries(location_id=loc, analyte_name=analyte, units=units)
+        if raw.get("ScreeningLevel", "").strip():
+            levels[key].add(_chart_level(raw, units))
 
         groups[key].dates.append(sample_date)
         groups[key].values.append(val)
 
     result: list[TrendSeries] = []
-    for series in groups.values():
+    for key, series in groups.items():
+        candidates = levels[key]
+        if len(candidates) == 1 and None not in candidates:
+            series.screening_level, = candidates
+        elif candidates:
+            series._omitted_level_qa = qa
         if series.dates:
             # Sort chronologically. Parse ISO dates so ordering is by real date,
             # not lexicographic (which would mis-order e.g. M/D/YYYY input); fall
@@ -233,4 +265,6 @@ def write_trend_charts(
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb.save(str(out_path))
+    for series in series_list:
+        series.warn_if_level_omitted()
     return chart_count

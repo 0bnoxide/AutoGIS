@@ -189,6 +189,88 @@ _HIST = ["LocationID", "AnalyteName", "SampleDate", "ResultValue",
          "ReportedUnits", "ScreeningLevel"]
 
 
+def _assert_trend_chart(out, level):
+    ws = openpyxl.load_workbook(out)["Benzene"]
+    chart, = ws._charts
+    assert chart.y_axis.title.tx.rich.p[0].r[0].t == "ug/L"
+    assert chart.series[0].cat.numRef.f == "'Benzene'!$A$2:$A$3"
+    refs = ["'Benzene'!$B$2:$B$3"]
+    if level is not None:
+        refs.append("'Benzene'!$C$2:$C$3")
+    assert [s.val.numRef.f for s in chart.series] == refs
+    assert list(ws.iter_rows(min_row=2, max_col=3, values_only=True)) == [
+        ("2026-01-01", 6, level), ("2026-04-01", 4, level)]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("value,unit", [(5, "ug/L"), (0.005, "mg/L")])
+def test_trend_from_apply_screening_uses_the_level_unit(tmp_path, reverse, value, unit):
+    """#783: both CLI commands, in either result order and conversion direction."""
+    rows = [["MW-1", "Benzene", "2026-01-01", "0.006", "mg/L", "GW", "Benzene", "A"],
+            ["MW-1", "Benzene", "2026-04-01", "4", "ug/L", "GW", "Benzene", "B"]]
+    if reverse:
+        rows.reverse()
+    src = _csv(tmp_path / "r.csv", rows, header=_HIST[:3] + [
+        "ResultNumeric", "Units", "Matrix", "AnalyteCanonicalName", "SampleID"])
+    lv, screened, out = tmp_path / "sl.yaml", tmp_path / "screened.csv", tmp_path / "t.xlsx"
+    lv.write_text("screening_levels:\n  GW:\n"
+                  f"    Benzene: {{value: {value}, units: {unit}, source: synthetic}}\n")
+    r = _run("apply-screening", "--results-csv", src, "--screening", lv, "--output", screened)
+    assert r.exit_code == 0, r.output
+    before = screened.read_bytes()
+    r = _run("generate-trend-charts", "--history-csv", screened, "--out", out,
+             "--fail-on", "warning")
+    assert r.exit_code == 0, r.output
+    _assert_trend_chart(out, 5)
+    assert screened.read_bytes() == before
+    with screened.open(encoding="utf-8") as f:
+        by_id = {row["SampleID"]: row for row in csv.DictReader(f)}
+    assert [by_id[k]["ExceedsScreeningLevel"] for k in "AB"] == ["1", "0"]
+    assert [by_id[k]["Units"] for k in "AB"] == ["mg/L", "ug/L"]
+    assert {row["ScreeningLevelUnits"] for row in by_id.values()} == {unit}
+
+
+@pytest.mark.parametrize("override", [None, "Toluene", "Benzene"])
+def test_trend_legacy_canonical_level_needs_an_applicable_override(tmp_path, override):
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "0.006", "mg/L", "5"],
+                                  ["MW-1", "Benzene", "2026-04-01", "4", "ug/L", "5"]],
+             header=_HIST[:3] + ["ResultNumeric", "Units", "ScreeningLevel"])
+    out, lv = tmp_path / "t.xlsx", tmp_path / "sl.yaml"
+    args = []
+    if override:
+        lv.write_text(f"GW:\n  {override}: {{value: 0.005, units: mg/L}}\n")
+        args = ["--screening-levels", lv]
+    r = _run("generate-trend-charts", "--history-csv", p, "--out", out,
+             "--fail-on", "warning", *args)
+    applies = override == "Benzene"
+    assert r.exit_code == (0 if applies else 1), r.output
+    assert r.output.count("[WARNING] trend_ambiguous_screening_level") == (0 if applies else 1)
+    _assert_trend_chart(out, 5 if applies else None)
+
+
+@pytest.mark.parametrize("unit", ["", "ppm", "mg/kg", "ug/L"])
+def test_trend_ambiguous_or_conflicting_level_omitted(tmp_path, unit):
+    p = _csv(tmp_path / "h.csv", [
+        ["MW-1", "Benzene", "2026-01-01", "0.006", "mg/L", "5", "ug/L"],
+        ["MW-1", "Benzene", "2026-04-01", "4", "ug/L", "7", unit]],
+        header=_HIST[:3] + ["ResultNumeric", "Units", "ScreeningLevel", "ScreeningLevelUnits"])
+    out = tmp_path / "t.xlsx"
+    r = _run("generate-trend-charts", "--history-csv", p, "--out", out)
+    assert r.exit_code == 0 and "trend_ambiguous_screening_level" in r.output, r.output
+    _assert_trend_chart(out, None)
+
+
+def test_trend_report_history_levels_share_explicit_reported_units(tmp_path):
+    p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "0.006", "mg/L", "0.005"],
+                                  ["MW-1", "Benzene", "2026-04-01", "4", "ug/L", "5"]],
+             header=_HIST)
+    out = tmp_path / "t.xlsx"
+    r = _run("generate-trend-charts", "--history-csv", p, "--out", out,
+             "--fail-on", "warning")
+    assert r.exit_code == 0, r.output
+    _assert_trend_chart(out, 5)
+
+
 def test_trend_series_is_in_one_unit(tmp_path):
     p = _csv(tmp_path / "h.csv", [["MW-1", "Benzene", "2026-01-01", "0.004", "mg/L", "0.005"],
                                   ["MW-1", "Benzene", "2026-04-01", "6", "ug/L", "5"]],
