@@ -10,8 +10,9 @@ from typing import Optional
 from ..common.config import ND_QUALIFIERS
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
-from .report_input import (SCREEN_UNIT, drop_non_finite_detects, require_sample_days,
-                           rows_in_unit, sample_day, validate_iso_date, well_result_rows)
+from .report_input import (SCREEN_UNIT, drop_non_finite_detects, event_date_text,
+                           maximum_detections, require_sample_days, rows_in_unit,
+                           sample_day, select_latest_result, validate_iso_date, well_result_rows)
 
 
 @dataclass
@@ -68,9 +69,9 @@ def build_max_result_dataset(
 
     # #771: results in SCREEN_UNIT, the unit screening_levels must be in;
     # after the filters, so a row outside the report can't fail it.
-    rows = drop_non_finite_detects(
-        rows_in_unit(rows, SCREEN_UNIT, qa, nd_lenient=True,
-                     nd_qualifiers=nd_qualifiers), qa, nd_qualifiers)
+    rows = rows_in_unit(rows, SCREEN_UNIT, qa, nd_lenient=True,
+                        also=("ReportingLimit", "DetectionLimit"), nd_qualifiers=nd_qualifiers)
+    rows = drop_non_finite_detects(rows, qa, nd_qualifiers)
 
     # Group
     groups: dict[tuple, list] = {}
@@ -79,7 +80,7 @@ def build_max_result_dataset(
         groups.setdefault(key, []).append(r)
 
     records = []
-    for (loc, analyte), grp in groups.items():
+    for (loc, analyte), grp in sorted(groups.items()):
         total = len(grp)
         detected = [r for r in grp
                     if r.get("ResultQualifier", "").upper().strip() not in nd_qualifiers
@@ -90,22 +91,17 @@ def build_max_result_dataset(
         # Dates order the detections, or pick the latest row of an all-ND group.
         require_sample_days(detected or grp)
 
-        detection_dates = [r.get("SampleDate", "") for r in sorted(detected, key=day)]
-        first_det = detection_dates[0] if detection_dates else ""
-        last_det  = detection_dates[-1] if detection_dates else ""
-
+        first_det = last_det = ""
+        val = None
         if detected:
-            best = max(detected, key=lambda r: optional_finite_float(r.get("ResultValue", "")) or 0)
-            val = optional_finite_float(best.get("ResultValue", ""))
-            qual = best.get("ResultQualifier", "")
-            sdate = best.get("SampleDate", "")
-            sid  = best.get("SampleID", "")
-        else:
-            best = max(grp, key=day)
-            val = None
-            qual = best.get("ResultQualifier", "ND")
-            sdate = best.get("SampleDate", "")
-            sid  = best.get("SampleID", "")
+            by_day = {}
+            for row in detected:
+                by_day.setdefault(day(row), []).append(row)
+            first_det = event_date_text(by_day[min(by_day)])
+            last_det = event_date_text(by_day[max(by_day)])
+            val, grp = maximum_detections(detected)
+        best = select_latest_result(grp, nd_qualifiers)
+        qual = best.get("ResultQualifier", "" if detected else "ND")
 
         screening = sl.get(analyte)
         ratio = (val / screening) if (val is not None and screening) else None
@@ -115,7 +111,7 @@ def build_max_result_dataset(
             location_id=loc, analyte_name=analyte,
             max_result_value=val, max_result_qualifier=qual,
             reported_units=best.get("ReportedUnits", ""),
-            max_sample_date=sdate, max_sample_id=sid,
+            max_sample_date=best.get("SampleDate", ""), max_sample_id=best.get("SampleID", ""),
             detection_count=len(detected), total_sample_count=total,
             screening_level=screening,
             exceedance_ratio=round(ratio, 4) if ratio is not None else None,

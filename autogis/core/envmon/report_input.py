@@ -259,3 +259,66 @@ def require_sample_days(rows: Sequence[dict]) -> None:
         raise ValueError(
             f"SampleDate is blank or not a readable date: {shown}{more}. "
             "Use YYYY-MM-DD or month/day/year (as ArcGIS Pro exports it).")
+
+
+def latest_sample_rows(rows: Sequence[dict]) -> List[dict]:
+    """Keep the entire latest calendar day, including ties (#755)."""
+    if len(rows) < 2:
+        return list(rows)
+    require_sample_days(rows)
+    dated = [(sample_day(r.get("SampleDate")), r) for r in rows]
+    last = max(d for d, _ in dated)
+    return [r for d, r in dated if d == last]
+
+
+def event_date_text(rows: Sequence[dict]) -> str:
+    """Preserve a single source label, use ISO for mixed labels on one day."""
+    labels = {r.get("SampleDate", "") for r in rows}
+    if len(labels) == 1:
+        return labels.pop()
+    return sample_day(rows[0]["SampleDate"]).isoformat()
+
+
+def _numeric_or_text(value):
+    number = optional_finite_float(value)
+    if number is None:
+        return str(value or "").strip()
+    return number or 0.0  # One spelling for signed zero in a tie.
+
+
+def _candidate(row, nd_qualifiers):
+    value = _numeric_or_text(row.get("ResultValue"))
+    qual = str(row.get("ResultQualifier") or "").strip().upper()
+    limits = ()
+    if qual in nd_qualifiers or isinstance(value, str):
+        limits = tuple(_numeric_or_text(row.get(k)) for k in ("ReportingLimit", "DetectionLimit"))
+    return (row.get("SampleID", ""), value, qual, row.get("ReportedUnits", ""), limits)
+
+
+def select_latest_result(rows: Sequence[dict], nd_qualifiers=ND_QUALIFIERS) -> dict:
+    """Resolve a maximum's date tie or a selected event without inventing
+    a sample identity. Inputs are already in the reporting unit (#755)."""
+    tied = latest_sample_rows(rows)
+    first = tied[0]
+    if len(tied) == 1:
+        return first
+    candidates = {_candidate(r, nd_qualifiers) for r in tied}
+    if len(candidates) > 1:
+        label = sample_day(first["SampleDate"]).isoformat()
+        detail = sorted(f"SampleID {sid!r}: {val} {unit} {qual}".rstrip()
+                        + (f" (RL, DL: {limits})" if limits else "")
+                        for sid, val, qual, unit, limits in candidates)
+        raise ValueError(f"{first.get('LocationID', '')} {first.get('AnalyteName', '')} "
+                         f"on {label} has conflicting results or sample provenance "
+                         f"({'; '.join(detail)}). Resolve them before reporting.")
+    # Equivalent readings can carry different date or qualifier spellings.
+    _, value, qualifier, _, _ = candidates.pop()
+    return {**first, "SampleDate": event_date_text(tied),
+            "ResultValue": value, "ResultQualifier": qualifier}
+
+
+def maximum_detections(detected: Sequence[dict]) -> tuple:
+    """Return the maximum and every row attaining it, after unit conversion."""
+    values = [(optional_finite_float(r["ResultValue"]), r) for r in detected]
+    maximum = max(v for v, _ in values) or 0.0
+    return maximum, [r for v, r in values if v == maximum]

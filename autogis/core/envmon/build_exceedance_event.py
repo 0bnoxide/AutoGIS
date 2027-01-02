@@ -20,8 +20,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import (SCREEN_UNIT, drop_non_finite_detects, require_sample_days,
-                           rows_in_unit, sample_day, validate_iso_date, well_result_rows)
+from .report_input import (SCREEN_UNIT, drop_non_finite_detects, latest_sample_rows,
+                           require_sample_days, rows_in_unit, sample_day,
+                           select_latest_result, validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 
@@ -124,12 +125,19 @@ def build_exceedance_event(
     elif rule == "latest_per_location":
         require_sample_days(rows)
 
+    # ADR-0149: select one event per well before grouping by analyte.
+    if rule in ("latest_per_location", "date_range_latest"):
+        by_well = defaultdict(list)
+        for r in rows:
+            by_well[r.get("LocationID", "")].append(r)
+        rows = [r for well in by_well.values() for r in latest_sample_rows(well)]
+
     groups: Dict[Tuple[str, str], List[dict]] = defaultdict(list)
     for r in rows:
         groups[(r.get("LocationID", ""), r.get("AnalyteName", ""))].append(r)
 
     records: List[ExceedanceEventRecord] = []
-    for (loc, analyte), grp in groups.items():
+    for (loc, analyte), grp in sorted(groups.items()):
         screening = sl.get(analyte)
         if analyte and screening is None:
             qa.add(QARecord(
@@ -139,34 +147,25 @@ def build_exceedance_event(
                 location_id=loc, analyte_name=analyte,
                 recommended_action="Add the analyte to the screening-levels YAML."))
 
-        # #771: rows in SCREEN_UNIT, the unit screening_levels must be in. Only
-        # rows that can be chosen are checked, and a refused latest row is not
-        # replaced by an older one.
+        # Only the selected event reaches conversion for the date rules.
+        grp = rows_in_unit(grp, SCREEN_UNIT, qa, nd_lenient=True,
+                           also=("ReportingLimit", "DetectionLimit"))
+        grp = drop_non_finite_detects(grp, qa)
+        if not grp:
+            continue
         if rule == "max_exceedance_per_location":
-            grp = drop_non_finite_detects(
-                rows_in_unit(grp, SCREEN_UNIT, qa, nd_lenient=True), qa)
-            if not grp:
-                continue
-
             def score(r):
-                return _ratio(r, screening) or -1.0
+                ratio = _ratio(r, screening)
+                return ratio if ratio is not None else float("-inf")
             top = max(score(r) for r in grp)
-            tied = [r for r in grp if score(r) == top]
-            # The date only breaks a tie, so only tied rows need a readable one.
-            if len(tied) > 1:
-                require_sample_days(tied)
-            chosen = max(tied, key=day) if len(tied) > 1 else tied[0]
+            grp = [r for r in grp if score(r) == top]
             reason = "max exceedance ratio per location"
-        else:  # latest_per_location / specific_event_date / date_range_latest
-            chosen = drop_non_finite_detects(rows_in_unit(
-                [max(grp, key=day)], SCREEN_UNIT, qa, nd_lenient=True), qa)
-            if not chosen:
-                continue
-            chosen = chosen[0]
+        else:
             reason = {"latest_per_location": "latest sample per location",
                       "specific_event_date": f"event date {event_date}",
                       "date_range_latest": "latest within date range"}[rule]
 
+        chosen = select_latest_result(grp)
         ratio = _ratio(chosen, screening)
         val = optional_finite_float(chosen.get("ResultValue", ""))
         detected = not _is_nondetect(chosen)
@@ -183,7 +182,6 @@ def build_exceedance_event(
             has_detection=detected, selection_reason=reason,
         ))
 
-    records.sort(key=lambda r: (r.location_id, r.analyte_name))
     qa.add(QARecord(SEV_INFO, "exceedance_event_built",
                     f"{len(records)} location-analyte records built "
                     f"(rule={rule})."))

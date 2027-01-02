@@ -12,7 +12,8 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import (SCREEN_UNIT, require_sample_days, rows_in_unit,
+from .report_input import (SCREEN_UNIT, event_date_text, latest_sample_rows, maximum_detections,
+                           require_sample_days, rows_in_unit,
                            sample_day, validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO
 from ..common.tabular import optional_finite_float
@@ -156,15 +157,9 @@ def build_compliance_summary(
         if ever_exceeded:
             exceed_locations.add(loc)
 
-        det_values = [optional_finite_float(r.get("ResultValue", "")) for r in qual_detected
-                      if optional_finite_float(r.get("ResultValue", "")) is not None]
-        det_dates  = [r.get("SampleDate", "") for r in qual_detected
-                      if optional_finite_float(r.get("ResultValue", "")) is not None]
-
-        if det_values:
-            max_val = max(det_values)
-            max_idx = det_values.index(max_val)
-            max_date = det_dates[max_idx] if max_idx < len(det_dates) else ""
+        if qual_detected:
+            max_val, tied = maximum_detections(qual_detected)
+            max_date = event_date_text(latest_sample_rows(tied))
             max_ratio = (max_val / screening) if screening else None
         else:
             max_val = None
