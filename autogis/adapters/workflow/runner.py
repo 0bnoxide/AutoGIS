@@ -29,10 +29,11 @@ import subprocess
 import threading
 from dataclasses import dataclass
 from enum import Enum
+from functools import cached_property
 from pathlib import Path
 from typing import Callable
 
-from .executor import Decision, Step, StepResult, run_step
+from .executor import Decision, Step, StepResult, history_conflict, run_step
 
 __all__ = ["RunState", "Workflow", "WorkflowRunner", "STOP_GRACE_S"]
 
@@ -71,6 +72,7 @@ class WorkflowRunner:
     def __init__(self, workflow: Workflow, job_root: str | Path, *,
                  local_python: str | Path | None = None,
                  timeout: float | None = None,
+                 history_inputs=(),
                  on_line: Callable[[str], None] | None = None):
         if not workflow.steps:
             raise ValueError("Workflow must have at least one step.")
@@ -78,6 +80,7 @@ class WorkflowRunner:
         self._job_root = Path(job_root)
         self._local_python = local_python
         self._timeout = timeout
+        self._history_inputs = history_inputs
         self._on_line = on_line
         self._proc: subprocess.Popen | None = None  # in-flight child, if any
         self._lock = threading.Lock()
@@ -85,6 +88,14 @@ class WorkflowRunner:
         self._results: list[StepResult] = []
         self._state = RunState.PENDING
         self._cancel_requested = False
+
+    @cached_property
+    def skip_history(self) -> bool:
+        """Check once, on the GUI worker or before the CLI records its parent."""
+        try:
+            return history_conflict(self.workflow, self._job_root, self._history_inputs)
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError):
+            return True  # e.g. a manifest whose contents are not yet available
 
     @property
     def status(self) -> RunState:
@@ -171,7 +182,7 @@ class WorkflowRunner:
         try:
             result = run_step(step, job_dir, local_python=self._local_python,
                               timeout=self._timeout, on_line=self._on_line,
-                              on_process=self._track)
+                              on_process=self._track, skip_history=self.skip_history)
         except BaseException:
             # run_step can raise (subprocess.TimeoutExpired -- ADR-0053
             # explicitly says this propagates to the caller; ValueError for

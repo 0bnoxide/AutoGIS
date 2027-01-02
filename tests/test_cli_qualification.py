@@ -6,6 +6,8 @@ from autogis.core.qualify import Check, QualificationReport, write_report_files
 
 
 def test_qualify_cli_reports_precondition_as_exit_2(tmp_path, monkeypatch):
+    monkeypatch.delenv("AUTOGIS_RUN_HISTORY", raising=False)
+
     def unavailable(_name):
         raise RuntimeUnavailable("arcpy unavailable")
 
