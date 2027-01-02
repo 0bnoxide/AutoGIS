@@ -338,9 +338,11 @@ def _run_child(argv: Sequence[str], env: Mapping[str, str],
     finally:
         # A grandchild that inherited the pipes could hold them open after
         # the child dies; don't let that hang the step forever.
-        for t in readers:
+        for t, stream in zip(readers, (proc.stdout, proc.stderr)):
             if t.is_alive():
                 t.join(timeout=5)
+            if not t.is_alive():  # closing under a still-blocked reader could hang
+                stream.close()
     return proc.returncode, "".join(chunks["out"]), "".join(chunks["err"])
 
 
