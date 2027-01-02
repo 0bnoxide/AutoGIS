@@ -230,19 +230,34 @@ def _worker(report, check, args):
     # Register before importing arcpy so its Python exit hooks run first.
     code = 1
     parked = False
+    cleanup_failed = False
+    previous_hook = sys.unraisablehook
+
+    def failed_hook(exc):
+        nonlocal cleanup_failed
+        cleanup_failed = True
+        previous_hook(exc)
 
     def isolate():
         nonlocal parked
         parked = True
 
     def finish():
-        sys.stdout.flush()
-        sys.stderr.flush()
-        report.send((code, parked))
-        if parked:
-            # Stay out of native DLL detach until the supervisor reaps us (#753).
-            multiprocessing.parent_process().join()
+        verdict = 1 if cleanup_failed else code
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        except Exception:
+            verdict = 1
+        try:
+            with report:
+                report.send((verdict, parked))
+        finally:
+            # Never enter native DLL detach on 3.6.1, even on a broken pipe.
+            if parked:
+                multiprocessing.parent_process().join()
 
+    sys.unraisablehook = failed_hook
     atexit.register(finish)
     code = check(args, isolate)
     raise SystemExit(code)

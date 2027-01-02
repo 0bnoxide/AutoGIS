@@ -79,6 +79,11 @@ def test_without_arcpy_reports_not_run(tmp_path):
     assert list(tmp_path.iterdir()) == []
 
 
+class _BrokenOutput:
+    def flush(self):
+        raise BrokenPipeError("injected flush failure")
+
+
 def _probe(args, isolate):
     root, result = args
     if result == "early":
@@ -88,6 +93,12 @@ def _probe(args, isolate):
     if result not in (2, "normal"):
         isolate()
     atexit.register((root / "cleanup").write_text, "done")
+    if result == "flush":
+        atexit.register(setattr, sys, "stdout", _BrokenOutput())
+        return 0
+    if result == "hook":
+        atexit.register(int, "injected exit hook failure")
+        return 0
     if result == "error":
         raise RuntimeError("injected failure")
     return 0 if result == "normal" else result
@@ -95,9 +106,11 @@ def _probe(args, isolate):
 
 @pytest.mark.parametrize(("result", "code"), [
     (0, 0), (1, 1), (2, 2), ("normal", 0), ("error", 1), ("early", 1), (7, 1),
+    ("flush", 1), ("hook", 1),
 ])
-def test_worker_requires_verdict_and_runs_cleanup(tmp_path, result, code):
+def test_worker_requires_verdict_and_runs_cleanup(tmp_path, result, code, capsys):
     assert smoke._supervise(_probe, (tmp_path, result), timeout=15) == code
+    assert "communication failed" not in capsys.readouterr().err
     if result != "early":
         assert (tmp_path / "cleanup").read_text() == "done"
 
