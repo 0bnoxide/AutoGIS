@@ -173,6 +173,32 @@ class TestBatchImportWorkbooks:
             assert list(out.iterdir()) == [prior]
             assert prior.read_bytes() == b"prior"
 
+    @pytest.mark.parametrize("value, unit, expected", [
+        ("'5'", "ug/L", ["1", "0"]), ("0.005", "mg/L", ["1", "0"]),
+        ("5", "mg/kg", ["", ""]),
+    ])
+    def test_edd_screening_compares_in_threshold_units(self, tmp_path, value, unit, expected):
+        self._make_edd_profile(tmp_path / "p.yaml")
+        (tmp_path / "lab.csv").write_text(
+            "SampleID,LocationID,SampleDate,Matrix,Analyte,Result,Units,Qualifier,RL\n"
+            "S1,MW1,2026-01-01,GW,Benzene,0.006,,,\n"
+            "S2,MW1,2026-02-01,GW,Benzene,4,ug/L,,\n", encoding="utf-8")
+        (tmp_path / "a.yaml").write_text(
+            "Benzene: {default_units_by_matrix: {GW: mg/L}}\n", encoding="utf-8")
+        (tmp_path / "sl.yaml").write_text(
+            f"GW: {{Benzene: {{value: {value}, units: {unit}}}}}\n", encoding="utf-8")
+        out = tmp_path / "out"
+        r = _run("envmon", "batch-import-workbooks", "--edd-dir", str(tmp_path),
+                 "--profile", str(tmp_path / "p.yaml"), "--site", "TEST",
+                 "--analytes", str(tmp_path / "a.yaml"), "--screening", str(tmp_path / "sl.yaml"),
+                 "--output-dir", str(out))
+        assert r.exit_code == 0, r.output
+        with (out / "result_records.csv").open(encoding="utf-8") as fh:
+            rows = list(csv.DictReader(fh))
+        assert [row["ExceedsScreeningLevel"] for row in rows] == expected
+        assert [row["Units"] for row in rows] == ["mg/L", "ug/L"]
+        assert [float(row["ResultNumeric"]) for row in rows] == [0.006, 4]
+
     def test_missing_workbook_marked_skip(self, tmp_path):
         prof_path = tmp_path / "profile.yaml"
         self._make_edd_profile(prof_path)

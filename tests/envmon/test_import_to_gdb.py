@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from autogis.core.common.config import (
-    ConfigError, ParserProfile, SiteConfig, load_screening_levels,
+    ConfigError, ParserProfile, SiteConfig, load_screening_levels, screening_for,
 )
 from autogis.core.common.qa import QACollector
 import autogis.core.envmon.import_to_gdb as import_to_gdb
@@ -65,6 +65,12 @@ def test_canonical_screening_values_preserve_missing_zero_and_source(tmp_path):
     assert gw["Lead"] == {"value": 5.5, "units": "ug/L", "source": "synthetic"}
     assert gw["Zinc"]["value"] == 0
     assert gw["Copper"]["value"] is None
+
+
+def test_screening_lookup_skips_metadata_and_rejects_a_malformed_matrix():
+    assert screening_for({"GW": {"_note": True}}, "GW", "_note") is None
+    with pytest.raises(ConfigError, match="GW.*mapping"):
+        screening_for({"GW": ["Lead"]}, "GW", "Lead")
 
 
 def test_zero_rows_parsed_emits_qa_warning(

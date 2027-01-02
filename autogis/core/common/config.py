@@ -419,25 +419,40 @@ def _screening_entry(entry, matrix, analyte, path=None):
     return {**entry, "value": number} if isinstance(value, str) else entry
 
 
-def load_screening_levels(path: Path) -> dict:
-    """Validate all canonical thresholds before an import opens a GDB batch."""
-    levels = load_raw_screening_levels(path)
+def checked_screening_levels(levels: dict, *, path=None) -> dict:
+    """Check all canonical thresholds before opening a batch, without mutating input."""
+    if not isinstance(levels, dict):
+        raise ConfigError("'screening_levels' must be a mapping")
+    checked = levels.copy()
     for matrix, entries in levels.items():
         if entries is None or str(matrix).startswith("_"):
             continue
         if not isinstance(entries, dict):
-            raise ConfigError(f"{path}: screening_levels.{matrix} must be a mapping")
+            prefix = f"{path}: " if path is not None else ""
+            raise ConfigError(f"{prefix}screening_levels.{matrix} must be a mapping")
+        checked[matrix] = entries.copy()
         for analyte, entry in entries.items():
             if not str(analyte).startswith("_"):
-                entries[analyte] = _screening_entry(entry, matrix, analyte, path)
-    return levels
+                checked[matrix][analyte] = _screening_entry(entry, matrix, analyte, path)
+    return checked
+
+
+def load_screening_levels(path: Path) -> dict:
+    """Return canonical {matrix: {analyte: {value, units, source}}} thresholds."""
+    return checked_screening_levels(load_raw_screening_levels(path), path=path)
 
 
 def screening_for(screening_levels: dict, matrix: str,
                   canonical: str) -> Optional[dict]:
     # Normalizers can also receive a dictionary directly, without a file load.
-    entry = (screening_levels.get(matrix, {}) or {}).get(canonical)
-    return _screening_entry(entry, matrix, canonical)
+    if str(matrix).startswith("_") or str(canonical).startswith("_"):
+        return None  # metadata skipped by the preflight
+    entries = screening_levels.get(matrix)
+    if entries is None:
+        return None
+    if not isinstance(entries, dict):
+        raise ConfigError(f"screening_levels.{matrix} must be a mapping")
+    return _screening_entry(entries.get(canonical), matrix, canonical)
 
 
 def validate_screening_numbers(levels: dict, *, path=None) -> None:

@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from ..common.config import screening_for
+from ..common.config import checked_screening_levels, screening_for
 from ..common.qa import QACollector, SEV_ERROR, SEV_WARNING
 from .edd_profile import LabEDDProfile
 from .gdb_schema import (
@@ -254,7 +254,9 @@ def normalize_edd_rows(
         sl_entry = screening_for(screening_levels, matrix, canonical)
         sl_value = sl_entry["value"] if sl_entry and "value" in sl_entry else None
         sl_source = sl_entry.get("source", "") if sl_entry else ""
-        exceeds = evaluate_screening(parsed, sl_value)
+        units = units_raw or entry.get("default_units_by_matrix", {}).get(matrix, "")
+        exceeds = evaluate_screening(parsed, sl_value, result_unit=units,
+                                     screening_unit=sl_entry.get("units") if sl_entry else None)
         display_class = classify_display(parsed, exceeds)
 
         # --- SampleRecord (deduplicated) ---
@@ -303,8 +305,7 @@ def normalize_edd_rows(
             ResultNumeric=parsed.result_numeric,
             ReportingLimit=parsed.reporting_limit,
             DetectionLimit=parsed.detection_limit,
-            Units=units_raw or entry.get("default_units_by_matrix",
-                                         {}).get(matrix, ""),
+            Units=units,
             Qualifier=parsed.qualifier,
             IsNonDetect=int(parsed.is_nondetect),
             IsDetected=int(parsed.is_detected),
@@ -599,6 +600,7 @@ def run_edd_import(
     """
     edd_path = Path(edd_path)
     gdb_path = Path(gdb_path)
+    screening_levels = checked_screening_levels(screening_levels)
 
     # Self-heal the GDB schema (mirrors run_import in import_to_gdb.py): the
     # widened key columns must exist before _existing_key_set reads them.
