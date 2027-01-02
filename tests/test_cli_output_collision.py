@@ -90,3 +90,22 @@ def test_event_report_output_cannot_replace_optional_history(tmp_path):
     assert result.exit_code == 1, result.output
     assert "--output must not overwrite" in result.output
     assert src.read_bytes() == b"tool_name\nread\n"
+
+
+@pytest.mark.parametrize("command", [
+    "run-history-report", "export-summary", "export-report-format-summary-tables",
+    "export-geojson",
+])
+def test_results_csv_cannot_be_the_report_output(tmp_path, command):
+    src = tmp_path / "results.csv"
+    data = b"LocationID,SampleID,AnalyteName,ResultNumeric,Units\nMW-1,A,Benzene,3,ug/L\n"
+    src.write_bytes(data)
+    coords = tmp_path / "coords.csv"
+    coords.write_bytes(b"location_id,x,y\nMW-1,1,2\n")
+    extra = ["--coords-csv", str(coords)] if command == "export-geojson" else []
+    result = CliRunner().invoke(autogis, [
+        "envmon", command, "--results-csv", str(src), "--output", str(src), *extra])
+
+    assert result.exit_code == 1, result.output
+    assert "--output must not overwrite an input file" in result.output
+    assert src.read_bytes() == data

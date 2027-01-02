@@ -165,7 +165,7 @@ def _reject_result_overwrite(ctx):
 
     merge-event-results checks its full source list after directory expansion.
     """
-    if "results_path" not in ctx.params and "history_csv" not in ctx.params:
+    if {"results_path", "results_csv", "history_csv"}.isdisjoint(ctx.params):
         return
     name = "out" if "out" in ctx.params else "output"
     if out := ctx.params.get(name):
