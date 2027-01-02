@@ -3,7 +3,6 @@
 """
 
 import math
-import os
 import uuid
 from pathlib import Path
 
@@ -20,6 +19,7 @@ from autogis.adapters.cli._shared import (
     _reject_report_path_in_artifact,
     _render_qa,
     _resolve_or_fail,
+    _same_file,
     envmon,
     qa_report_options,
 )
@@ -902,40 +902,30 @@ def _reject_harvest_input_overwrite(harvest_dir, *out_paths):
     root = _resolve_or_fail(harvest_dir)
     manifest_paths = tuple(_resolve_or_fail(root / n)
                            for n in ("manifest.json", "manifest.csv"))
-    def identity(value):
-        return str(value).replace("\\", "/").casefold()
-
     input_paths = manifest_paths + load_harvest_input_paths(root)
-    inputs = {identity(p) for p in input_paths}
-    outputs = [(p, Path(p), identity(_resolve_or_fail(p)))
-               for p in out_paths if p]
-    if len({key for _, _, key in outputs}) != len(outputs):
-        raise click.ClickException(
-            "multiple outputs resolve to the same output path")
-    checked_outputs = []
-    for p, target, key in outputs:
-        if key in inputs:
+    outputs = [(p, _resolve_or_fail(p)) for p in out_paths if p]
+    for i, (p, resolved) in enumerate(outputs):
+        try:
+            for _, other in outputs[:i]:
+                if _same_file(resolved, other):
+                    kind = "path" if resolved == other else "file"
+                    raise click.ClickException(
+                        f"multiple outputs resolve to the same output {kind}")
+            # Only the reserved manifest names can be absent from the harvest.
+            inputs = input_paths if resolved.exists() else manifest_paths
+            if any(_same_file(resolved, candidate) for candidate in inputs):
+                raise click.ClickException(
+                    f"output path {p} would overwrite a harvest input")
+        except (OSError, ValueError) as exc:
             raise click.ClickException(
-                f"output path {p} would overwrite a harvest input")
+                f"cannot verify output path {p}: {exc}") from exc
+
+    for p, _ in outputs:
+        target = Path(p)
         if target.exists() and not target.is_file():
             raise click.ClickException(
                 f"output path {p} is not a writable file target")
-        if target.exists():
-            try:
-                if any(candidate.exists()
-                       and os.path.samefile(target, candidate)
-                       for candidate in input_paths):
-                    raise click.ClickException(
-                        f"output path {p} would overwrite a harvest input")
-                if any(os.path.samefile(target, candidate)
-                       for candidate in checked_outputs):
-                    raise click.ClickException(
-                        "multiple outputs resolve to the same output file")
-            except OSError as exc:
-                raise click.ClickException(
-                    f"cannot verify output path {p}: {exc}") from exc
-            checked_outputs.append(target)
-        else:
+        if not target.exists():
             # A sibling probe can succeed beside a dangling or looping link (#760).
             _check_report_writable(p)
         try:

@@ -308,6 +308,18 @@ def compare_drone_surfaces_cmd(gdb_path, primary_product_id,
     )
 
 
+def _refuse_report_selection(qa, out, report, error):
+    """Fail the requested QA report and leave any earlier output intact."""
+    from autogis.core.common.qa import SEV_ERROR
+
+    qa.add(SEV_ERROR, "report_selection_refused", str(error))
+    if Path(out).is_file():
+        qa.add(SEV_ERROR, "report_stale_output",
+               f"{out} belongs to an earlier run and does not reflect this input. "
+               "The file was left in place.")
+    _render_qa(qa, report, "warning")
+
+
 @envmon.command("build-max-result-dataset")
 @click.option("--results", "results_path", required=True, type=click.Path(exists=True))
 @click.option("--screening-levels", "sl_path", default=None, type=click.Path(exists=True))
@@ -330,7 +342,8 @@ def build_max_result_dataset_cmd(results_path, sl_path, analytes, wells,
     qa = QACollector()
     rows = _read_csv_rows(results_path, qa=qa)
     try:
-        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT) if sl_path else None
+        sl = load_flat_screening_levels(
+            Path(sl_path), unit=SCREEN_UNIT, preserve_precision=True) if sl_path else None
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     try:
@@ -341,7 +354,7 @@ def build_max_result_dataset_cmd(results_path, sl_path, analytes, wells,
             date_from=date_from, date_to=date_to, include_nd=include_nd, qa=qa,
         )
     except ValueError as exc:
-        raise click.ClickException(str(exc))
+        return _refuse_report_selection(qa, out, report, exc)
     write_max_result_csv(records, Path(out))
     exceed = sum(1 for r in records if r.has_exceedance)
     click.echo(f"Records: {len(records)}  Exceedances: {exceed}  Output: {out}")
@@ -366,7 +379,8 @@ def build_compliance_table_cmd(results_path, sl_path, analytes, date_from, out, 
     qa = QACollector()
     rows = _read_csv_rows(results_path, qa=qa)
     try:
-        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT) if sl_path else None
+        sl = load_flat_screening_levels(
+            Path(sl_path), unit=SCREEN_UNIT, preserve_precision=True) if sl_path else None
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     analyte_list = [a.strip() for a in analytes.split(",")] if analytes else None
@@ -375,7 +389,7 @@ def build_compliance_table_cmd(results_path, sl_path, analytes, date_from, out, 
                                           analytes=analyte_list,
                                           date_from=date_from, qa=qa)
     except ValueError as exc:
-        raise click.ClickException(str(exc))
+        return _refuse_report_selection(qa, out, report, exc)
     write_compliance_workbook(result, Path(out))
     click.echo(f"Wells: {result.well_count}  Analytes: {result.analyte_count}  "
                f"With exceedances: {result.locations_with_exceedances}  Output: {out}")
@@ -529,7 +543,7 @@ def build_exceedance_event_cmd(results_path, sl_path, rule, event_date,
     qa = QACollector()
     rows = _read_csv_rows(results_path, qa=qa)
     try:
-        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT)
+        sl = load_flat_screening_levels(Path(sl_path), unit=SCREEN_UNIT, preserve_precision=True)
     except ConfigError as exc:
         raise click.ClickException(str(exc))
     date_range = (date_from, date_to) if (date_from and date_to) else None
@@ -538,7 +552,7 @@ def build_exceedance_event_cmd(results_path, sl_path, rule, event_date,
             rows, sl, rule=rule, event_date=event_date,
             date_range=date_range, qa=qa)
     except ValueError as exc:
-        raise click.ClickException(str(exc))
+        return _refuse_report_selection(qa, out, report, exc)
     write_exceedance_event_csv(records, Path(out))
     exceed = sum(1 for r in records if r.has_exceedance)
     click.echo(f"Records: {len(records)}  Exceedances: {exceed}  Output: {out}")

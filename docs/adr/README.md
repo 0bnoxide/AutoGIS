@@ -172,6 +172,7 @@ Each ADR follows this structure:
 | [151](0151-reg-table-converts-reported-units.md) | The regulatory table converts ReportedUnits to ug/L; unconvertible units refuse it (#757) | Accepted | 2026-12-21 |
 | [152](0152-reg-table-refusal-flags-stale-out.md) | A refused regulatory table flags an earlier --out; a non-finite detect refuses it (#773, #774) | Proposed | 2026-12-22 |
 | [153](0153-report-commands-convert-reported-units.md) | The other report commands convert ReportedUnits (ug/L; trend charts per dimension) (#771) | Proposed | 2026-12-22 |
+| [155](0155-report-selection-ties.md) | Choose report results independently of input order (#755) | Proposed | 2027-01-01 |
 
 ## File naming
 
