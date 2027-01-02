@@ -107,26 +107,28 @@ def _resolve_command(path: Sequence[str]) -> click.Command:
     return node
 
 
-def _step_values(step, leaf):
-    """Use the strings passed through build_argv and Click's paste-quote cleanup."""
+def _step_value(param, value):
+    """Match build_argv and the child's paste-quote cleanup for file checks."""
     from autogis.adapters.cli._shared import _strip_paste_quotes
 
-    def clean(value):
-        return _strip_paste_quotes(str(value))
+    if value is None:
+        if isinstance(param.type, click.Path) and isinstance(param.default, (str, Path)):
+            return param.default
+        return None
+    if getattr(param, "is_flag", False):
+        return value
+    if isinstance(value, (list, tuple)):
+        if param.multiple or param.nargs != 1:
+            return [_strip_paste_quotes(str(x)) for x in value]
+        if isinstance(param, click.Argument):
+            if len(value) != 1:
+                raise ValueError(f"{param.name} needs exactly one argument")
+            value = value[0]
+    return _strip_paste_quotes(str(value))
 
-    values = {}
-    for param in leaf.params:
-        name = param.name
-        value = step.values.get(name)
-        if value is None:
-            continue
-        if getattr(param, "is_flag", False):
-            values[name] = value
-        elif isinstance(value, (list, tuple)) and (param.multiple or param.nargs != 1):
-            values[name] = [clean(x) for x in value]
-        else:
-            values[name] = clean(value)
-    return values
+
+def _step_values(step, leaf):
+    return {p.name: _step_value(p, step.values.get(p.name)) for p in leaf.params}
 
 
 def recipe_paths(workflow, root):
@@ -137,7 +139,11 @@ def recipe_paths(workflow, root):
         if step.command is None:
             continue
         leaf = _resolve_command(step.command)
+        if leaf.name == "run-recipe":
+            raise ValueError("Nested recipe paths cannot be preflighted")
         values = _step_values(step, leaf)
+        if leaf.name == "event-status" and step.values.get("run_history_path") is None:
+            values.pop("run_history_path")  # intentional ledger update (ADR-0093)
         yield root / f"step_{index:02d}" / "qa.csv"
         for _, path in _path_options(leaf, values):
             yield path

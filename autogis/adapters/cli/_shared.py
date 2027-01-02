@@ -461,8 +461,10 @@ def _stat_or_none(path, *, follow_symlinks=True):
 
 def _path_key(value):
     path = os.path.normcase(os.path.realpath(value))
-    # Win32 strips trailing periods and spaces even for a yet-to-be-created file.
-    return path.rstrip(". ") if _IS_WINDOWS else path
+    if not _IS_WINDOWS:
+        return path
+    # Win32 strips trailing dots/spaces on components and accepts the default stream.
+    return "\\".join(part.rstrip(". ") for part in path.removesuffix("::$data").split("\\"))
 
 
 def _same_file(a, b) -> bool:

@@ -286,3 +286,61 @@ def test_derived_alias_never_replaces_raster(monkeypatch, link):
                   "--out", "terrain", "--report", report)
     assert result.exit_code == 1, result.output
     assert _files() == before
+
+
+def test_workflow_uses_single_positional_directory():
+    Path("boring").mkdir()
+    src = Path("boring/lithology.csv")
+    src.write_bytes(b"BoringID,Top,Bottom\n")
+    step = Step(("envmon", "validate-boring-logs"),
+                {"input_dir": ["boring"], "report": str(src)})
+    result = run_step(step, job_dir="job")
+    assert result.decision is Decision.HALT
+    assert _files() == {src: b"BoringID,Top,Bottom\n"}
+
+
+def test_recipe_protects_default_registry_from_parent_history(monkeypatch):
+    Path("src.csv").write_bytes(b"source")
+    step = {"command": ["envmon", "register-source-doc"],
+            "values": {"file_path": "src.csv", "site_id": "S", "event_id": "E",
+                       "tool_name": "register-source-doc"}}
+    Path("r.json").write_text(json.dumps({"name": "R", "steps": [step]}), encoding="utf-8")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", "source_docs.csv")
+    result = _run("run-recipe", "r.json", "--job-root", "jobs")
+    assert result.exit_code == 0, result.output
+    registry = Path("source_docs.csv").read_bytes()
+    assert b"src.csv" in registry and b"run-recipe" not in registry
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Win32 aliases")
+@pytest.mark.parametrize("report", ["sub./m.csv", "sub/m.csv::$DATA"])
+def test_workflow_checks_windows_alias_before_mkdir(report):
+    Path("src.csv").write_bytes(b"SampleID\nA\n")
+    step = Step(("envmon", "merge-event-results"),
+                {"result_paths": ["src.csv"], "out": "sub/m.csv", "report": report})
+    result = run_step(step, job_dir="job")
+    assert result.decision is Decision.HALT
+    assert not Path("sub").exists()
+
+
+def test_nested_recipe_does_not_append_to_inner_source(monkeypatch):
+    src = Path("a.csv")
+    src.write_bytes(b"SampleID\nA\n")
+    inner = {"command": ["envmon", "merge-event-results"],
+             "values": {"result_paths": [str(src)], "out": "merged.csv"}}
+    outer = {"command": ["envmon", "run-recipe"],
+             "values": {"recipe": "inner.json", "job_root": "inner_jobs"}}
+    for name, step in (("inner", inner), ("outer", outer)):
+        Path(name + ".json").write_text(json.dumps({"name": name, "steps": [step]}),
+                                        encoding="utf-8")
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(src))
+    result = _run("run-recipe", "outer.json", "--job-root", "jobs")
+    assert result.exit_code == 0, result.output
+    assert src.read_bytes() == b"SampleID\nA\n"
+
+
+def test_workflow_rejects_multiple_values_for_one_directory():
+    step = Step(("envmon", "validate-boring-logs"), {"input_dir": ["one", "two"]})
+    with pytest.raises(ValueError, match="exactly one argument"):
+        run_step(step, job_dir="job")
+    assert not Path("job").exists()
