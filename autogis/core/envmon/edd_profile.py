@@ -66,6 +66,36 @@ class LabEDDProfile:
             path=path,
         )
 
+    def qc_run_column(self, qa: QACollector) -> str | None:
+        """Return a certified result header, "" for opt-out or None on invalid input."""
+        if not isinstance(self.columns, dict):
+            qa.add(SEV_ERROR, "edd_profile_bad_columns", "Profile columns must be a mapping.")
+            return None
+        if "qc_run_id" not in self.columns:
+            return ""
+        from .equis_reader import EQUIS_READER_INPUTS
+
+        name = self.columns["qc_run_id"]
+        # No alternate headers, synthesized metadata, or repurposed data fields.
+        mapped = {source for role, spec in self.columns.items() if role != "qc_run_id"
+                  for source in (spec if isinstance(spec, list) else [spec])
+                  if isinstance(source, str)}
+        if (self.format == "equis_xls" and not self.test_sheet
+                and self.columns.get("dilution_factor") == "__equis_method_dilution_key"
+                and isinstance(name, str) and name and name == name.strip().casefold()
+                and not name.startswith(("__", "#"))
+                and name not in mapped and name not in EQUIS_READER_INPUTS
+                and isinstance(self.source_aliases, dict)
+                and all(isinstance(k, str) and isinstance(v, str)
+                        for k, v in self.source_aliases.items())
+                and name not in self.source_aliases
+                and name not in self.source_aliases.values()):
+            return name
+        qa.add(SEV_ERROR, "equis_invalid_qc_run_id",
+               "qc_run_id requires one dedicated, normalized EQuIS result column "
+               "and the standard dilution key, without a test sheet.")
+        return None
+
     def resolve_column(self, row: dict, field: str) -> str | None:
         """Return the row value for a canonical field, or None if not found.
 
@@ -82,6 +112,8 @@ class LabEDDProfile:
 
 
 def validate_edd_profile(profile: LabEDDProfile, qa: QACollector) -> None:
+    if profile.qc_run_column(qa) is None:
+        return
     if profile.format not in _VALID_FORMATS:
         qa.add(SEV_ERROR, "edd_profile_bad_format",
                f"Unknown format '{profile.format}'; expected one of "

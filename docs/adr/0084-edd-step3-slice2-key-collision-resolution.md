@@ -1,6 +1,7 @@
 # ADR-0084: EDD Step 3 slice 2 — key-collision resolution
 
-**Status:** Accepted, **partially reverted post-merge** — the analytical method
+**Status:** Accepted, **amended 2027-01-01 for #244** (see owner amendment below).
+Originally **partially reverted post-merge** — the analytical method
 fold stands; the QC run-instance auto-resolution was reverted to a fail-safe
 blocking guard after a post-merge review found two data-integrity gaps. See
 **Post-merge revision (2026-07-15)** below. The QC half of #230 is reopened.
@@ -189,6 +190,61 @@ to "safely blocked, pending a run-identity design." Refinements 2–3 and 5 of t
 Implementation section below described the withdrawn QC mechanism and no longer
 apply; refinement 1 (analytical-only fold) and 4 (format-agnostic guard, now
 always-blocking) stand.
+
+## Owner amendment for #244 (2027-01-01)
+
+The owner approved using stable lab-supplied analysis or run IDs and blocking
+ambiguous collisions without them. The reverted ordinal and value-equality
+rules above remain withdrawn. The nine `Env_QCResults` key parts are unchanged.
+
+**Source contract.** For a lab that guarantees one immutable, case-insensitive
+text ID per analysis across export revisions, add a single mapping under
+`columns` in a dedicated EQuIS profile. For example, a synthetic result header
+`#Certified_Run_ID` maps as `qc_run_id: certified_run_id`. Use the normalized,
+direct result-sheet header and the standard
+`dilution_factor: __equis_method_dilution_key` mapping. The lab must guarantee
+that distinct runs under the same key have distinct IDs and that the same
+analysis retains its ID when exported alone, reordered or corrected. A profile
+author must verify this upstream guarantee before enabling the mapping. Cell
+validation alone cannot establish it.
+
+- Every QC row in that profile requires the ID, including singletons. Read
+  the source as text, trim outer whitespace, require ASCII letters or digits
+  first and ASCII letters, digits, dots, underscores or hyphens thereafter.
+  Reserve `NA`, `NONE` and `NULL` as missing. Export literal values. BIFF
+  exposes cached text through xlrd, so the lab must exclude formulas. XLSX
+  formula cells are rejected even if cached.
+- Append `RUN=<uppercase ID>` as the final token in `MethodDilutionKey`.
+  For two recoveries of 97, `1|INITIAL|Dry|RUN=A17` and
+  `1|INITIAL|Dry|RUN=A18` both land. Importing A17 alone, then A18 and A17,
+  inserts one record each time. Replaying either ID skips its existing key,
+  even with a corrected recovery. The append operation never updates a value.
+- Missing, duplicate or invalid ID headers and unusable cells on QC rows
+  trigger `equis_invalid_qc_run_id`. The ID header must itself be literal
+  text. Check both the header and each ID against XLSX shared strings to
+  catch lossy decoding. Opted-in exports must preserve the other key
+  inputs across revisions. Require unambiguous sample joins and a matching
+  analysis batch for every QC row when the profile declares that field.
+  Duplicate normalized headers, conflicting samples or analysis batches
+  and unmatched result samples block the file.
+  A repeated full key still triggers
+  `edd_key_collision`, even for identical values. The TEXT(64) guard still
+  rejects overlength keys. All three failures stop every result and sample
+  append. Use `envmon import-edd` for these profiles. The analytical-only
+  batch CSV path rejects workbooks with opted-in QC rows.
+- The stock WMRD synthetic layout supplies `analysis_date`, a sample ID and
+  batch IDs. None establishes per-run identity. No shipped WMRD, Mining or
+  NYSDEC profile opts in. Their within-file collisions still block. Separate
+  exports of indistinguishable runs cannot be distinguished from a replay.
+  [ADR-0090](0090-edd-step3-slice2b-dialects.md) R9 and the epar4
+  timestamp checks remain exclusive to the test-sheet path. Analytical
+  keys are unchanged.
+- Enabling, changing or removing the mapping changes every affected QC key.
+  Keep a single contract for the entire import history. Only enable it for
+  new histories or after a separately approved reconciliation of legacy
+  rows. No migration is authorized here. Assigning IDs from prior database
+  contents would make rebuilds depend on arrival order and cannot supply
+  missing evidence of distinct analyses.
 
 ## Alternatives considered
 

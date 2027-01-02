@@ -19,6 +19,13 @@ from .result_parser import (
 )
 
 
+# Structural reader failures gate both the GDB and the analytical CSV path.
+EDD_IDENTITY_ERRORS = frozenset({
+    "equis_test_key_collision", "equis_invalid_run_timestamp",
+    "equis_invalid_qc_run_id", "edd_profile_bad_columns",
+})
+
+
 # ---------------------------------------------------------------------------
 # File reading
 # ---------------------------------------------------------------------------
@@ -33,6 +40,9 @@ def read_edd_file(path: Path, profile: LabEDDProfile,
     (wqx_csv, equis_xls) emit warnings through it.
     """
     path = Path(path)
+    if (profile.format != "equis_xls"
+            and profile.qc_run_column(qa if qa is not None else QACollector()) is None):
+        return []
     if profile.format == "flat_csv":
         return _read_flat_csv(path, profile)
     if profile.format == "two_tab_xlsx":
@@ -658,8 +668,7 @@ def run_edd_import(
     # Reader structural failures must block every append, including valid
     # siblings; per-row QA.ERROR alone does not gate the writer.
     bad += sum(1 for r in qa.records[qa_start:]
-               if r.category in {"equis_test_key_collision",
-                                 "equis_invalid_run_timestamp"})
+               if r.category in EDD_IDENTITY_ERRORS)
 
     if bad:
         # Abort before any append: reject the whole batch for adjudication so
