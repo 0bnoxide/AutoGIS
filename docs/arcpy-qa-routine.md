@@ -165,8 +165,23 @@ DXF back:
 ```
 
 Exit 0 means every check passed, 1 means a check failed, and 2 means ArcPy
-was unavailable and nothing ran. It does not replace the viewer, DWG, color,
+or the intended checkout was unavailable and nothing ran. Read
+`$LASTEXITCODE` after the command returns. A printed summary alone cannot
+confirm success. The harness does not replace the viewer, DWG, color,
 linetype or Output Coordinate System checks below.
+
+The command runs both cases in one isolated child. On Windows with Pro
+3.6.1, native shutdown after `ExportCAD` can hang even after Python reports
+success ([#753](https://github.com/0bnoxide/AutoGIS/issues/753)). Esri
+reports a similar symptom under [Task Scheduler](https://support.esri.com/en-us/bug/when-using-the-arcpyconversionexportcad-function-python-bug-000182413).
+The harness exits the ArcPy environments, clears the workspace cache and
+lets the Python exit hooks registered by ArcPy run. On that version the
+child then waits in its final callback so the parent can terminate only
+that child before native DLL detach. Other versions exit normally. The
+parent requires both the private verdict and the expected process exit.
+A missing verdict, unexpected exit or timeout (60 seconds plus 120 per
+run) fails the check. On timeout the worker is stopped and the scratch
+folders can contain partial results.
 
 Run **8.9 Build CAD Export Package** with both selected feature layers.
 
