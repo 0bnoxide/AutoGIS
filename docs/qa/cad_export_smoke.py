@@ -20,7 +20,7 @@ Both scenarios also check that the source feature class gained no fields and
 that no staged ``autogis_cad_*`` dataset is left in the scratch GDB.
 
 Windows + ArcGIS Pro only; ordinary CI never runs it (the pytest suite only
-covers the arcpy-free reader and the not-run exit). From the repo root:
+covers the reader and process protocol without arcpy). From the repo root:
 
     $Py = Join-Path $env:LOCALAPPDATA 'ESRI\\conda\\envs\\arcgispro-py3-autogis\\python.exe'
     & $Py docs/qa/cad_export_smoke.py --runs 2
@@ -32,8 +32,11 @@ directory (or --scratch-root) as evidence and are safe to delete.
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
+import multiprocessing
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -222,19 +225,63 @@ def run_once(arcpy, tool, scratch_root: Path | None) -> bool:
     return run.passed
 
 
-def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--runs", type=int, default=1,
-                    help="repeat in fresh temp folders (default 1)")
-    ap.add_argument("--scratch-root", type=Path, default=None,
-                    help="parent for run folders (default: system temp)")
-    args = ap.parse_args(argv)
-    if args.runs < 1:
-        ap.error("--runs must be at least 1")
+def _worker(report, check, args):
+    """Publish the verdict after the check, ArcPy cleanup and its exit hooks."""
+    # Register before importing arcpy so its Python exit hooks run first.
+    code = 1
+    parked = False
 
+    def isolate():
+        nonlocal parked
+        parked = True
+
+    def finish():
+        sys.stdout.flush()
+        sys.stderr.flush()
+        report.send((code, parked))
+        if parked:
+            # Stay out of native DLL detach until the supervisor reaps us (#753).
+            multiprocessing.parent_process().join()
+
+    atexit.register(finish)
+    code = check(args, isolate)
+    raise SystemExit(code)
+
+
+def _supervise(check, args, timeout):
+    """Require both a private verdict and a signalled process handle."""
+    ctx = multiprocessing.get_context("spawn")
+    reader, writer = ctx.Pipe(duplex=False)
+    child = ctx.Process(target=_worker, args=(writer, check, args))
+    child.start()
+    writer.close()
+    try:
+        if not reader.poll(timeout):
+            print("FAIL: CAD worker timed out.", file=sys.stderr)
+            return 1
+        code, parked = reader.recv()
+        if parked:
+            child.terminate()
+        child.join(10)
+        expected = -signal.SIGTERM if parked else code
+        if type(code) is int and code in (0, 1, 2) and child.exitcode == expected:
+            return code
+        print(f"FAIL: CAD worker verdict {code}, exit {child.exitcode}.", file=sys.stderr)
+        return 1
+    except (EOFError, OSError) as exc:
+        print(f"FAIL: CAD worker communication failed: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        reader.close()
+        if child.is_alive():
+            child.terminate()
+            child.join(10)
+
+
+def _check(args, isolate):
     try:
         import arcpy
-    except ImportError as exc:
+    except (ImportError, RuntimeError) as exc:
         print(f"NATIVE CHECK NOT RUN: arcpy is not importable ({exc}). "
               "Run with the ArcGIS Pro python (arcgispro-py3-autogis); see "
               "docs/arcpy-environment.md. This is not a pass.")
@@ -248,13 +295,34 @@ def main(argv=None) -> int:
         return 2
     sha = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"],
                          capture_output=True, text=True).stdout.strip()
-    print(f"Commit {sha or 'unknown'}; ArcGIS Pro "
-          f"{arcpy.GetInstallInfo().get('Version')}; license {arcpy.ProductInfo()}")
+    version = arcpy.GetInstallInfo().get("Version")
+    print(f"Commit {sha or 'unknown'}; ArcGIS Pro {version}; license {arcpy.ProductInfo()}")
 
-    tool = arcpy.ImportToolbox(str(TOOLBOX)).BuildCADExportPackage
-    passed = [run_once(arcpy, tool, args.scratch_root) for _ in range(args.runs)]
+    if args.scratch_root is not None and not args.scratch_root.is_dir():
+        print(f"FAIL: scratch root is not a directory: {args.scratch_root}", file=sys.stderr)
+        return 1
+    if sys.platform == "win32" and version == "3.6.1":
+        isolate()
+    try:
+        tool = arcpy.ImportToolbox(str(TOOLBOX)).BuildCADExportPackage
+        passed = [run_once(arcpy, tool, args.scratch_root) for _ in range(args.runs)]
+    finally:
+        arcpy.management.ClearWorkspaceCache()
     print(f"\n{sum(passed)}/{len(passed)} run(s) passed.")
     return 0 if all(passed) else 1
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--runs", type=int, default=1,
+                    help="repeat in fresh temp folders (default 1)")
+    ap.add_argument("--scratch-root", type=Path, default=None,
+                    help="parent for run folders (default: system temp)")
+    args = ap.parse_args(argv)
+    if args.runs < 1:
+        ap.error("--runs must be at least 1")
+
+    return _supervise(_check, args, timeout=60 + 120 * args.runs)
 
 
 if __name__ == "__main__":

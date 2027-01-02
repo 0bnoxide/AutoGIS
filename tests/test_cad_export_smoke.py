@@ -1,19 +1,20 @@
 """Arcpy-free checks for the opt-in native CAD export smoke harness (#272).
 
-The harness itself needs ArcGIS Pro; these cover its stdlib DXF readback and
-that it refuses to report a pass when arcpy is missing.
+These exercise DXF readback and the real worker lifecycle without ArcGIS Pro.
 """
+import atexit
 import importlib.util
+import multiprocessing
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "docs" / "qa" / "cad_export_smoke.py"
-_spec = importlib.util.spec_from_file_location("cad_export_smoke", SCRIPT)
-smoke = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(smoke)
+from docs.qa import cad_export_smoke as smoke
+
+SCRIPT = Path(smoke.__file__)
 
 
 def _dxf(tmp_path, body):
@@ -71,8 +72,45 @@ def test_unmatched_points_needs_one_actual_per_expected():
                     reason="arcpy present; the not-run path is unreachable")
 def test_without_arcpy_reports_not_run(tmp_path):
     proc = subprocess.run([sys.executable, "-I", str(SCRIPT)],
-                          capture_output=True, text=True, cwd=tmp_path)
+                          capture_output=True, text=True, cwd=tmp_path, timeout=15)
     assert proc.returncode == 2
     assert "NATIVE CHECK NOT RUN" in proc.stdout
     assert "not a pass" in proc.stdout
+    assert list(tmp_path.iterdir()) == []
+
+
+def _probe(args, isolate):
+    root, result = args
+    if result == "early":
+        raise SystemExit(0)
+    if result == "stuck":
+        time.sleep(60)
+    if result not in (2, "normal"):
+        isolate()
+    atexit.register((root / "cleanup").write_text, "done")
+    if result == "error":
+        raise RuntimeError("injected failure")
+    return 0 if result == "normal" else result
+
+
+@pytest.mark.parametrize(("result", "code"), [
+    (0, 0), (1, 1), (2, 2), ("normal", 0), ("error", 1), ("early", 1), (7, 1),
+])
+def test_worker_requires_verdict_and_runs_cleanup(tmp_path, result, code):
+    assert smoke._supervise(_probe, (tmp_path, result), timeout=15) == code
+    if result != "early":
+        assert (tmp_path / "cleanup").read_text() == "done"
+
+
+def test_stalled_worker_never_passes(tmp_path):
+    before = set(multiprocessing.active_children())
+    assert smoke._supervise(_probe, (tmp_path, "stuck"), timeout=0.5) == 1
+    assert set(multiprocessing.active_children()) <= before
+
+
+def test_bad_run_count_never_starts_worker(tmp_path):
+    result = subprocess.run([sys.executable, "-I", str(SCRIPT), "--runs", "0"],
+                            capture_output=True, text=True, cwd=tmp_path, timeout=15)
+    assert result.returncode == 2
+    assert "--runs must be at least 1" in result.stderr
     assert list(tmp_path.iterdir()) == []
