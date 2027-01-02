@@ -3,10 +3,11 @@
 Checklist mirrors the Approved design spec
 docs/superpowers/specs/2026-06-28-build-monitoring-report-appendix-design.md
 """
-from pathlib import Path
-
+import pytest
+from click.testing import CliRunner
 from openpyxl import load_workbook
 
+from autogis.adapters.cli import autogis
 from autogis.core.envmon.report_appendix_builder import (
     AppendixSheetSpec,
     build_appendix_sheet_specs,
@@ -153,3 +154,59 @@ def test_empty_results_produces_placeholder_not_crash(tmp_path):
     assert out.exists()
     assert len(load_workbook(out).worksheets) >= 1
     assert any(r.category == "empty_appendix_workbook" for r in res.qa.records)
+
+
+def _appendix(tmp_path, rows, *args):
+    src, out = tmp_path / "results.csv", tmp_path / "appendix.xlsx"
+    src.write_text("LocationID,SampleID,SampleDate,AnalyteName,ResultNumeric,Qualifier,Units\n"
+                   + "\n".join(rows), encoding="utf-8")
+    result = CliRunner().invoke(autogis, [
+        "envmon", "build-report-appendix", "--results", str(src), "--out", str(out), *args])
+    return result, out
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("options,dates,values", [
+    ([], ["2025-09-01", "2025-10-01"], [2, 3, "--", 4]),
+    (["--event-dates", "2025-10-01"], ["2025-10-01"], [3, 4]),
+    (["--event-dates", "10/1/2025,9/1/2025,2025-10-01"], ["2025-09-01", "2025-10-01"], [2, 3, "--", 4]),
+])
+def test_appendix_columns_are_calendar_days(tmp_path, reverse, options, dates, values):
+    rows = ["MW-1,A,9/1/2025,Benzene,2,,ug/L",
+            "MW-1,B,10/1/2025 0:00:00,Benzene,3,,ug/L",
+            "MW-1,C,2025-10-01T16:00,Benzene,0.003,,mg/L",
+            "MW-2,D,10/1/2025 9:14:00,Benzene,4,,ug/L",
+            "MW-1,A-FD,bad,Benzene,999,,ug/L"]
+    result, out = _appendix(tmp_path, rows[::-1] if reverse else rows, *options)
+    assert result.exit_code == 0, result.output
+    ws = load_workbook(out).active
+    assert [c.value for c in ws[2][2:]] == dates * 2
+    assert [c.value for c in ws[3][2:]] == values
+    assert [c.value for c in ws[4][2:]] == ["--" if v == "--" else "1/1" for v in values]
+
+
+@pytest.mark.parametrize("day,options,error", [
+    ("", [], "SampleDate"), ("2/30/2025", [], "SampleDate"),
+    ("9/1/2025", ["--event-dates", "2025-09-01,bad"], "--event-dates"),
+    ("9/1/2025", ["--event-dates", ""], "--event-dates"),
+])
+def test_appendix_refuses_unreadable_dates(tmp_path, day, options, error):
+    result, out = _appendix(tmp_path, [f"MW-1,A,{day},Benzene,2,,ug/L"], *options)
+    assert result.exit_code == 1, result.output
+    assert error in result.output
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("other", ["7,", "3,J"])
+def test_appendix_refuses_conflicting_primaries_before_writing(tmp_path, other):
+    rows = ["MW-1,A,10/1/2025 9:14:00,Benzene,3,,ug/L",
+            f"MW-1,B,2025-10-01T16:00,Benzene,{other},ug/L"]
+    out = tmp_path / "appendix.xlsx"
+    out.write_bytes(b"prior workbook")
+    for order in (rows, rows[::-1]):
+        result, _ = _appendix(tmp_path, order)
+        assert result.exit_code == 1, result.output
+        assert "conflicting" in result.output
+        assert "MW-1" in result.output
+        assert "2025-10-01" in result.output
+        assert out.read_bytes() == b"prior workbook"

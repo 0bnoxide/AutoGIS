@@ -1459,10 +1459,12 @@ def test_cancel_during_running_step_ends_after_it_completes(qapp, monkeypatch):
     # run (a worker exists -> its _on_result will); the run ends CANCELLED once
     # that step completes, and later steps never run.
     release = threading.Event()
+    started = threading.Event()
     calls = {"n": 0}
 
     def fake(step, job_dir, **kw):
         calls["n"] += 1
+        started.set()
         release.wait(timeout=5)
         return StepResult(Decision.CONTINUE, "ok", exit_code=0)
 
@@ -1471,7 +1473,7 @@ def test_cancel_during_running_step_ends_after_it_completes(qapp, monkeypatch):
     _add_step(win, "envmon validate-rtk-survey", csv="a.csv")
     _add_step(win, "envmon validate-rtk-survey", csv="b.csv")
     win._on_run_workflow()
-    QTest.qWait(50)                        # step 1 in flight, blocked on release
+    _pump_until(started.is_set)            # step 1 in flight, blocked on release
     win._on_cancel()
     assert win._runner is not None         # NOT finished -- a worker is in flight
     release.set()

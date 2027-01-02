@@ -262,6 +262,23 @@ def test_exceeds_screening_level_benzene_gw(tmp_path):
 # run_edd_import orchestrator
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("value", [True, float("nan")])
+def test_run_edd_import_rejects_levels_before_schema(tmp_path, monkeypatch, value):
+    from autogis.core.common.config import ConfigError
+    from autogis.core.envmon import edd_importer
+
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("invalid thresholds reached the GDB")
+
+    monkeypatch.setattr(edd_importer, "create_or_update_gdb_schema", unexpected_write)
+    monkeypatch.setattr(edd_importer, "create_edd_import_batch", unexpected_write)
+    levels = {"GW": {"Lead": {"value": "5"}, "Benzene": {"value": value}}}
+    with pytest.raises(ConfigError, match="GW.*Benzene.*number"):
+        edd_importer.run_edd_import(FIXTURE_CSV, _profile(tmp_path), tmp_path / "test.gdb",
+                                    "TEST", ANALYTES, levels)
+    assert levels["GW"]["Lead"]["value"] == "5"
+
+
 def test_run_edd_import_calls_lifecycle(tmp_path, monkeypatch):
     """Verify run_edd_import calls import_to_gdb lifecycle functions in order."""
     import autogis.core.envmon.edd_importer as mod

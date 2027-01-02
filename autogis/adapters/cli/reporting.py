@@ -713,7 +713,7 @@ def verify_report_package_cmd(package_dir, report, fail_on):
 @click.option("--group-map", "group_map_path", default=None, type=click.Path(exists=True))
 @click.option("--site", "site_id", default="")
 @click.option("--event-dates", default=None,
-              help="Comma-separated event dates to include (default: all).")
+              help="Comma-separated calendar days (YYYY-MM-DD or M/D/YYYY). Default: all.")
 @click.option("--out", required=True, type=click.Path(dir_okay=False))
 @click.option("--report", default=None, type=click.Path())
 def build_report_appendix_cmd(results_path, sl_path, group_map_path, site_id,
@@ -733,7 +733,7 @@ def build_report_appendix_cmd(results_path, sl_path, group_map_path, site_id,
         raise click.ClickException(str(exc))
     group_map = (_read_yaml(group_map_path)
                  if group_map_path else None)
-    dates = [d.strip() for d in event_dates.split(",")] if event_dates else None
+    dates = [d.strip() for d in event_dates.split(",")] if event_dates is not None else None
     specs = build_appendix_sheet_specs(rows, screening_levels=sl,
                                        group_map=group_map)
     result = write_appendix_workbook(rows, specs, Path(out), site_id=site_id,
@@ -935,6 +935,9 @@ def _reject_harvest_input_overwrite(harvest_dir, *out_paths):
                 raise click.ClickException(
                     f"cannot verify output path {p}: {exc}") from exc
             checked_outputs.append(target)
+        else:
+            # A sibling probe can succeed beside a dangling or looping link (#760).
+            _check_report_writable(p)
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.exists():
