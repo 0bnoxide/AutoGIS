@@ -173,7 +173,7 @@ Each ADR follows this structure:
 | [152](0152-reg-table-refusal-flags-stale-out.md) | A refused regulatory table flags an earlier --out; a non-finite detect refuses it (#773, #774) | Proposed | 2026-12-22 |
 | [153](0153-report-commands-convert-reported-units.md) | The other report commands convert ReportedUnits (ug/L; trend charts per dimension) (#771) | Proposed | 2026-12-22 |
 | [154](0154-surface-accuracy-engine.md) | Assess Surface Accuracy with a pinned private companion wheel | Proposed | 2026-12-25 |
-| [155](0155-report-selection-ties.md) | Choose report results independently of input order (#755) | Proposed | 2027-01-01 |
+| [155](0155-report-selection-ties.md) | Choose report results independently of input order (#755) | Accepted | 2027-01-01 |
 
 ## File naming
 
