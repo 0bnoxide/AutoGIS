@@ -82,17 +82,31 @@ sample dates.
   has no conflicting primaries.
 - `build-exceedance-event` and `build-max-result-dataset` still pick tied
   rows by file order. That is tracked separately in #755.
-- **Fraction and depth (owner, 2026-12-18: "Keep refusing for now"):** the
-  canonical results CSV carries `ResultFraction` and `DepthTop_ft` /
-  `DepthBottom_ft`, but the table is keyed only by well and analyte. A Total
-  and a Dissolved result, or two depths, for one well, analyte and event
-  therefore refuse the table. Before this change, the last row silently won.
-  How to report fractions and depths is follow-up #759.
 
-## Open questions (owner)
+### Amendment for fractions and depths (#759, 2027-01-01)
 
-- **Units:** a reading compares value and qualifier but not units, so
-  `3.0 ug/L` and `3.0 mg/L` count as identical (#757).
+The owner approved showing total, dissolved and different depths separately,
+superseding the temporary refusal of 2026-12-18. Keep QC exclusion and choose
+each well's latest primary day **before** splitting samples. A missing result
+on that day cannot be filled from an older day for the same fraction or depth.
+
+- Each worksheet keeps its analyte headers and screening levels. When its
+  results have more than one combination of `ResultFraction`, `DepthTop_ft`
+  and `DepthBottom_ft`, add the populated fields after Location and show one
+  row for each observed combination per well. A single combination keeps
+  the original layout. Count wells once and screen each displayed detect.
+  As in [ADR-0155](0155-report-selection-ties.md), refuse a LocationID
+  shared across sites. Those wells cannot be labeled as one location.
+- Trim fraction labels and standardize Total and Dissolved to uppercase.
+  Compare depths as exact decimals in feet. Blank endpoints stay distinct
+  from zero. Write labels exceeding Excel numeric precision as text.
+  An unreadable depth or a fraction Excel cannot represent blocks
+  the workbook with `reg_table_invalid_dimensions`.
+- Within one well, analyte, day, fraction and depth, conflicting readings
+  still refuse the entire workbook. An identical reading appears once.
+  Compare in ug/L under [ADR-0151](0151-reg-table-converts-reported-units.md).
+  The regulatory table keeps every fraction, so a preferred-fraction filter
+  from ADR-0075 would discard required rows.
 
 ## Alternatives considered
 

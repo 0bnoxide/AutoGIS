@@ -20,3 +20,20 @@ The regulatory table and its fraction and depth policy are unchanged.
 
 **Revisit if** The owner specifies a different occurrence for repeated
 maxima or a format that can carry several sample identities per result.
+
+## Regulatory table rows and detection flags (#759, #778)
+
+**Decision** After the owner's approval, keep the analyte and MCL columns
+together. Add populated fraction and depth fields to the left of the
+analytes when a sheet contains multiple sample combinations. Reject
+ambiguous site IDs before interpreting rows as fractions of a single well.
+
+**Reasoning** Each sample remains readable across analytes without adding
+one column per depth. Preserve exact depth identity with decimal keys and
+write long numeric labels as text when Excel would round them. Use explicit
+canonical nondetect flags as well as the existing qualifiers. An EDD export
+can flag a nondetect while leaving the qualifier and numeric result blank.
+
+**Revisit if** The regulatory format gains site columns or requires
+fraction-specific screening levels. See [ADR-0149](../0149-reg-table-latest-event-per-well.md)
+and [ADR-0151](../0151-reg-table-converts-reported-units.md).

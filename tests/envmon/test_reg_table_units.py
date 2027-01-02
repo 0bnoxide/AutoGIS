@@ -1,6 +1,8 @@
 """#757: generate-reg-tables converts ReportedUnits to the table's ug/L and
 refuses rows whose units it cannot convert (owner, 2026-12-21: "Convert to ug/L")."""
 import csv
+import json
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -149,12 +151,43 @@ def test_nondetects_in_two_units_are_not_a_conflict(tmp_path):
     assert res.workbook_path is not None and cells == {"MW-1": "ND", "MW-2": "ND"}
 
 
-def test_text_detect_with_digits_must_already_be_in_ug_per_l(tmp_path):
-    res, _ = _build([_row("MW-1", "<0.001", "mg/L")], tmp_path)
+@pytest.mark.parametrize("bad", ["1,000", ">100", "1_000", "<0.001", "<0.5", "NA", "", "ND"])
+def test_cli_unscreenable_detect_refuses_workbook(tmp_path, bad):
+    src, out, report = tmp_path / "r.csv", tmp_path / "r.xlsx", tmp_path / "qa.json"
+    with src.open("w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=_HEADER)
+        writer.writeheader()
+        writer.writerow(_row("MW-1", bad, "ug/L", sid="S1"))
+    sl = tmp_path / "sl.yaml"
+    sl.write_text("Benzene: 5\n")
+    result = CliRunner().invoke(main, [
+        "envmon", "generate-reg-tables", "--results", str(src),
+        "--screening-levels", str(sl), "--out", str(out), "--report", str(report)])
+    assert result.exit_code == 1 and not out.exists(), result.output
+    assert "reg_table_non_finite_result: MW-1 Benzene (S1, 2026-06-01)" in result.output
+    assert repr(bad) in result.output and "Exceedances:" not in result.output
+    assert json.loads(report.read_text(encoding="utf-8"))["status"] == "FAIL"
+
+
+@pytest.mark.parametrize("qual", ["ND", " u ", "UJ", "BDL"])
+def test_explicit_nondetect_can_still_carry_text(tmp_path, qual):
+    res, cells = _build([_row("MW-1", "<0.001", "mg/L", qual=qual),
+                         _row("MW-2", "", "", qual=qual)], tmp_path)
+    assert cells == {"MW-1": "ND", "MW-2": "ND"} and res.exceedance_count == 0
+
+
+@pytest.mark.parametrize("value", ["<0.001", "1e308"])
+def test_invalid_or_overflowing_detect_in_other_units(tmp_path, value):
+    res, _ = _build([_row("MW-1", value, "mg/L", qual="J")], tmp_path, sl={})
     assert res.workbook_path is None
-    assert [r.category for r in res.qa.records].count("reg_table_unconvertible_units") == 1
-    res, cells = _build([_row("MW-1", "<1", "ug/L"), _row("MW-2", "NA", "")], tmp_path)
-    assert cells == {"MW-1": "<1", "MW-2": "NA"}
+    assert [r.category for r in res.qa.records] == ["reg_table_non_finite_result"]
+
+
+def test_invalid_detect_outside_latest_primary_event_is_ignored(tmp_path):
+    res, cells = _build([_row("MW-1", ">100", "ug/L", date="2026-05-01"),
+                         _row("MW-1", "1_000", "ug/L", sid="S1-TB"),
+                         _row("MW-1", "6e-3", "mg/L", qual="J")], tmp_path)
+    assert cells == {"MW-1": "6.0**"} and res.exceedance_count == 1
 
 
 @pytest.mark.parametrize("bad", ["inf", "nan", "-Infinity", "1e999"])
@@ -164,6 +197,75 @@ def test_non_finite_detect_refuses_the_table(tmp_path, bad):
     assert res.workbook_path is None
     assert [r.location_id for r in res.qa.records
             if r.category == "reg_table_non_finite_result"] == ["MW-1"]
+
+
+def test_edd_nondetect_flags_reach_the_workbook(tmp_path):
+    from autogis.core.common.qa import QACollector
+    from autogis.core.common.records_csv import write_records_csv
+    from autogis.core.envmon.edd_importer import normalize_edd_rows
+    from autogis.core.envmon.edd_profile import LabEDDProfile
+
+    profile = LabEDDProfile.load(Path(__file__).resolve().parents[2] /
+                                 "autogis/config/lab_profiles/testamerica.yaml")
+    rows = [dict(SysLocCode=f"MW-{i}", CollDate="6/1/2026", Medium="WS",
+                 Chemical="Benzene", Result=value, Unit="ug/L", Qualifier=qual)
+            for i, (value, qual) in enumerate([("<0.001", ""), ("ND", ""), ("6", "U J"), ("7", "J")])]
+    _, records = normalize_edd_rows(rows, profile, "S", "B", {}, {}, QACollector())
+    src = write_records_csv(records, tmp_path / "edd.csv")
+    sl, out = tmp_path / "sl.yaml", tmp_path / "reg.xlsx"
+    sl.write_text("Benzene: 5\n")
+    result = CliRunner().invoke(main, [
+        "envmon", "generate-reg-tables", "--results", str(src),
+        "--screening-levels", str(sl), "--out", str(out)])
+    assert result.exit_code == 0 and "Exceedances: 1" in result.output, result.output
+    assert [c.value for c in openpyxl.load_workbook(out).active["B"][3:]] == [
+        "ND", "ND", "ND", "7.0**"]
+
+
+def test_two_sites_cannot_appear_as_fractions_of_one_well(tmp_path):
+    rows = [dict(_row("MW-1", "12", "ug/L"), SiteID="A", ResultFraction="Total"),
+            dict(_row("MW-1", "3", "ug/L"), SiteID="B", ResultFraction="Dissolved")]
+    for batch in (rows, rows[::-1]):
+        res, _ = _build(batch, tmp_path)
+        assert res.workbook_path is None
+        assert [r.category for r in res.qa.records] == ["reg_table_ambiguous_site"]
+
+
+def test_detection_status_is_part_of_a_reading(tmp_path):
+    detect = dict(_row("MW-1", "6", "ug/L"), IsDetected="1", IsNonDetect="0")
+    nd = dict(detect, IsDetected="0", IsNonDetect="1")
+    res, _ = _build([nd, detect], tmp_path)
+    assert res.workbook_path is None
+    assert [r.category for r in res.qa.records] == ["reg_table_conflicting_results"]
+
+
+@pytest.mark.parametrize("non_detect, detected, qual", [
+    ("1", "1", ""), ("1", "1.0", ""), ("0", "1.0", "U")])
+def test_contradictory_detection_flags_refuse_the_table(tmp_path, non_detect, detected, qual):
+    row = dict(_row("MW-1", "6", "ug/L", qual=qual), IsDetected=detected, IsNonDetect=non_detect)
+    res, _ = _build([row], tmp_path)
+    assert res.workbook_path is None
+    assert [r.category for r in res.qa.records] == ["nondetect_detected_conflict"]
+
+
+@pytest.mark.parametrize("nd, detected, expected", [
+    ("1.0", "0.0", "ND"), ("0", "1e0", "6.0**"), ("", "", "6.0**"),
+    ("garbled", "0", None), ("0.9", "0", None), ("2", "0", None),
+    ("1.00000000000000001", "0", None), ("1", "nan", None), ("0", "-1", None)])
+def test_cli_canonical_detection_flags(tmp_path, nd, detected, expected):
+    src, out, levels = tmp_path / "r.csv", tmp_path / "out.xlsx", tmp_path / "levels.yaml"
+    src.write_text("LocationID,AnalyteName,ResultNumeric,Units,IsNonDetect,IsDetected\n"
+                   f"MW-1,Benzene,6,ug/L,{nd},{detected}\n")
+    levels.write_text("Benzene: 5\n")
+    result = CliRunner().invoke(main, [
+        "envmon", "generate-reg-tables", "--results", str(src),
+        "--screening-levels", str(levels), "--out", str(out)])
+    if expected is None:
+        assert result.exit_code == 1 and not out.exists(), result.output
+        assert "reg_table_invalid_detection_flag" in result.output
+    else:
+        assert result.exit_code == 0, result.output
+        assert openpyxl.load_workbook(out).active["B4"].value == expected
 
 
 def test_non_finite_nondetect_still_prints_nd(tmp_path):
