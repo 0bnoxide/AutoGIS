@@ -20,10 +20,10 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
-from .report_input import SCREEN_UNIT, rows_in_unit, well_result_rows
+from .report_input import SCREEN_UNIT, rows_in_unit, sample_day, well_result_rows
 from ..common.logging import get_logger
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
-from ..common.tabular import optional_finite_float
+from ..common.tabular import InputError, optional_finite_float
 
 LOG = get_logger(__name__)
 
@@ -103,6 +103,34 @@ def _cell_text(row: Optional[dict], nd_qualifier: str) -> Union[str, float]:
     return val if val is not None else nd_qualifier
 
 
+def _event_label(value, source: str) -> str:
+    day = sample_day(value)
+    if day is None:
+        raise InputError(f"{source}: {value!r} is not a readable date. "
+                         "Use YYYY-MM-DD or month/day/year.")
+    return day.isoformat()
+
+
+def _reading(row: dict) -> tuple:
+    # ADR-0149: compare converted numbers as numbers, retaining the qualifier.
+    text = str(row.get("ResultValue", "")).strip()
+    number = optional_finite_float(text)
+    return (text if number is None else number,
+            str(row.get("ResultQualifier", "")).strip().upper())
+
+
+def _appendix_index(rows: List[dict]) -> dict:
+    index = {}
+    for row in rows:
+        key = (row.get("AnalyteName", ""), row.get("LocationID", ""), row["SampleDate"])
+        prior = index.setdefault(key, row)
+        if prior is not row and _reading(prior) != _reading(row):
+            analyte, well, day = key
+            raise InputError(f"{well} {analyte} on {day} has conflicting primary results. "
+                             "Resolve the duplicate results. No workbook was written.")
+    return index
+
+
 def write_appendix_workbook(
     result_rows: List[dict],
     specs: List[AppendixSheetSpec],
@@ -121,22 +149,20 @@ def write_appendix_workbook(
         rows = [r for r in rows if r.get("SiteID", site_id) == site_id]
 
     wells = sorted({r.get("LocationID", "") for r in rows if r.get("LocationID")})
-    all_dates = sorted({r.get("SampleDate", "") for r in rows if r.get("SampleDate")})
-    dates = [d for d in (event_dates or all_dates) if d in all_dates]
-    if event_dates and not dates:
-        # A requested event may have only QC samples. Never substitute another date.
-        specs, wells = [], []
+    rows = [{**r, "SampleDate": _event_label(r.get("SampleDate"), "SampleDate")}
+            for r in rows]
+    days = {r["SampleDate"] for r in rows}
+    if event_dates:
+        days &= {_event_label(d, "--event-dates") for d in event_dates}
+        if not days:
+            # A requested event may have only QC samples. Never substitute another date.
+            specs, wells = [], []
     # #771: shown rows in SCREEN_UNIT; a row on an unshown date can't fail it.
-    rows = rows_in_unit([r for r in rows if r.get("SampleDate", "") in dates],
+    rows = rows_in_unit([r for r in rows if r["SampleDate"] in days],
                         SCREEN_UNIT, qa, nd_lenient=True)
-    # (well, date) column ordering: well-major, date within.
+    dates = sorted(days)
     columns = [(w, d) for w in wells for d in dates]
-
-    # index: (analyte, well, date) -> row dict (last write wins)
-    index: Dict[tuple, dict] = {}
-    for r in rows:
-        index[(r.get("AnalyteName", ""), r.get("LocationID", ""),
-               r.get("SampleDate", ""))] = r
+    index = _appendix_index(rows)
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     wb = Workbook()
