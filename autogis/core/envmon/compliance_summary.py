@@ -129,7 +129,7 @@ def build_compliance_summary(
     # #771: results and nondetect limits in SCREEN_UNIT, the unit
     # screening_levels must be in; after the filters, so a row outside the
     # report can't fail it.
-    rows = rows_in_unit(rows, SCREEN_UNIT, qa,
+    rows = rows_in_unit(rows, SCREEN_UNIT, qa, for_selection=True,
                         also=("ReportingLimit", "DetectionLimit"),
                         nd_qualifiers=nd_qualifiers)
 

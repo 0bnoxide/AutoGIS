@@ -148,7 +148,7 @@ def build_exceedance_event(
                 recommended_action="Add the analyte to the screening-levels YAML."))
 
         # Only the selected event reaches conversion for the date rules.
-        grp = rows_in_unit(grp, SCREEN_UNIT, qa, nd_lenient=True,
+        grp = rows_in_unit(grp, SCREEN_UNIT, qa, for_selection=True, nd_lenient=True,
                            also=("ReportingLimit", "DetectionLimit"))
         grp = drop_non_finite_detects(grp, qa)
         if not grp:

@@ -17,11 +17,11 @@ _AM = "W,A,6/15/2026 9:14:00,Benzene,3,,ug/L,1,Total,1,2"
 _PM = "W,B,2026-06-15T16:00,Benzene,7,,ug/L,1,Total,1,2"
 
 
-def _run(tmp_path, cmd, rows, *options):
+def _run(tmp_path, cmd, rows, *options, levels="Benzene: 5\nLead: 15\n"):
     src, sl = tmp_path / "results.csv", tmp_path / "levels.yaml"
     out = tmp_path / ("report.xlsx" if cmd == "build-compliance-table" else "report.csv")
     src.write_text("\n".join([_HEADER, *rows]), encoding="utf-8")
-    sl.write_text("Benzene: 5\nLead: 15\n", encoding="utf-8")
+    sl.write_text(levels, encoding="utf-8")
     result = CliRunner().invoke(autogis, [
         "envmon", cmd, "--results", str(src), "--screening-levels", str(sl),
         "--out", str(out), *options])
@@ -37,8 +37,10 @@ def test_conflicting_primaries_refuse_whole_event(tmp_path, options, second):
     messages = []
     for rows in ([_AM, second], [second, _AM]):
         result, out = _run(tmp_path, "build-exceedance-event", rows, *options)
-        assert result.exit_code == 1 and "conflicting" in result.output, result.output
-        assert "2026-06-15" in result.output and "Benzene" in result.output
+        assert result.exit_code == 1, result.output
+        assert "conflicting" in result.output, result.output
+        assert "2026-06-15" in result.output
+        assert "Benzene" in result.output
         assert not out.exists()
         messages.append(result.output)
     assert messages[0] == messages[1]
@@ -67,7 +69,8 @@ def test_tied_nondetect_limits_do_not_overwrite_existing_output(tmp_path, cmd, o
     out.write_bytes(b"earlier report")
     for rows in ([nd, other], [other, nd]):
         result, _ = _run(tmp_path, cmd, rows, *options)
-        assert result.exit_code == 1 and "conflicting" in result.output, result.output
+        assert result.exit_code == 1, result.output
+        assert "conflicting" in result.output, result.output
         assert out.read_bytes() == b"earlier report"
 
 
@@ -78,7 +81,8 @@ def test_tied_nondetect_limits_do_not_overwrite_existing_output(tmp_path, cmd, o
 def test_tied_sample_provenance_cannot_be_chosen_by_order(tmp_path, cmd, options):
     for rows in ([_AM, _PM.replace("7,,", "3,,")], [_PM.replace("7,,", "3,,"), _AM]):
         result, out = _run(tmp_path, cmd, rows, *options)
-        assert result.exit_code == 1 and "SampleID" in result.output, result.output
+        assert result.exit_code == 1, result.output
+        assert "SampleID" in result.output, result.output
         assert not out.exists()
 
 
@@ -145,7 +149,93 @@ def test_non_finite_result_in_selected_event_is_always_checked(tmp_path, options
     rows = [_AM.replace("3,,", "nan,,"), _PM]
     for order in (rows, rows[::-1]):
         result, out = _run(tmp_path, "build-exceedance-event", order, *options)
-        assert result.exit_code == 1 and "result_non_finite" in result.output, result.output
+        assert result.exit_code == 1, result.output
+        assert "result_non_finite" in result.output, result.output
         with out.open(encoding="utf-8") as stream:
             [record] = csv.DictReader(stream)
-        assert record["sample_id"] == "B" and record["has_exceedance"] == "True"
+        assert record["sample_id"] == "B"
+        assert record["has_exceedance"] == "True"
+
+
+@pytest.mark.parametrize("cmd,options", [
+    ("build-max-result-dataset", ["--include-nd"]), ("build-exceedance-event", []),
+    ("build-exceedance-event", _LATEST),
+])
+@pytest.mark.parametrize("left,right", [
+    ("ND,,,1", "nd,,,1"), ("NA,,,1", "na,,,1"),
+    ("ND,,ug/L,1", "nd,,ug/L,1"), ("<0.001,U,mg/L,0.001", "<1,U,ug/L,1"),
+    ("1.234567890123,,ug/L,1", "0.001234567890123,,mg/L,0.001"),
+])
+def test_equivalent_tied_readings(tmp_path, cmd, options, left, right):
+    rows = [_AM.replace("3,,ug/L,1", text) for text in (left, right)]
+    outputs = []
+    for order in (rows, rows[::-1]):
+        result, out = _run(tmp_path, cmd, order, *options)
+        assert result.exit_code == 0, result.output
+        outputs.append(out.read_bytes())
+    assert outputs[0] == outputs[1]
+
+
+def test_precision_does_not_select_an_earlier_maximum(tmp_path):
+    old = _AM.replace("6/15/2026", "6/1/2026").replace("3,,ug/L", "1.234567890123,,ug/L")
+    newer = _PM.replace("7,,ug/L", "0.001234567890123,,mg/L")
+    for rows in ([old, newer], [newer, old]):
+        for cmd in ("build-exceedance-event", "build-max-result-dataset"):
+            result, out = _run(tmp_path, cmd, rows)
+            assert result.exit_code == 0, result.output
+            with out.open(encoding="utf-8") as stream:
+                [record] = csv.DictReader(stream)
+            assert record.get("sample_id", record.get("max_sample_id")) == "B"
+        summary = build_compliance_summary(list(csv.DictReader([_HEADER, *rows])))
+        assert summary.records[0].max_event_date == "2026-06-15T16:00"
+
+
+@pytest.mark.parametrize("levels", ["Lead: 15\n", "Benzene: 0\n"])
+def test_no_ratio_cannot_break_same_day_conflicts(tmp_path, levels):
+    result, out = _run(tmp_path, "build-exceedance-event", [_AM, _PM], levels=levels)
+    assert result.exit_code == 1, result.output
+    assert "conflicting" in result.output
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("cmd", ["build-exceedance-event", "build-max-result-dataset"])
+def test_unequal_scores_on_one_day_have_a_unique_maximum(tmp_path, cmd):
+    for order in ([_AM, _PM], [_PM, _AM]):
+        result, out = _run(tmp_path, cmd, order)
+        assert result.exit_code == 0, result.output
+        with out.open(encoding="utf-8") as stream:
+            [record] = csv.DictReader(stream)
+        assert record.get("sample_id", record.get("max_sample_id")) == "B"
+
+
+@pytest.mark.parametrize("other", [
+    "<2,U,ug/L,1", "<1,U,ug/L,2", "<1,U,ppm,1", "<text1,U,mg/L,1", "<1e307,U,mg/L,1",
+])
+def test_unresolved_nondetect_threshold_or_units_still_refuse(tmp_path, other):
+    rows = [_AM.replace("3,,ug/L,1", text) for text in ("<0.001,U,mg/L,0.001", other)]
+    result, out = _run(tmp_path, "build-exceedance-event", rows, *_LATEST)
+    assert result.exit_code == 1
+    assert "conflicting" in result.output
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("reading", ["4.999999999999,,ug/L", "0.004999999999999,,mg/L"])
+def test_comparing_maxima_does_not_round_up_to_a_screening_level(tmp_path, reading):
+    rows = [_AM.replace("3,,ug/L", reading)]
+    for cmd in ("build-exceedance-event", "build-max-result-dataset"):
+        result, out = _run(tmp_path, cmd, rows)
+        assert result.exit_code == 0, result.output
+        with out.open(encoding="utf-8") as stream:
+            [record] = csv.DictReader(stream)
+        assert record["has_exceedance"] == "False"
+    summary = build_compliance_summary(list(csv.DictReader([_HEADER, *rows])),
+                                       screening_levels={"Benzene": 5})
+    assert summary.records[0].max_value < 5
+
+
+def test_precision_cannot_hide_a_conflict_in_one_event(tmp_path):
+    rows = [_AM.replace("3,,", value + ",,") for value in ("4.999999999999", "5")]
+    result, out = _run(tmp_path, "build-exceedance-event", rows, *_LATEST)
+    assert result.exit_code == 1
+    assert "conflicting" in result.output
+    assert not out.exists()

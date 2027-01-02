@@ -21,13 +21,14 @@ from __future__ import annotations
 import math
 import re
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Dict, List, Optional, Sequence
 
 from ..common.config import ND_QUALIFIERS
 from ..common.qa import QACollector, SEV_ERROR, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
 from ..common.units import UnitError, convert, normalize_unit, same_dimension
-from .result_parser import parse_excel_date
+from .result_parser import STATUS_CODES, parse_excel_date
 from .sample_id import PRIMARY, report_sample_type
 
 #: Report-family column name -> canonical ``AnalyticalResultRecord`` field.
@@ -100,11 +101,21 @@ def normalize_report_rows(rows: Sequence[dict],
 SCREEN_UNIT = "ug/L"
 
 
+def _convert_reading(value: float, source: str, target: str) -> float:
+    """Use the registry's scale without its 12-digit rounding of results.
+
+    A scale such as 1000 is exact. Apply it in decimal so equivalent inputs
+    compare equally without rounding a near-threshold detect up to a limit.
+    """
+    scale = convert(1.0, source, target)
+    return float(Decimal(str(value)) * Decimal(str(scale)))
+
+
 def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
                 units: str = "ReportedUnits",
                 qualifier: Optional[str] = "ResultQualifier",
                 also: Sequence[str] = (), nd_lenient: bool = False,
-                nd_qualifiers=ND_QUALIFIERS) -> dict:
+                nd_qualifiers=ND_QUALIFIERS, for_selection: bool = False) -> dict:
     """*r* with its ``value`` (and the numeric ``also`` columns) converted from
     its ``units`` to *unit* with the ADR-0022 registry (ADR-0151, #771).
 
@@ -112,7 +123,8 @@ def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
     its unit. Raises ``UnitError`` when a number can't be shown in *unit*
     (blank, unknown or other-dimension unit), or a detect's text value has
     digits (``<0.001``) in another unit. With ``nd_lenient`` a nondetect
-    always passes: its value is never shown or screened.
+    always passes: its value is never shown or screened. With
+    ``for_selection`` preserve precision when comparing readings (#755).
     """
     text = str(r.get(value) or "").strip()
     u = str(r.get(units) or "").strip()
@@ -123,10 +135,12 @@ def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
     nums = {k: x for k in (value, *also)
             if (x := optional_finite_float(r.get(k))) is not None}
     digit_text = value not in nums and any(c.isdigit() for c in text)
-    if nd_lenient and nd and (digit_text or not same_dimension(u, unit)):
-        return r  # its value is never shown; don't relabel text we can't convert
+    if nd_lenient and (nd or (value not in nums and not digit_text)):
+        if digit_text or not same_dimension(u, unit):
+            return r  # unused limits alone do not require a convertible unit
     if same_dimension(u, unit) and not (digit_text and not nd):
-        return {**r, **{k: repr(convert(x, u, unit)) for k, x in nums.items()},
+        scale = _convert_reading if for_selection else convert
+        return {**r, **{k: repr(scale(x, u, unit)) for k, x in nums.items()},
                 units: unit}
     if not nums and not (digit_text and not nd):
         return r
@@ -282,17 +296,37 @@ def event_date_text(rows: Sequence[dict]) -> str:
 def _numeric_or_text(value):
     number = optional_finite_float(value)
     if number is None:
-        return str(value or "").strip()
+        text = str(value or "").strip()
+        return text.upper() if text.upper() in STATUS_CODES else text
     return number or 0.0  # One spelling for signed zero in a tie.
+
+
+def _nd_threshold(value, unit, limits):
+    # row_in_unit preserves qualified "<x" text in its source unit. Compare
+    # only simple, convertible thresholds, without relabelling arbitrary text.
+    if not str(value).startswith("<") or not same_dimension(unit, SCREEN_UNIT):
+        return value, unit, limits
+    threshold = optional_finite_float(value[1:])
+    if threshold is None:
+        return value, unit, limits
+    scaled = _convert_reading(threshold, unit, SCREEN_UNIT)
+    converted = tuple(_convert_reading(x, unit, SCREEN_UNIT) if isinstance(x, float) else x
+                      for x in limits)
+    if any(isinstance(x, float) and not math.isfinite(x) for x in (scaled, *converted)):
+        return value, unit, limits
+    return f"<{scaled or 0.0}", SCREEN_UNIT, converted
 
 
 def _candidate(row, nd_qualifiers):
     value = _numeric_or_text(row.get("ResultValue"))
     qual = str(row.get("ResultQualifier") or "").strip().upper()
+    unit = row.get("ReportedUnits", "")
     limits = ()
     if qual in nd_qualifiers or isinstance(value, str):
         limits = tuple(_numeric_or_text(row.get(k)) for k in ("ReportingLimit", "DetectionLimit"))
-    return (row.get("SampleID", ""), value, qual, row.get("ReportedUnits", ""), limits)
+    if qual in nd_qualifiers:
+        value, unit, limits = _nd_threshold(value, unit, limits)
+    return (row.get("SampleID", ""), value, qual, unit, limits)
 
 
 def select_latest_result(rows: Sequence[dict], nd_qualifiers=ND_QUALIFIERS) -> dict:
@@ -312,8 +346,8 @@ def select_latest_result(rows: Sequence[dict], nd_qualifiers=ND_QUALIFIERS) -> d
                          f"on {label} has conflicting results or sample provenance "
                          f"({'; '.join(detail)}). Resolve them before reporting.")
     # Equivalent readings can carry different date or qualifier spellings.
-    _, value, qualifier, _, _ = candidates.pop()
-    return {**first, "SampleDate": event_date_text(tied),
+    _, value, qualifier, unit, _ = candidates.pop()
+    return {**first, "SampleDate": event_date_text(tied), "ReportedUnits": unit,
             "ResultValue": value, "ResultQualifier": qualifier}
 
 
