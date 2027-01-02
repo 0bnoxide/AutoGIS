@@ -96,8 +96,9 @@ on that day cannot be filled from an older day for the same fraction or depth.
   row for each observed combination per well. A single combination keeps
   the original layout. Count wells once and screen each displayed detect.
 - Trim fraction labels and standardize Total and Dissolved to uppercase.
-  Compare depths numerically in feet. Blank endpoints stay distinct from
-  zero. An unreadable depth or a fraction Excel cannot represent blocks
+  Compare depths as exact decimals in feet. Blank endpoints stay distinct
+  from zero. Write labels exceeding Excel numeric precision as text.
+  An unreadable depth or a fraction Excel cannot represent blocks
   the workbook with `reg_table_invalid_dimensions`.
 - Within one well, analyte, day, fraction and depth, conflicting readings
   still refuse the entire workbook. An identical reading appears once.

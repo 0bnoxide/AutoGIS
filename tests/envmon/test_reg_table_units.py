@@ -2,6 +2,7 @@
 refuses rows whose units it cannot convert (owner, 2026-12-21: "Convert to ug/L")."""
 import csv
 import json
+from pathlib import Path
 
 import openpyxl
 import pytest
@@ -196,6 +197,44 @@ def test_non_finite_detect_refuses_the_table(tmp_path, bad):
     assert res.workbook_path is None
     assert [r.location_id for r in res.qa.records
             if r.category == "reg_table_non_finite_result"] == ["MW-1"]
+
+
+def test_edd_nondetect_flags_reach_the_workbook(tmp_path):
+    from autogis.core.common.qa import QACollector
+    from autogis.core.common.records_csv import write_records_csv
+    from autogis.core.envmon.edd_importer import normalize_edd_rows
+    from autogis.core.envmon.edd_profile import LabEDDProfile
+
+    profile = LabEDDProfile.load(Path(__file__).resolve().parents[2] /
+                                 "autogis/config/lab_profiles/testamerica.yaml")
+    rows = [dict(SysLocCode=f"MW-{i}", CollDate="6/1/2026", Medium="WS",
+                 Chemical="Benzene", Result=value, Unit="ug/L", Qualifier=qual)
+            for i, (value, qual) in enumerate([("<0.001", ""), ("ND", ""), ("6", "U J"), ("7", "J")])]
+    _, records = normalize_edd_rows(rows, profile, "S", "B", {}, {}, QACollector())
+    src = write_records_csv(records, tmp_path / "edd.csv")
+    sl, out = tmp_path / "sl.yaml", tmp_path / "reg.xlsx"
+    sl.write_text("Benzene: 5\n")
+    result = CliRunner().invoke(main, [
+        "envmon", "generate-reg-tables", "--results", str(src),
+        "--screening-levels", str(sl), "--out", str(out)])
+    assert result.exit_code == 0 and "Exceedances: 1" in result.output, result.output
+    assert [c.value for c in openpyxl.load_workbook(out).active["B"][3:]] == [
+        "ND", "ND", "ND", "7.0**"]
+
+
+def test_detection_status_is_part_of_a_reading(tmp_path):
+    detect = dict(_row("MW-1", "6", "ug/L"), IsDetected="1", IsNonDetect="0")
+    nd = dict(detect, IsDetected="0", IsNonDetect="1")
+    res, _ = _build([nd, detect], tmp_path)
+    assert res.workbook_path is None
+    assert [r.category for r in res.qa.records] == ["reg_table_conflicting_results"]
+
+
+def test_contradictory_detection_flags_refuse_the_table(tmp_path):
+    row = dict(_row("MW-1", "6", "ug/L"), IsDetected="1", IsNonDetect="1")
+    res, _ = _build([row], tmp_path)
+    assert res.workbook_path is None
+    assert [r.category for r in res.qa.records] == ["nondetect_detected_conflict"]
 
 
 def test_non_finite_nondetect_still_prints_nd(tmp_path):

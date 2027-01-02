@@ -187,7 +187,7 @@ def test_same_fraction_depth_conflict_preserves_previous_workbook(tmp_path):
         assert "reg_table_stale_output" in result.output and out.read_bytes() == b"previous"
 
 
-@pytest.mark.parametrize("depth", ["unknown", "nan", "1_0"])
+@pytest.mark.parametrize("depth", ["unknown", "nan", "1_0", "1e-9999999"])
 def test_invalid_depth_cannot_manufacture_a_distinct_row(tmp_path, depth):
     rows = [("MW-1", "A", "2026-06-01", "Lead", "3", "", "ug/L", "TOTAL", depth, "")]
     result, out, status = _reg_cli(tmp_path, rows)
@@ -205,11 +205,12 @@ def test_unwritable_fraction_refuses_before_save(tmp_path, fraction):
 
 def test_depth_labels_survive_excel_precision(tmp_path):
     rows = [("MW-1", "A", "2026-06-01", "Lead", "3", "", "ug/L", "", top, "")
-            for top in ("2", "2.0000000000000004")]
+            for top in ("2", "2.0000000000000001", "2.0000000000000004")]
     result, out, _ = _reg_cli(tmp_path, rows)
     assert result.exit_code == 0, result.output
     ws = openpyxl.load_workbook(out).active
-    assert [ws["B4"].value, ws["B5"].value] == [2, "2.0000000000000004"]
+    assert [c.value for c in ws["B"][3:]] == [2, "2.0000000000000001", "2.0000000000000004"]
+    assert ws.column_dimensions["B"].width >= 18
 
 
 def test_one_fraction_and_depth_preserves_simple_layout(tmp_path):

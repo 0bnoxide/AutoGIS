@@ -25,7 +25,10 @@ without an explicit nondetect qualifier must never pass unscreened. The result
 must be finite both before and after conversion, even without screening levels.
 Failure uses the blocking `reg_table_non_finite_result` error and stale-output
 handling from [ADR-0152](0152-reg-table-refusal-flags-stale-out.md).
-The table still displays `ND` for `U`, `UJ`, `ND`, and `BDL`.
+The table displays `ND` for `U`, `UJ`, `ND`, `BDL` and for the canonical
+EDD export's explicit `IsNonDetect=1`, including blank or compound qualifiers.
+A simultaneous `IsDetected=1` contradicts a nondetect and blocks the workbook.
+Detection status participates in the duplicate check alongside value and qualifier.
 
 ## Consequences
 - Workbooks change only for inputs that had non-ug/L detects: their values now print in ug/L and can newly exceed.
