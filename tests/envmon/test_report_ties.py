@@ -1,5 +1,6 @@
 """#755: choose an event independently of CSV order or refuse the output."""
 import csv
+import json
 
 import pytest
 from click.testing import CliRunner
@@ -17,10 +18,10 @@ _AM = "W,A,6/15/2026 9:14:00,Benzene,3,,ug/L,1,Total,1,2"
 _PM = "W,B,2026-06-15T16:00,Benzene,7,,ug/L,1,Total,1,2"
 
 
-def _run(tmp_path, cmd, rows, *options, levels="Benzene: 5\nLead: 15\n"):
+def _run(tmp_path, cmd, rows, *options, header=_HEADER, levels="Benzene: 5\nLead: 15\n"):
     src, sl = tmp_path / "results.csv", tmp_path / "levels.yaml"
     out = tmp_path / ("report.xlsx" if cmd == "build-compliance-table" else "report.csv")
-    src.write_text("\n".join([_HEADER, *rows]), encoding="utf-8")
+    src.write_text("\n".join([header, *rows]), encoding="utf-8")
     sl.write_text(levels, encoding="utf-8")
     result = CliRunner().invoke(autogis, [
         "envmon", cmd, "--results", str(src), "--screening-levels", str(sl),
@@ -239,3 +240,95 @@ def test_precision_cannot_hide_a_conflict_in_one_event(tmp_path):
     assert result.exit_code == 1
     assert "conflicting" in result.output
     assert not out.exists()
+
+
+@pytest.mark.parametrize("reading", ["0.004999999999999", "0.005000000000001"])
+def test_result_equal_to_nested_level_keeps_csv_and_workbook_boundaries(tmp_path, reading):
+    levels = f"GW: {{Benzene: {{value: {reading}, units: mg/L}}}}\n"
+    rows = [_AM.replace("3,,ug/L", f"{reading},,mg/L")]
+    for cmd in ("build-max-result-dataset", "build-exceedance-event"):
+        result, out = _run(tmp_path, cmd, rows, levels=levels)
+        assert result.exit_code == 0, result.output
+        with out.open(encoding="utf-8") as stream:
+            [record] = csv.DictReader(stream)
+        # Both CSVs use >= for exceedances.
+        assert record["has_exceedance"] == "True"
+        assert record.get("result_value", record.get("max_result_value")) == record["screening_level"]
+
+    result, out = _run(tmp_path, "build-compliance-table", rows, levels=levels)
+    assert result.exit_code == 0, result.output
+    # The compliance summary uses strict >.
+    detail = load_workbook(out)["Detail"]
+    assert detail["F2"].value is False
+    assert detail["H2"].value == 0
+    assert detail["C2"].value == detail["J2"].value
+
+
+@pytest.mark.parametrize("cmd,options", [
+    ("build-max-result-dataset", []), ("build-exceedance-event", []),
+    ("build-exceedance-event", _LATEST),
+])
+@pytest.mark.parametrize("field,other", [
+    ("SiteID", "S2"), ("ResultFraction", "Dissolved"), ("DepthTop_ft", "0.5"),
+    ("DepthBottom_ft", "3"), ("DepthIntervalText", "deep"), ("Matrix", "SW"),
+])
+def test_tied_results_differing_by_one_sample_field_refuse(tmp_path, cmd, options, field, other):
+    header = _HEADER + ",SiteID,DepthIntervalText,Matrix"
+    row = _AM + ",S1,shallow,GW"
+    values = row.split(",")
+    values[header.split(",").index(field)] = other
+    changed = ",".join(values)
+    for rows in ([row, changed], [changed, row]):
+        result, out = _run(tmp_path, cmd, rows, *options, header=header)
+        assert result.exit_code == 1, result.output
+        assert field in result.output
+        assert not out.exists()
+
+
+@pytest.mark.parametrize("cmd,options", [
+    ("build-max-result-dataset", []), ("build-exceedance-event", []),
+    ("build-exceedance-event", _LATEST), ("build-exceedance-event", _RANGE),
+    ("build-exceedance-event", _EXACT),
+])
+def test_conflicting_rerun_keeps_earlier_file_and_replaces_qa_pass(tmp_path, cmd, options):
+    qa = tmp_path / "QA.json"
+    args = [*options, "--report", str(qa)]
+    success, out = _run(tmp_path, cmd, [_AM], *args)
+    assert success.exit_code == 0, success.output
+    assert json.loads(qa.read_text(encoding="utf-8"))["status"] == "PASS"
+    previous = out.read_bytes()
+
+    failed, _ = _run(tmp_path, cmd, [_AM, _PM.replace("7,,", "3,,")], *args)
+    assert failed.exit_code == 1, failed.output
+    assert out.read_bytes() == previous
+    report = json.loads(qa.read_text(encoding="utf-8"))
+    assert report["status"] == "FAIL"
+    assert report["counts_by_category"]["ERROR/report_selection_refused"] == 1
+    assert report["counts_by_category"]["ERROR/report_stale_output"] == 1
+    assert str(out) in failed.output
+    assert "earlier" in failed.output
+
+
+@pytest.mark.parametrize("cmd,options", [
+    ("build-max-result-dataset", []), ("build-exceedance-event", []),
+    ("build-exceedance-event", _LATEST), ("build-exceedance-event", _RANGE),
+    ("build-compliance-table", []),
+])
+def test_shared_well_names_cannot_select_or_aggregate_across_sites(tmp_path, cmd, options):
+    early = _PM.replace("2026-06-15", "2026-06-01") + ",S"
+    later = _AM + ",U"
+    for rows in ([early, later], [later, early]):
+        result, out = _run(tmp_path, cmd, rows, *options, header=_HEADER + ",SiteID")
+        assert result.exit_code == 1, result.output
+        assert "SiteID" in result.output
+        assert not out.exists()
+
+
+def test_site_identity_checked_only_on_eligible_rows(tmp_path):
+    rows = [_PM + ",S", _AM.replace("6/15/2026", "6/1/2026") + ",U",
+            _AM.replace("W,A,", "W,A-TB,") + ",U"]
+    result, out = _run(tmp_path, "build-exceedance-event", rows, *_EXACT,
+                       header=_HEADER + ",SiteID")
+    assert result.exit_code == 0, result.output
+    with out.open(encoding="utf-8") as stream:
+        assert next(csv.DictReader(stream))["sample_id"] == "B"

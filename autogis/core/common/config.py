@@ -515,9 +515,13 @@ def _other_dimension_matrix(analytes: dict, unit: str, path, matrix) -> bool:
     return bool(dims) and target is not None and target not in dims
 
 
-def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[str, float]:
+def load_flat_screening_levels(path: Path, unit: Optional[str] = None, *,
+                               preserve_precision: bool = False) -> Dict[str, float]:
     """Load a ``--screening-levels``/``--sl-path`` YAML for the matrix-agnostic
     report commands, which expect a flat ``{AnalyteName: value}`` mapping.
+
+    Set preserve_precision when the report also uses that conversion
+    for its results, so equal readings and levels compare equally (#755).
 
     Accepts two shapes:
 
@@ -599,7 +603,8 @@ def load_flat_screening_levels(path: Path, unit: Optional[str] = None) -> Dict[s
             if unit and isinstance(entry, dict) and entry.get("units"):
                 from .units import UnitError, convert
                 try:
-                    value = convert(value, entry["units"], unit)
+                    value = convert(value, entry["units"], unit,
+                                    preserve_precision=preserve_precision)
                 except UnitError as exc:
                     raise ConfigError(
                         f"{path}: screening level for {analyte!r} in matrix "

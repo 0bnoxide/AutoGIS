@@ -21,7 +21,8 @@ from typing import Dict, List, Optional, Tuple
 
 from ..common.config import ND_QUALIFIERS
 from .report_input import (SCREEN_UNIT, drop_non_finite_detects, latest_sample_rows,
-                           require_sample_days, rows_in_unit, sample_day,
+                           require_sample_days, require_unambiguous_sites,
+                           rows_in_unit, sample_day,
                            select_latest_result, validate_iso_date, well_result_rows)
 from ..common.qa import QACollector, QARecord, SEV_INFO, SEV_WARNING
 from ..common.tabular import optional_finite_float
@@ -125,6 +126,8 @@ def build_exceedance_event(
     elif rule == "latest_per_location":
         require_sample_days(rows)
 
+    require_unambiguous_sites(rows)
+
     # ADR-0149: select one event per well before grouping by analyte.
     if rule in ("latest_per_location", "date_range_latest"):
         by_well = defaultdict(list)
@@ -148,7 +151,7 @@ def build_exceedance_event(
                 recommended_action="Add the analyte to the screening-levels YAML."))
 
         # Only the selected event reaches conversion for the date rules.
-        grp = rows_in_unit(grp, SCREEN_UNIT, qa, for_selection=True, nd_lenient=True,
+        grp = rows_in_unit(grp, SCREEN_UNIT, qa, preserve_precision=True, nd_lenient=True,
                            also=("ReportingLimit", "DetectionLimit"))
         grp = drop_non_finite_detects(grp, qa)
         if not grp:

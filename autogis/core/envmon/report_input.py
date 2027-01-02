@@ -21,7 +21,6 @@ from __future__ import annotations
 import math
 import re
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Dict, List, Optional, Sequence
 
 from ..common.config import ND_QUALIFIERS
@@ -101,21 +100,11 @@ def normalize_report_rows(rows: Sequence[dict],
 SCREEN_UNIT = "ug/L"
 
 
-def _convert_reading(value: float, source: str, target: str) -> float:
-    """Use the registry's scale without its 12-digit rounding of results.
-
-    A scale such as 1000 is exact. Apply it in decimal so equivalent inputs
-    compare equally without rounding a near-threshold detect up to a limit.
-    """
-    scale = convert(1.0, source, target)
-    return float(Decimal(str(value)) * Decimal(str(scale)))
-
-
 def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
                 units: str = "ReportedUnits",
                 qualifier: Optional[str] = "ResultQualifier",
                 also: Sequence[str] = (), nd_lenient: bool = False,
-                nd_qualifiers=ND_QUALIFIERS, for_selection: bool = False) -> dict:
+                nd_qualifiers=ND_QUALIFIERS, preserve_precision: bool = False) -> dict:
     """*r* with its ``value`` (and the numeric ``also`` columns) converted from
     its ``units`` to *unit* with the ADR-0022 registry (ADR-0151, #771).
 
@@ -124,7 +113,7 @@ def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
     (blank, unknown or other-dimension unit), or a detect's text value has
     digits (``<0.001``) in another unit. With ``nd_lenient`` a nondetect
     always passes: its value is never shown or screened. With
-    ``for_selection`` preserve precision when comparing readings (#755).
+    ``preserve_precision`` preserve precision when comparing readings (#755).
     """
     text = str(r.get(value) or "").strip()
     u = str(r.get(units) or "").strip()
@@ -139,9 +128,9 @@ def row_in_unit(r: dict, unit: str, *, value: str = "ResultValue",
         if digit_text or not same_dimension(u, unit):
             return r  # unused limits alone do not require a convertible unit
     if same_dimension(u, unit) and not (digit_text and not nd):
-        scale = _convert_reading if for_selection else convert
-        return {**r, **{k: repr(scale(x, u, unit)) for k, x in nums.items()},
-                units: unit}
+        scaled = {k: repr(convert(x, u, unit, preserve_precision=preserve_precision))
+                  for k, x in nums.items()}
+        return {**r, **scaled, units: unit}
     if not nums and not (digit_text and not nd):
         return r
     what = f"text value {text!r}" if digit_text and not nd else "a result"
@@ -275,6 +264,18 @@ def require_sample_days(rows: Sequence[dict]) -> None:
             "Use YYYY-MM-DD or month/day/year (as ArcGIS Pro exports it).")
 
 
+def require_unambiguous_sites(rows: Sequence[dict]) -> None:
+    """Reports keyed only by LocationID cannot combine wells from two sites."""
+    sites = {}
+    for row in rows:
+        well = str(row.get("LocationID") or "")
+        sites.setdefault(well, set()).add(str(row.get("SiteID") or "").strip())
+    for well, ids in sorted(sites.items()):
+        if len(ids) > 1:
+            raise ValueError(f"LocationID {well!r} has conflicting SiteID values "
+                             f"{sorted(ids)}. Report each site separately.")
+
+
 def latest_sample_rows(rows: Sequence[dict]) -> List[dict]:
     """Keep the entire latest calendar day, including ties (#755)."""
     if len(rows) < 2:
@@ -309,12 +310,21 @@ def _nd_threshold(value, unit, limits):
     threshold = optional_finite_float(value[1:])
     if threshold is None:
         return value, unit, limits
-    scaled = _convert_reading(threshold, unit, SCREEN_UNIT)
-    converted = tuple(_convert_reading(x, unit, SCREEN_UNIT) if isinstance(x, float) else x
-                      for x in limits)
+    scaled = convert(threshold, unit, SCREEN_UNIT, preserve_precision=True)
+    converted = tuple(convert(x, unit, SCREEN_UNIT, preserve_precision=True)
+                      if isinstance(x, float) else x for x in limits)
     if any(isinstance(x, float) and not math.isfinite(x) for x in (scaled, *converted)):
         return value, unit, limits
     return f"<{scaled or 0.0}", SCREEN_UNIT, converted
+
+
+def _sample_identity(row):
+    # A single-sample output cannot represent different matrices,
+    # fractions or depth intervals under the same SampleID.
+    fields = ("Matrix", "ResultFraction", "DepthIntervalText",
+              "DepthTop_ft", "DepthBottom_ft")
+    return tuple((name, _numeric_or_text(row[name]) if name.endswith("_ft")
+                  else str(row[name]).strip()) for name in fields if not _blank(row.get(name)))
 
 
 def _candidate(row, nd_qualifiers):
@@ -326,7 +336,7 @@ def _candidate(row, nd_qualifiers):
         limits = tuple(_numeric_or_text(row.get(k)) for k in ("ReportingLimit", "DetectionLimit"))
     if qual in nd_qualifiers:
         value, unit, limits = _nd_threshold(value, unit, limits)
-    return (row.get("SampleID", ""), value, qual, unit, limits)
+    return (row.get("SampleID", ""), value, qual, unit, limits, _sample_identity(row))
 
 
 def select_latest_result(rows: Sequence[dict], nd_qualifiers=ND_QUALIFIERS) -> dict:
@@ -341,12 +351,13 @@ def select_latest_result(rows: Sequence[dict], nd_qualifiers=ND_QUALIFIERS) -> d
         label = sample_day(first["SampleDate"]).isoformat()
         detail = sorted(f"SampleID {sid!r}: {val} {unit} {qual}".rstrip()
                         + (f" (RL, DL: {limits})" if limits else "")
-                        for sid, val, qual, unit, limits in candidates)
+                        + "".join(f" {name}={v!r}" for name, v in identity)
+                        for sid, val, qual, unit, limits, identity in candidates)
         raise ValueError(f"{first.get('LocationID', '')} {first.get('AnalyteName', '')} "
                          f"on {label} has conflicting results or sample provenance "
                          f"({'; '.join(detail)}). Resolve them before reporting.")
     # Equivalent readings can carry different date or qualifier spellings.
-    _, value, qualifier, unit, _ = candidates.pop()
+    _, value, qualifier, unit, _, _ = candidates.pop()
     return {**first, "SampleDate": event_date_text(tied), "ReportedUnits": unit,
             "ResultValue": value, "ResultQualifier": qualifier}
 
