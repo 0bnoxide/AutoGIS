@@ -153,6 +153,22 @@ _SEMANTIC_EXIT_CODES = {"diff-survey-schema": {2, 3}, "reconcile-event": {2},
                         "trace-survey123": {2}}
 
 
+def _reject_result_overwrite(ctx):
+    """Protect all file inputs of --results/--history-csv reports (#776)."""
+    out = ctx.params.get("out")
+    if not out or not any("--results" in p.opts or "--history-csv" in p.opts
+                          for p in ctx.command.params):
+        return
+    for param in ctx.command.params:
+        if not isinstance(param.type, click.Path) or not param.type.exists:
+            continue
+        value = ctx.params.get(param.name)
+        for src in value if param.multiple else (value,):
+            if src and _same_file(out, src):
+                raise click.ClickException(
+                    f"--out must not overwrite an input file: {src}")
+
+
 def _record_tool_name(ctx) -> str:
     """Return the registry-level command name for a Click leaf context."""
     names = []
@@ -277,6 +293,7 @@ class RecordingCommand(click.Command):
         started = _dt.now()
         try:
             _reject_report_collision(ctx)  # before the command reads or writes (#747)
+            _reject_result_overwrite(ctx)
             rv = super().invoke(ctx)
         except BaseException as exc:
             self._record(ctx, started, exc)
