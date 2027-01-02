@@ -13,6 +13,13 @@ from ..common.units import same_dimension, convert
 from ..common.qa import QACollector, SEV_INFO, SEV_WARNING
 
 
+@dataclasses.dataclass
+class ScreenedResultRecord(AnalyticalResultRecord):
+    """The apply-screening CSV carries the level's own unit outside the GDB schema."""
+
+    ScreeningLevelUnits: str = ""
+
+
 def from_canonical(levels: dict) -> dict:
     """Transpose canonical ``{matrix: {analyte: {value, units, source}}}``
     (``load_screening_levels`` output) into this tool's
@@ -109,6 +116,8 @@ def apply_screening_levels(
             ExceedsScreeningLevel=new_exceed,
             DisplayColorClass=color,
         )
+        if isinstance(new_r, ScreenedResultRecord):
+            new_r.ScreeningLevelUnits = sl_entry.get("unit") or ""
         if new_r != r:
             changed += 1
         updated.append(new_r)

@@ -10,7 +10,11 @@ zero rows must not report a clean PASS indistinguishable from a healthy run.
 import csv
 from types import SimpleNamespace
 
-from autogis.core.common.config import ParserProfile, SiteConfig
+import pytest
+
+from autogis.core.common.config import (
+    ConfigError, ParserProfile, SiteConfig, load_screening_levels, screening_for,
+)
 from autogis.core.common.qa import QACollector
 import autogis.core.envmon.import_to_gdb as import_to_gdb
 
@@ -39,6 +43,34 @@ def _qa_categories(tmp_path) -> set:
     assert csv_files, "run_import did not write a QA csv"
     with csv_files[0].open(encoding="utf-8") as fh:
         return {row["category"] for row in csv.DictReader(fh)}
+
+
+@pytest.mark.parametrize("value", ["yes", "-.inf"])
+def test_invalid_fallback_level_stops_workbook_import(tmp_path, workbook, profile, value):
+    """#788: Metals Table has no screening row and must use the YAML fallback."""
+    analytes, levels = tmp_path / "a.yaml", tmp_path / "sl.yaml"
+    analytes.write_text("Lead: {}\n", encoding="utf-8")
+    levels.write_text(f"GW: {{Lead: {{value: {value}, units: ug/L}}}}\n", encoding="utf-8")
+    with pytest.raises(ConfigError, match="GW.*Lead.*number"):
+        import_to_gdb.run_import(workbook, tmp_path / "unused.gdb", SITE, profile,
+                                 analytes, levels, tmp_path / "qa")
+    assert not (tmp_path / "qa").exists()
+
+
+def test_canonical_screening_values_preserve_missing_zero_and_source(tmp_path):
+    path = tmp_path / "levels.yaml"
+    path.write_text("GW:\n  Lead: {value: '5.5', units: ug/L, source: synthetic}\n"
+                    "  Zinc: {value: 0}\n  Copper: {value: null}\nSOIL:\n", encoding="utf-8")
+    gw = load_screening_levels(path)["GW"]
+    assert gw["Lead"] == {"value": 5.5, "units": "ug/L", "source": "synthetic"}
+    assert gw["Zinc"]["value"] == 0
+    assert gw["Copper"]["value"] is None
+
+
+def test_screening_lookup_skips_metadata_and_rejects_a_malformed_matrix():
+    assert screening_for({"GW": {"_note": True}}, "GW", "_note") is None
+    with pytest.raises(ConfigError, match="GW.*mapping"):
+        screening_for({"GW": ["Lead"]}, "GW", "Lead")
 
 
 def test_zero_rows_parsed_emits_qa_warning(

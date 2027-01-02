@@ -118,6 +118,23 @@ def test_export_wqx_report_real_symlink_loop(tmp_path):
     assert not (tmp_path / "out").exists()
 
 
+@pytest.mark.parametrize("previous", [None, b"previous export"])
+def test_photos_geojson_loop_preserves_csv(tmp_path, previous):
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(b"[]")
+    csv = tmp_path / "o.csv"
+    if previous:
+        csv.write_bytes(previous)
+
+    result = CliRunner().invoke(autogis, [
+        "envmon", "photos", "points", "--harvest-dir", str(tmp_path),
+        "--out-csv", str(csv), "--out-geojson", str(_loop(tmp_path))])
+
+    _assert_clean_error(result)
+    assert (csv.read_bytes() if csv.exists() else None) == previous
+    assert manifest.read_bytes() == b"[]"
+
+
 def test_photos_report_real_symlink_loop(tmp_path):
     _assert_clean_error(_photos_points(tmp_path, _loop(tmp_path)))
     assert not (tmp_path / "o.csv").exists()
