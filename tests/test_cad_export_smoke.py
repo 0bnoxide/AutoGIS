@@ -127,3 +127,43 @@ def test_bad_run_count_never_starts_worker(tmp_path):
     assert result.returncode == 2
     assert "--runs must be at least 1" in result.stderr
     assert list(tmp_path.iterdir()) == []
+
+
+def test_drawing_inventory_pins_layer_style_and_every_vertex():
+    features = smoke._drawing_features()
+    expected = smoke._expected_rows(features)
+    assert {kind: sum(rows.values()) for kind, rows in expected.items()} == {
+        "Point": 9, "Polyline": 5, "Polygon": 1,
+    }
+    line = features["Polyline"][0]
+    key = smoke._drawing_key("AUTOGIS-FIX-LN", 3, "Continuous", line)
+    assert expected["Polyline"][key] == 1
+    for style in [("wrong", 3, "Continuous"), ("AUTOGIS-FIX-LN", 1, "Continuous"),
+                  ("AUTOGIS-FIX-LN", 3, "Dashed")]:
+        assert smoke._drawing_key(*style, line) not in expected["Polyline"]
+    line["paths"][0][1][0] += 1
+    assert smoke._drawing_key("AUTOGIS-FIX-LN", 3, "Continuous", line) not in expected["Polyline"]
+
+
+def test_cad_polygon_is_also_visible_as_a_closed_polyline():
+    features = smoke._drawing_features()
+    expected = smoke._expected_rows(features)
+    ring = features["Polygon"][0]["rings"][0]
+    path = {"paths": [[[x, y, 0] for x, y in ring]]}
+    key = smoke._drawing_key("AUTOGIS-FIX-PG", 5, "Continuous", path)
+    assert expected["Polygon"][key] == 1
+    lines = expected["Polyline"].copy()
+    assert smoke._matches_rows("Polyline", lines, expected)
+    lines[key] += 1
+    assert smoke._matches_rows("Polyline", lines, expected)
+    lines[key] += 1
+    assert not smoke._matches_rows("Polyline", lines, expected)
+    assert not smoke._matches_rows("Polygon", lines, expected)
+
+
+def test_drawings_flag_is_opt_in(monkeypatch):
+    seen = []
+    monkeypatch.setattr(smoke, "_supervise", lambda check, args, timeout: seen.append(args.drawings))
+    smoke.main([])
+    smoke.main(["--drawings"])
+    assert seen == [False, True]
