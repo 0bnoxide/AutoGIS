@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 import openpyxl
-from openpyxl.styles import Font, Alignment, PatternFill
+from openpyxl.styles import Font, PatternFill
 
 from ..common.config import ND_QUALIFIERS
 from .report_input import SCREEN_UNIT, row_in_unit, well_result_rows
@@ -130,6 +130,43 @@ def _flag_stale(out_path: Path, qa: QACollector) -> None:
                                            "input and run again."))
 
 
+_DIMENSIONS = ("Fraction", "Top (ft)", "Bottom (ft)")
+
+
+def _sample_dimensions(row: dict) -> tuple:
+    """Use numeric depth identity (2 = 2.0), keeping missing endpoints distinct."""
+    fraction = (row.get("ResultFraction") or "").strip()
+    if fraction.upper() in ("TOTAL", "DISSOLVED"):
+        fraction = fraction.upper()
+    if len(fraction) > 32767 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", fraction):
+        raise InputError("cannot be represented in an Excel cell", column="ResultFraction")
+    depths = []
+    for field in ("DepthTop_ft", "DepthBottom_ft"):
+        value = row.get(field)
+        depths.append(None if value is None or not str(value).strip()
+                      else parse_finite_float(value, column=field))
+    return (fraction, *depths)
+
+
+def _sheet_layout(data: dict, wells: list, analytes: list) -> tuple:
+    """Keep one row for an untested well and only expand this group's samples."""
+    by_well = defaultdict(set)
+    wanted = set(analytes)
+    for well, sample, analyte in data:
+        if analyte in wanted:
+            by_well[well].add(sample)
+    samples = {s for group in by_well.values() for s in group}
+    columns = [i for i in range(len(_DIMENSIONS))
+               if len(samples) > 1 and any(s[i] not in (None, "") for s in samples)]
+
+    def order(sample):
+        return tuple((v is not None, v) for v in sample)
+
+    rows = [(well, sample) for well in wells
+            for sample in sorted(by_well[well] or {("", None, None)}, key=order)]
+    return rows, columns
+
+
 def write_regulatory_workbook(
     result_rows: list,
     specs: list,
@@ -152,16 +189,14 @@ def write_regulatory_workbook(
     by_well: dict[str, list] = defaultdict(list)
     for r in result_rows:
         by_well[r.get("LocationID", "")].append(r)
-    latest: dict[str, str] = {}
     checked: list = []  # (row, event label) pairs to check for conflicts
-    result_rows, refused = [], False
+    refused = False
     for loc, rows in by_well.items():
         raw = {r.get("SampleDate", "").strip() for r in rows}
         days = {_event_date(t) for t in raw}
         if len(raw) == 1:
-            latest[loc] = raw.pop()
-            result_rows += rows
-            checked += [(r, latest[loc]) for r in rows]
+            label = raw.pop()
+            checked += [(r, label) for r in rows]
         elif None in days:
             refused = True
             qa.add(QARecord(SEV_ERROR, "reg_table_unordered_dates",
@@ -174,37 +209,39 @@ def write_regulatory_workbook(
                         if (d := _event_date(r.get("SampleDate", ""))) is not None]
         else:
             last = max(days)
-            latest[loc] = last.isoformat()
-            kept = [r for r in rows if _event_date(r.get("SampleDate", "")) == last]
-            result_rows += kept
-            checked += [(r, latest[loc]) for r in kept]
-    # #757 (owner, 2026-12-21: "Convert to ug/L"): only rows that reach the
-    # table or the conflict check; a detect the registry can't convert refuses.
-    conv = {}
-    for r, _ in checked:
-        if id(r) not in conv:
-            conv[id(r)], ok = _to_table_unit(r, qa)
-            refused |= not ok
-    result_rows = [conv[id(r)] for r in result_rows]
-    checked = [(conv[id(r)], label) for r, label in checked]
-    # Index: {(loc, analyte): row}
-    data: dict[tuple, dict] = {
-        (r.get("LocationID", ""), r.get("AnalyteName", "")): r for r in result_rows}
+            checked += [(r, last.isoformat()) for r in rows
+                        if _event_date(r.get("SampleDate", "")) == last]
+
     candidates: dict[tuple, dict] = defaultdict(dict)
-    for r, label in checked:
-        val = r.get("ResultValue", "").strip()
+    for row, label in checked:
+        r, ok = _to_table_unit(row, qa)
+        refused |= not ok
+        loc, analyte = r.get("LocationID", ""), r.get("AnalyteName", "")
+        try:
+            sample = _sample_dimensions(r)
+        except InputError as exc:
+            refused = True
+            qa.add(SEV_ERROR, "reg_table_invalid_dimensions",
+                   f"{loc} {analyte} ({r.get('SampleID', '')}, {label}): {exc}",
+                   location_id=loc, analyte_name=analyte,
+                   recommended_action="Fix the fraction or depth; no workbook was written.")
+            continue
+        val = str(r.get("ResultValue", "")).strip()
         num = optional_finite_float(val)
         reading = (val if num is None else num, r.get("ResultQualifier", "").strip().upper())
-        key = (r.get("LocationID", ""), r.get("AnalyteName", ""), label)
-        candidates[key].setdefault(reading, []).append(r.get("SampleID", ""))
-    # ADR-0149: differing results (value or qualifier) for one well, analyte
-    # and event refuse the whole table; identical duplicates are fine.
+        candidates[loc, analyte, label, sample].setdefault(reading, []).append(r.get("SampleID", ""))
+
+    # ADR-0149: refuse conflicting readings within a fraction and depth, even
+    # across SampleIDs. Only identical readings may share a cell.
     conflicts = {k: v for k, v in candidates.items() if len(v) > 1}
-    for (loc, analyte, label), readings in sorted(conflicts.items()):
+    for loc, analyte, label, sample in sorted(conflicts, key=str):
+        readings = conflicts[loc, analyte, label, sample]
+        detail = "".join(f" {name}={v}" for name, v in zip(_DIMENSIONS, sample)
+                         if v not in (None, ""))
         found = "; ".join(f"{', '.join(sorted(set(sids)))}: {val} {qual}".rstrip()
                           for (val, qual), sids in sorted(readings.items(), key=str))
         qa.add(QARecord(SEV_ERROR, "reg_table_conflicting_results",
-                        f"{loc} {analyte} on {label} has conflicting "
+                        f"{loc} {analyte} on {label}{detail} has conflicting "
                         f"results ({found})", location_id=loc, analyte_name=analyte,
                         recommended_action="Resolve the duplicate results in the "
                                            "input; no workbook was written."))
@@ -213,7 +250,12 @@ def write_regulatory_workbook(
         return RegulatoryTableResult(workbook_path=None, group_count=len(specs),
                                      well_count=len(by_well), exceedance_count=0, qa=qa)
 
-    all_wells = sorted({r.get("LocationID", "") for r in result_rows})
+    # One event per well, one distinct reading per cell after validation.
+    data = {}
+    for (loc, analyte, _, sample), readings in candidates.items():
+        [reading] = readings
+        data[loc, sample, analyte] = reading
+    all_wells = sorted(by_well)
     if not all_wells:  # #758: an empty table is not a PASS
         qa.add(QARecord(SEV_WARNING, "reg_table_no_wells",
                         "No well result rows to tabulate; the workbook has no "
@@ -232,9 +274,13 @@ def write_regulatory_workbook(
         ws.cell(1, 3, f"Event: {event_label}")
         ws.cell(1, 5, f"Generated: {generated}")
 
-        # Row 2: analyte headers (offset from col 2)
+        rows, columns = _sheet_layout(data, all_wells, spec.analytes)
+        first_analyte = 2 + len(columns)
         ws.cell(2, 1, "Location")
-        for col_idx, analyte in enumerate(spec.analytes, start=2):
+        for col, index in enumerate(columns, start=2):
+            header = ws.cell(2, col, _DIMENSIONS[index])
+            ws.column_dimensions[header.column_letter].width = 16
+        for col_idx, analyte in enumerate(spec.analytes, start=first_analyte):
             cell = ws.cell(2, col_idx, analyte)
             cell.font = Font(bold=True)
             cell.fill = _FILL_HEADER
@@ -242,34 +288,40 @@ def write_regulatory_workbook(
         # Row 3: MCL values
         ws.cell(3, 1, "MCL (ug/L)")
         ws.cell(3, 1).font = Font(italic=True)
-        for col_idx, analyte in enumerate(spec.analytes, start=2):
+        for col_idx, analyte in enumerate(spec.analytes, start=first_analyte):
             mcl = spec.screening_levels.get(analyte)
             ws.cell(3, col_idx, str(mcl) if mcl is not None else "—")
 
         # Data rows
-        for row_idx, well in enumerate(all_wells, start=4):
-            ws.cell(row_idx, 1, well)
-            ws.cell(row_idx, 1).font = Font(bold=True)
-            for col_idx, analyte in enumerate(spec.analytes, start=2):
-                r = data.get((well, analyte))
+        for row_idx, (well, sample) in enumerate(rows, start=4):
+            ws.cell(row_idx, 1, well).font = Font(bold=True)
+            for col, index in enumerate(columns, start=2):
+                value = sample[index]
+                # Excel numbers retain only 15 significant digits.
+                if isinstance(value, float) and float(f"{value:.15g}") != value:
+                    value = str(value)
+                field = ws.cell(row_idx, col, value)
+                if index == 0:
+                    field.data_type = "s"  # a lab fraction is never an Excel formula
+            for col_idx, analyte in enumerate(spec.analytes, start=first_analyte):
+                reading = data.get((well, sample, analyte))
                 cell = ws.cell(row_idx, col_idx)
-                if r is None:
+                if reading is None:
                     cell.value = "—"
+                    continue
+                val, qual = reading
+                if qual in ND_QUALIFIERS:
+                    cell.value = nd_text
+                    continue
+                mcl = sl.get(analyte)
+                if mcl is None:
+                    mcl = spec.screening_levels.get(analyte)
+                if mcl is not None and val > mcl:
+                    cell.value = f"{val}{exceed_marker}"
+                    cell.fill = _FILL_EXCEED
+                    total_exceedances += 1
                 else:
-                    qual = r.get("ResultQualifier", "").upper().strip()
-                    if qual in ND_QUALIFIERS:
-                        cell.value = nd_text
-                    else:
-                        val = parse_finite_float(r["ResultValue"])
-                        mcl = sl.get(analyte)
-                        if mcl is None:
-                            mcl = spec.screening_levels.get(analyte)
-                        if mcl is not None and val > mcl:
-                            cell.value = f"{val}{exceed_marker}"
-                            cell.fill = _FILL_EXCEED
-                            total_exceedances += 1
-                        else:
-                            cell.value = val
+                    cell.value = val
 
     # Footnotes sheet
     fn_ws = wb.create_sheet("Footnotes")
