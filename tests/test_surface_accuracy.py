@@ -349,3 +349,45 @@ def test_installer_rejects_previous_app(tmp_path):
     with pytest.raises(ValueError, match="SHA-256"):
         verify_payload(wheel, "0" * 64, root, "autogis")
     assert verify_payload(wheel, digest, root, "autogis") == 1
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows extended-length drive paths")
+@pytest.mark.parametrize("prefix_source", [False, True])
+@pytest.mark.parametrize("destination", ["folder", "report_dir", "history"])
+def test_extended_path_cannot_bypass_input_boundary(monkeypatch, tmp_path, prefix_source, destination):
+    from autogis.adapters import surface_accuracy as sa
+
+    tin = tmp_path / "tin"
+    child = tin / "nested"
+    child.mkdir(parents=True)
+    extended = Path("\\\\?\\" + str(tin))
+    assert extended.samefile(tin)
+    source, alias = (extended, tin) if prefix_source else (tin, extended)
+    history = tmp_path / "outside.csv"
+    params = [SimpleNamespace(name="surfaces", values=[source], valueAsText=str(source))]
+    if destination == "history":
+        history = alias / "nested" / "history.csv"
+    else:
+        params.append(SimpleNamespace(name=destination, valueAsText=str(alias / "nested")))
+    monkeypatch.setenv("AUTOGIS_RUN_HISTORY", str(history))
+
+    def unavailable():
+        raise sa.EngineError("No engine")
+
+    monkeypatch.setattr(sa, "engine", unavailable)
+    tool = load_toolbox(monkeypatch).AssessSurfaceAccuracy()
+    with pytest.raises(sa.EngineError, match="Unsafe .*input dataset"):
+        tool.execute(params, SimpleNamespace(addErrorMessage=lambda text: None))
+    assert not history.exists() and not list(child.iterdir())
+
+
+def test_unknown_file_identity_stops_destination_check(monkeypatch, tmp_path):
+    from autogis.adapters import surface_accuracy as sa
+
+    source = tmp_path / "tin"
+    source.mkdir()
+    stat = Path.stat
+    monkeypatch.setattr(Path, "stat", lambda path, **kw: (
+        SimpleNamespace(st_ino=0) if path == source else stat(path, **kw)))
+    with pytest.raises(ValueError, match="cannot verify filesystem identity"):
+        sa._destination(tmp_path, (source,))

@@ -103,15 +103,31 @@ def _sources(parameters):
             paths = p.values if p.name == "surfaces" else [p.valueAsText]
             for path in paths or ():
                 if path:
-                    yield Path(str(path)).resolve()
+                    source = Path(str(path)).resolve()
+                    # A feature class may be a virtual path inside a physical GDB.
+                    yield next((p for p in source.parents if p.suffix.lower() == ".gdb"), source)
+
+
+def _file_ids(paths):
+    """Resolve aliases including Windows extended paths and mapped drives."""
+    for path in paths:
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            continue  # A new history CSV has no ID yet. Check its ancestors.
+        if not info.st_ino:
+            raise ValueError(f"cannot verify filesystem identity of {path}")
+        yield info.st_dev, info.st_ino
 
 
 def _destination(path, sources, *, history=False):
     """Validate the actual write boundary, including junctions and virtual GDB paths."""
     target = path.resolve()
-    if any(target.is_relative_to(src) for src in sources):
+    boundary = (target, *target.parents)
+    if (any(target.is_relative_to(src) for src in sources)
+            or not set(_file_ids(sources)).isdisjoint(_file_ids(boundary))):
         raise ValueError("destination belongs to an input dataset")
-    if any(p.suffix.lower() == ".gdb" for p in (target, *target.parents)):
+    if any(p.suffix.lower() == ".gdb" for p in boundary):
         raise ValueError("choose a folder outside geodatabases")
     if any(":" in part for part in target.parts[1:]):
         raise ValueError("alternate data streams are not supported")
