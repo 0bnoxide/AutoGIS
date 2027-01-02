@@ -16,7 +16,7 @@ from pathlib import Path
 
 import arcpy
 
-from autogis.adapters import toolbox_core
+from autogis.adapters import surface_accuracy, toolbox_core
 from autogis.core.common.config import (
     ParserProfile, SiteConfig, load_config, load_analyte_dictionary,
     FigureSpec,
@@ -66,6 +66,7 @@ class Toolbox(object):
             ReconcileSampleLocations,
             ConditionDEM,
             CompareDroneSurfaces,
+            AssessSurfaceAccuracy,
             ExportContoursForCivil3D,  # tool 8.10 TIN -> LandXML surface
             TransformLandXMLSurface,   # tool 8.10a LandXML -> LandXML
             BuildCADExportPackage,   # tool 8.9
@@ -925,6 +926,46 @@ class ConditionDEM(object):
             p["gdb"].valueAsText, p["flight_id"].valueAsText,
             p["out_dir"].valueAsText, config)
         messages.addMessage(f"Wrote {len(records)} product(s).")
+
+
+class AssessSurfaceAccuracy(object):
+    """Use the approved engine's native parameters and assessment procedure."""
+
+    def __init__(self):
+        self.label = "Assess Surface Accuracy"
+        self.description = (
+            "Compare surveyed checkpoints with elevation surfaces. Positive residuals "
+            "indicate a high surface. See docs/pro-install.md for units and field mapping."
+        )
+        self.canRunInBackground = False
+
+    def getParameterInfo(self):
+        try:
+            return surface_accuracy.engine().getParameterInfo()
+        except surface_accuracy.EngineError as exc:
+            return [_param("installation", "Surface Accuracy installation", "GPString",
+                           required=False, default=str(exc))]
+
+    def updateParameters(self, parameters):
+        if parameters[0].name != "installation":
+            try:
+                surface_accuracy.engine().updateParameters(parameters)
+            except surface_accuracy.EngineError as exc:
+                parameters[0].setErrorMessage(str(exc))
+
+    def updateMessages(self, parameters):
+        if parameters[0].name == "installation":
+            parameters[0].setErrorMessage(surface_accuracy.INSTALL)
+            return
+        try:
+            surface_accuracy.engine().updateMessages(parameters)
+        except surface_accuracy.EngineError as exc:
+            parameters[0].setErrorMessage(str(exc))
+
+    @surface_accuracy.protect_sources
+    @toolbox_core.record_pyt_run("assess-surface-accuracy", site_config_param=None)
+    def execute(self, parameters, messages):
+        return surface_accuracy.execute(parameters, messages)
 
 
 class CompareDroneSurfaces(object):

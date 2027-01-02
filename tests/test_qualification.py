@@ -103,8 +103,9 @@ def test_toolbox_probes_all_registered_tools(monkeypatch):
     checks = qualification.check_toolbox()
 
     assert checks[0].id == "toolbox.import"
-    assert checks[1].detail == "22 registered tool(s)"
-    assert len(checks) == 24
+    assert checks[1].detail == "23 registered tool(s)"
+    assert len(checks) == 25
+    assert any(check.id == "toolbox.AssessSurfaceAccuracy" for check in checks)
     assert all(check.outcome == "pass" for check in checks)
 
 

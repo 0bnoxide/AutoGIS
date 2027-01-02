@@ -33,6 +33,8 @@ def check_install(checkout: Path) -> None:
     assert not any(Path(p).resolve().is_relative_to(checkout) for p in sys.path)
     installed = Path(sysconfig.get_path("purelib")).resolve()
     assert Path(autogis.__file__).resolve().is_relative_to(installed), autogis.__file__
+    assert autogis.__version__ == importlib.metadata.version("autogis")
+    assert importlib.util.find_spec("autogis_surface_accuracy_091") is None
     print(f"Installed package: {autogis.__file__}", flush=True)
 
     scripts = {ep.name: ep.value for ep in
@@ -52,6 +54,7 @@ def check_install(checkout: Path) -> None:
         "config/recipes/monitoring_event_processing.yaml",
         "config/recipes/rtk_to_cad.yaml",
         "core/common/report_assets/report.css",
+        "adapters/toolbox.pyt",
     ]
     for resource in resources:
         assert package.joinpath(resource).read_text(encoding="utf-8").strip(), resource
@@ -73,6 +76,15 @@ def check_install(checkout: Path) -> None:
     gui = run(executables / f"autogis-gui{suffix}", "--help", expected=1)
     assert "ModuleNotFoundError: No module named 'PySide6'" in gui, gui
     run(cli, "envmon", "list-tools")
+    from autogis.adapters import surface_accuracy
+    try:
+        surface_accuracy.engine()
+    except surface_accuracy.EngineError as exc:
+        assert "docs/pro-install.md" in str(exc), exc
+    else:
+        raise AssertionError("Engine must be a separate installation")
+    assert "AssessSurfaceAccuracy" in run(
+        cli, "envmon", "assess-surface-accuracy", expected=1)
 
     dest = Path.cwd() / "site"
     run(cli, "envmon", "init-site", "--site-id", "WHEEL_SMOKE",

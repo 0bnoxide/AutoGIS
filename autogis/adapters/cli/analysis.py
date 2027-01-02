@@ -271,6 +271,13 @@ def condition_dem_cmd(gdb_path, flight_id, out_dir, fill_voids, smooth,
     )
 
 
+@envmon.command("assess-surface-accuracy")
+def assess_surface_accuracy_cmd():
+    """Assess elevation surfaces at independent surveyed checkpoints in ArcGIS Pro."""
+    _guard("assess-surface-accuracy")
+    raise click.ClickException("Use AssessSurfaceAccuracy in the .pyt toolbox.")
+
+
 @envmon.command("compare-drone-surfaces")
 @click.option("--gdb", "gdb_path", required=True, type=click.Path(),
               help="File geodatabase path (ArcGIS Pro required).")

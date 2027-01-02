@@ -423,6 +423,7 @@ class _CountingMessages:
     def __init__(self, messages):
         self._messages = messages
         self.counts = {"ERROR": 0, "WARNING": 0, "INFO": 0}
+        self.audit = {}
 
     def addErrorMessage(self, *args, **kwargs):
         self.counts["ERROR"] += 1
@@ -443,7 +444,7 @@ class _CountingMessages:
 @contextmanager
 def recording_pyt_run(tool_name: str, *, inputs: dict, dest_hint: Path | None,
                       site_id: str = "", event_id: str | None = None,
-                      qa_counts: dict | None = None):
+                      qa_counts: dict | None = None, audit: dict | None = None):
     """Best-effort run-history recording around one `.pyt` execution."""
     started = datetime.now()
     exc = None
@@ -461,7 +462,8 @@ def recording_pyt_run(tool_name: str, *, inputs: dict, dest_hint: Path | None,
                 status = "cancelled" if isinstance(exc, KeyboardInterrupt) else (
                     "error" if exc is not None or counts.get("ERROR", 0)
                     else "success")
-                message = ("" if exc is None
+                details = audit or {}
+                message = (details.get("message", "") if exc is None
                            else f"{type(exc).__name__}: {exc}")
                 if not message and counts.get("ERROR", 0):
                     message = f"{counts['ERROR']} error QA message(s)"
@@ -469,7 +471,7 @@ def recording_pyt_run(tool_name: str, *, inputs: dict, dest_hint: Path | None,
                     run_id=str(uuid.uuid4()), tool_name=tool_name, site_id=site_id,
                     event_id=event_id, started_at=started, finished_at=datetime.now(),
                     status=status, inputs=json.loads(json.dumps(inputs, default=str)),
-                    outputs={}, qa_count_error=counts.get("ERROR", 0),
+                    outputs=details.get("outputs", {}), qa_count_error=counts.get("ERROR", 0),
                     qa_count_warning=counts.get("WARNING", 0),
                     qa_count_info=counts.get("INFO", 0), message=message,
                 ))
@@ -492,7 +494,7 @@ def record_pyt_run(tool_name: str, *, gdb_param: str = "gdb",
                 dest_hint=Path(gdb).parent if gdb else None,
                 site_id=_site_id_from_config(inputs.get(site_config_param)),
                 event_id=inputs.get(event_param) or None,
-                qa_counts=recording_messages.counts,
+                qa_counts=recording_messages.counts, audit=recording_messages.audit,
             ):
                 return execute(self, parameters, recording_messages)
         return wrapped

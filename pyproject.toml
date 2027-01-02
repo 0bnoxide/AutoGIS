@@ -1,6 +1,6 @@
 [project]
 name = "autogis"
-version = "0.1.0"
+version = "0.1.1rc2"
 description = "Automation tools for ArcGIS Pro and ArcGIS Online / Survey123"
 requires-python = ">=3.10"
 dependencies = ["PyYAML", "click>=8.0", "openpyxl", "numpy>=1.24", "xlrd>=2.0"]   # click>=8.0: introspect.py's _field() calls param.to_info_dict(); xlrd: legacy .xls EQuIS EDDs (lazy import in equis_reader)
@@ -49,6 +49,7 @@ relative_files = true
 include = ["autogis*"]
 
 [tool.setuptools.package-data]
+"autogis.adapters" = ["toolbox.pyt"]
 "autogis.core.common.report_assets" = ["*.css"]
 # init-site reads these at runtime via importlib.resources; without this a
 # wheel install would omit them and `envmon init-site` would FileNotFoundError.

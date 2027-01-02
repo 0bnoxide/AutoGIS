@@ -94,6 +94,12 @@ _FIELDS = [
 ]
 
 
+def has_history_header(stream) -> bool:
+    """Require the complete one-line schema before appending to an existing file."""
+    stream.seek(0)
+    return next(csv.reader([stream.readline(1024)])) == _FIELDS
+
+
 def _encode(record: RunRecord) -> dict:
     return {
         "run_id": record.run_id,
@@ -155,6 +161,8 @@ class RunHistory:
                         # the file for every later reader.
                         if os.fstat(fh.fileno()).st_size == 0:
                             writer.writeheader()
+                        elif not has_history_header(fh):
+                            raise RunHistoryError("Destination is not a run-history CSV")
                         writer.writerow(row)
                     finally:
                         # Must flush while still holding the lock -- a

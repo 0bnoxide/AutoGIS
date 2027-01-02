@@ -171,3 +171,11 @@ def test_load_opens_read_only_where_the_lock_is_a_no_op(tmp_path, monkeypatch):
     monkeypatch.setattr(rh, "_sentinel_lock", _null_lock)
     assert [r.tool_name for r in RunHistory(path).query()] == ["ReadOnlyTool"]
     assert modes == ["r+"]
+
+
+@pytest.mark.parametrize("raw", [b"ID,X,Y,Z\n1,2,3,4\n", b"\xff\x00\x03", b"run_id,tool_name\n"])
+def test_non_history_is_never_appended(tmp_path, raw):
+    path = tmp_path / "existing.csv"
+    path.write_bytes(raw)
+    RunHistory(path).write(_record())
+    assert path.read_bytes() == raw
